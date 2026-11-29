@@ -282,6 +282,7 @@
   "informationera.fe.detail_size": "Size: %s",
   "informationera.fe.detail_bytes": "%s bytes",
   "informationera.fe.detail_modified": "Date modified: %s",
+  "informationera.fe.location": "Location",
   "informationera.fe.detail_location": "Location: %s",
   "informationera.fe.detail_readonly": "Attributes: Read-only",
   "informationera.fe.detail_none": "No items selected",

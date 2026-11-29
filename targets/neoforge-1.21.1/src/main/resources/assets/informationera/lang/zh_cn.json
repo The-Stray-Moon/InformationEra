@@ -282,6 +282,7 @@
   "informationera.fe.detail_size": "大小：%s",
   "informationera.fe.detail_bytes": "字节数：%s 字节",
   "informationera.fe.detail_modified": "修改日期：%s",
+  "informationera.fe.location": "位置",
   "informationera.fe.detail_location": "位置：%s",
   "informationera.fe.detail_readonly": "属性：只读",
   "informationera.fe.detail_none": "未选择任何项目",

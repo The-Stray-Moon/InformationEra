@@ -1260,7 +1260,7 @@ public final class FileExplorerController {
         for (String key : candidates) {
             VirtualFileSystem.Folder folder = fs.folder(key);
             String label = folder != null ? folder.name : key;
-            sb.append("<div class=\"fe-address-suggest-item\" data-key=\"").append(escape(key)).append("\">")
+            sb.append("<div class=\"fe-address-suggest-item menu-item\" data-key=\"").append(escape(key)).append("\">")
               .append(escape(pathText(key))).append("</div>");
         }
         suggest.setInnerHTML(sb.toString());
@@ -1487,13 +1487,13 @@ public final class FileExplorerController {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < tabs.size(); i++) {
             Tab tab = tabs.get(i);
-            sb.append("<div class=\"fe-tab").append(i == activeTab ? " active" : "").append("\" data-tab=\"").append(i).append("\">");
+            sb.append("<div class=\"fe-tab tab").append(i == activeTab ? " active" : "").append("\" data-tab=\"").append(i).append("\">");
             sb.append("<svg viewBox=\"0 0 24 24\" class=\"fe-tab-icon\"><path d=\"M3 7h6l2 2h10v11H3z\" fill=\"currentColor\"/></svg>");
             sb.append("<span class=\"fe-tab-title\">").append(escape(tab.title)).append("</span>");
-            sb.append("<span class=\"fe-tab-close\" data-close=\"").append(i).append("\"><svg viewBox=\"0 0 12 12\"><line x1=\"2\" y1=\"2\" x2=\"10\" y2=\"10\" stroke=\"currentColor\" stroke-width=\"1.5\"/><line x1=\"10\" y1=\"2\" x2=\"2\" y2=\"10\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg></span>");
+            sb.append("<span class=\"fe-tab-close tab-close\" data-close=\"").append(i).append("\"><svg viewBox=\"0 0 12 12\"><line x1=\"2\" y1=\"2\" x2=\"10\" y2=\"10\" stroke=\"currentColor\" stroke-width=\"1.5\"/><line x1=\"10\" y1=\"2\" x2=\"2\" y2=\"10\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg></span>");
             sb.append("</div>");
         }
-        sb.append("<div class=\"fe-tab-new\" data-new=\"1\"><svg viewBox=\"0 0 12 12\"><line x1=\"6\" y1=\"1\" x2=\"6\" y2=\"11\" stroke=\"currentColor\" stroke-width=\"1.5\"/><line x1=\"1\" y1=\"6\" x2=\"11\" y2=\"6\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg></div>");
+        sb.append("<div class=\"fe-tab-new icon-button\" data-new=\"1\"><svg viewBox=\"0 0 12 12\"><line x1=\"6\" y1=\"1\" x2=\"6\" y2=\"11\" stroke=\"currentColor\" stroke-width=\"1.5\"/><line x1=\"1\" y1=\"6\" x2=\"11\" y2=\"6\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg></div>");
         strip.setInnerHTML(sb.toString());
 
         for (Element tabEl : strip.querySelectorAll(".fe-tab[data-tab]")) {
@@ -2495,7 +2495,7 @@ public final class FileExplorerController {
         }
     }
 
-    // ---------- 右键菜单（自绘，Ore 主题） ----------
+    // ---------- 右键菜单（t01-ore .menu 结构） ----------
 
     /**
      * 右键菜单的一项。
@@ -2767,7 +2767,7 @@ public final class FileExplorerController {
         contextFocusIndex = -1;
         bindContextKeyboard(menu, actions);
 
-        for (Element item : menu.querySelectorAll(".fe-ctx-item")) {
+        for (Element item : menu.querySelectorAll(".menu-item[data-i]")) {
             item.addEventListener("click", e -> {
                 if (item.getClassList().contains("fe-has-sub")) {
                     e.stopPropagation();
@@ -2789,7 +2789,7 @@ public final class FileExplorerController {
         }
         // 子菜单默认向右下展开；靠近视口底部/右边时会在悬停后翻到上/左侧，
         // 避免“更多分组依据…”这类较长的子菜单被窗口裁掉。
-        for (Element item : menu.querySelectorAll(".fe-ctx-item.fe-has-sub")) {
+        for (Element item : menu.querySelectorAll(".menu-item.fe-has-sub")) {
             Element submenu = item.querySelector(".fe-ctx-submenu");
             if (submenu != null) {
                 item.addEventListener("mouseover",
@@ -2833,7 +2833,7 @@ public final class FileExplorerController {
             if (e.target instanceof Element target && target.closest("input") != null) {
                 return;
             }
-            List<Element> items = menu.querySelectorAll(".fe-ctx-item[data-i]");
+            List<Element> items = menu.querySelectorAll(".menu-item[data-i]");
             if (items.isEmpty()) {
                 return;
             }
@@ -2868,9 +2868,9 @@ public final class FileExplorerController {
     private void updateContextFocus(Element menu, List<Element> items) {
         for (int i = 0; i < items.size(); i++) {
             if (i == contextFocusIndex) {
-                items.get(i).getClassList().add("ctx-focused");
+                items.get(i).getClassList().add("active");
             } else {
-                items.get(i).getClassList().remove("ctx-focused");
+                items.get(i).getClassList().remove("active");
             }
         }
     }
@@ -2878,27 +2878,27 @@ public final class FileExplorerController {
     private void appendContextEntries(StringBuilder sb, List<CtxEntry> entries, List<Runnable> actions) {
         for (CtxEntry entry : entries) {
             switch (entry.kind) {
-                case 0 -> sb.append("<div class=\"fe-ctx-header\">").append(escape(entry.label)).append("</div>");
-                case 1 -> sb.append("<div class=\"fe-ctx-sep\"></div>");
+                case 0 -> sb.append("<div class=\"fe-ctx-header menu-label\">").append(escape(entry.label)).append("</div>");
+                case 1 -> sb.append("<div class=\"fe-ctx-sep menu-separator\"></div>");
                 case 2 -> {
                     actions.add(entry.action);
                     int index = actions.size() - 1;
-                    sb.append("<div class=\"fe-ctx-item")
+                    sb.append("<div class=\"fe-ctx-item menu-item")
                       .append(entry.danger ? " danger" : "")
                       .append("\" data-i=\"").append(index).append("\">");
                     sb.append("<span class=\"fe-ctx-mark\">").append(entry.checked ? "✓" : "").append("</span>");
                     sb.append("<span class=\"fe-ctx-label\">").append(escape(entry.label)).append("</span>");
                     // 快捷键提示右对齐，与资源管理器一致。
                     if (entry.shortcut != null && !entry.shortcut.isEmpty()) {
-                        sb.append("<span class=\"fe-ctx-shortcut\">").append(escape(entry.shortcut)).append("</span>");
+                        sb.append("<span class=\"fe-ctx-shortcut menu-shortcut\">").append(escape(entry.shortcut)).append("</span>");
                     }
                     sb.append("</div>");
                 }
                 case 3 -> {
-                    sb.append("<div class=\"fe-ctx-item fe-has-sub\">");
+                    sb.append("<div class=\"fe-ctx-item menu-item fe-has-sub\">");
                     sb.append("<span class=\"fe-ctx-mark\"></span>");
                     sb.append("<span class=\"fe-ctx-label\">").append(escape(entry.label)).append(" ▸</span>");
-                    sb.append("<div class=\"fe-ctx-submenu\">");
+                    sb.append("<div class=\"fe-ctx-submenu menu\">");
                     appendContextEntries(sb, entry.children, actions);
                     sb.append("</div>");
                     sb.append("</div>");
@@ -2910,13 +2910,13 @@ public final class FileExplorerController {
     }
 
     private int estimateContextHeight(List<CtxEntry> entries) {
-        int h = 0;
+        int h = 10; // Outer border and vertical padding.
         for (CtxEntry entry : entries) {
-            if (entry.kind == 1) {
-                h += 10;
-            } else {
-                h += 30;
-            }
+            h += switch (entry.kind) {
+                case 0 -> 20; // Section label
+                case 1 -> 6;  // Separator including margins
+                default -> 24;
+            };
         }
         return h;
     }
@@ -3433,8 +3433,8 @@ public final class FileExplorerController {
     }
 
     private void appendPropertyRow(StringBuilder sb, String label, String value) {
-        sb.append("<div class=\"fe-properties-row\"><span class=\"fe-properties-label\">")
-          .append(escape(label)).append("</span><span class=\"fe-properties-value\">")
+        sb.append("<div class=\"fe-properties-row kv-row\"><span class=\"fe-properties-label kv-key\">")
+          .append(escape(label)).append("</span><span class=\"fe-properties-value kv-value\">")
           .append(escape(value)).append("</span></div>");
     }
 
@@ -3777,9 +3777,9 @@ public final class FileExplorerController {
             sb.append("<div class=\"fe-details-line\">").append(t("informationera.fe.detail_readonly")).append("</div>");
             pane.setInnerHTML(sb.toString());
         } else if (selected.size() > 1) {
-            pane.setInnerHTML("<div class=\"fe-details-empty\">" + t("informationera.fe.detail_selected", selected.size()) + "</div>");
+            pane.setInnerHTML("<div class=\"fe-details-empty empty-state\">" + t("informationera.fe.detail_selected", selected.size()) + "</div>");
         } else {
-            pane.setInnerHTML("<div class=\"fe-details-empty\">" + t("informationera.fe.detail_none") + "</div>");
+            pane.setInnerHTML("<div class=\"fe-details-empty empty-state\">" + t("informationera.fe.detail_none") + "</div>");
         }
     }
 
@@ -3872,7 +3872,7 @@ public final class FileExplorerController {
         sb.append("<div class=\"fe-filter-scroll\">");
         sb.append("<div class=\"fe-filter-head\">");
         sb.append("<span class=\"fe-filter-title\">").append(escape(t("informationera.fe.filter"))).append("</span>");
-        sb.append("<button class=\"fe-filter-clear\" id=\"fe-filter-clear\" type=\"button\">")
+        sb.append("<button class=\"fe-filter-clear button button-normal button-small\" id=\"fe-filter-clear\" type=\"button\">")
           .append(escape(t("informationera.fe.filter_clear"))).append("</button>");
         sb.append("</div>");
 
@@ -3927,8 +3927,8 @@ public final class FileExplorerController {
     private void appendFilterSwitch(StringBuilder sb, String id, String labelKey, boolean checked) {
         sb.append("<div class=\"fe-filter-switch-row\" id=\"").append(id).append("\" role=\"switch\" aria-checked=\"")
           .append(checked ? "true" : "false").append("\">");
-        sb.append("<span class=\"fe-filter-switch").append(checked ? " on" : "")
-          .append("\"><span class=\"fe-filter-switch-knob\"></span></span>");
+        sb.append("<span class=\"fe-filter-switch switch").append(checked ? " on" : "")
+          .append("\" aria-checked=\"").append(checked ? "true" : "false").append("\"></span>");
         sb.append("<span class=\"fe-filter-switch-label\">").append(escape(t(labelKey))).append("</span>");
         sb.append("</div>");
     }
@@ -3938,7 +3938,7 @@ public final class FileExplorerController {
         sb.append("<div class=\"fe-filter-section-head\">");
         sb.append("<span class=\"fe-filter-section-title\">")
           .append(escape(t("informationera.fe.filter_templates"))).append("</span>");
-        sb.append("<button class=\"fe-filter-more\" type=\"button\" id=\"fe-filter-template-more\" aria-label=\"")
+        sb.append("<button class=\"fe-filter-more button button-normal button-small\" type=\"button\" id=\"fe-filter-template-more\" aria-label=\"")
           .append(escape(t("informationera.fe.filter_choose"))).append("\">")
           .append(escape(t("informationera.fe.filter_choose"))).append(" ▾</button>");
         sb.append("</div>");
@@ -3949,13 +3949,13 @@ public final class FileExplorerController {
         sb.append("<input class=\"form-input-2 fe-filter-input fe-filter-template-input\" id=\"fe-filter-template-input\"")
           .append(" type=\"text\" placeholder=\"")
           .append(escape(t("informationera.fe.filter_template_input_placeholder"))).append("\">");
-        sb.append("<div class=\"fe-filter-suggest\" id=\"fe-filter-template-suggest\" style=\"display:none;\"></div>");
+        sb.append("<div class=\"fe-filter-suggest menu\" id=\"fe-filter-template-suggest\" style=\"display:none;\"></div>");
         sb.append("</div></div>");
     }
 
     private void appendFilterFooter(StringBuilder sb) {
         sb.append("<div class=\"fe-filter-footer\">");
-        sb.append("<button class=\"fe-filter-action primary\" id=\"fe-filter-save-template\" type=\"button\">")
+        sb.append("<button class=\"fe-filter-action button button-normal button-small button-wide\" id=\"fe-filter-save-template\" type=\"button\">")
           .append(escape(t("informationera.fe.filter_save_template"))).append("</button>");
         sb.append("</div>");
     }
@@ -3997,7 +3997,7 @@ public final class FileExplorerController {
         sb.append("<span class=\"fe-filter-chip fe-filter-template-chip\" data-template-chip=\"")
           .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">");
         sb.append("<span class=\"fe-filter-chip-text\">").append(escape(name)).append("</span>");
-        sb.append("<span class=\"fe-filter-chip-x\" role=\"button\" aria-label=\"")
+        sb.append("<span class=\"fe-filter-chip-x tag-close\" role=\"button\" aria-label=\"")
           .append(escape(t("informationera.fe.filter_template_remove"))).append("\">×</span>");
         sb.append("</span>");
         return sb.toString();
@@ -4044,7 +4044,7 @@ public final class FileExplorerController {
         sb.append("<div class=\"fe-filter-section\" data-filter-section=\"").append(key).append("\">");
         sb.append("<div class=\"fe-filter-section-head\">");
         sb.append("<span class=\"fe-filter-section-title\">").append(escape(t(kind.labelKey()))).append("</span>");
-        sb.append("<button class=\"fe-filter-more\" type=\"button\" data-filter-more=\"").append(key)
+        sb.append("<button class=\"fe-filter-more button button-normal button-small\" type=\"button\" data-filter-more=\"").append(key)
           .append("\" aria-label=\"").append(escape(t("informationera.fe.filter_choose")))
           .append("\">").append(escape(t("informationera.fe.filter_choose"))).append(" ▾</button>");
         sb.append("</div>");
@@ -4063,7 +4063,7 @@ public final class FileExplorerController {
         sb.append("<input class=\"form-input-2 fe-filter-input\" type=\"text\" data-filter-input=\"").append(key)
           .append("\" placeholder=\"").append(escape(t("informationera.fe.filter_add_placeholder", t(kind.labelKey()))))
           .append("\">");
-        sb.append("<div class=\"fe-filter-suggest\" data-filter-suggest=\"").append(key)
+        sb.append("<div class=\"fe-filter-suggest menu\" data-filter-suggest=\"").append(key)
           .append("\" style=\"display:none;\"></div>");
         sb.append("</div></div>");
     }
@@ -4071,12 +4071,12 @@ public final class FileExplorerController {
     private String filterChipHtml(ExplorerFilterSelection.Kind kind, String value, boolean removable) {
         String label = ExplorerFilterCatalog.label(kind, value);
         StringBuilder sb = new StringBuilder();
-        sb.append("<span class=\"fe-filter-chip\" data-chip-kind=\"").append(escape(kind.key()))
+        sb.append("<span class=\"fe-filter-chip tag tag-outlined\" data-chip-kind=\"").append(escape(kind.key()))
           .append("\" data-chip-value=\"").append(escape(value))
           .append("\" title=\"").append(escape(value)).append("\">");
         sb.append("<span class=\"fe-filter-chip-text\">").append(escape(label)).append("</span>");
         if (removable) {
-            sb.append("<span class=\"fe-filter-chip-x\" role=\"button\" aria-label=\"")
+            sb.append("<span class=\"fe-filter-chip-x tag-close\" role=\"button\" aria-label=\"")
               .append(escape(t("informationera.fe.filter_remove"))).append("\">×</span>");
         }
         sb.append("</span>");
@@ -4483,7 +4483,7 @@ public final class FileExplorerController {
         box.setInlineStyleProperty("display", "flex");
         StringBuilder sb = new StringBuilder();
         for (String name : names) {
-            sb.append("<button class=\"fe-filter-suggestion\" type=\"button\" data-template-suggest=\"")
+            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-template-suggest=\"")
               .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
               .append(escape(name)).append("</button>");
         }
@@ -4549,7 +4549,7 @@ public final class FileExplorerController {
               .append("</span>");
         } else {
             for (String name : names) {
-                sb.append("<button class=\"fe-filter-history-value\" type=\"button\" data-filter-template-history=\"")
+                sb.append("<button class=\"fe-filter-history-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-template-history=\"")
                   .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
                   .append(escape(name)).append("</button>");
             }
@@ -4629,7 +4629,7 @@ public final class FileExplorerController {
         box.setInlineStyleProperty("display", "flex");
         StringBuilder sb = new StringBuilder();
         for (String value : suggestions) {
-            sb.append("<button class=\"fe-filter-suggestion\" type=\"button\" data-suggest-kind=\"")
+            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-suggest-kind=\"")
               .append(escape(kind.key())).append("\" data-suggest-value=\"").append(escape(value))
               .append("\" title=\"").append(escape(value)).append("\">")
               .append(escape(ExplorerFilterCatalog.label(kind, value))).append("</button>");
@@ -4804,7 +4804,7 @@ public final class FileExplorerController {
         sb.append("<div class=\"fe-filter-dialog-search-wrap\">");
         sb.append("<input class=\"form-input-2 fe-filter-input\" id=\"fe-filter-dialog-search\" type=\"text\" placeholder=\"")
           .append(escape(t("informationera.fe.filter_template_search_placeholder"))).append("\">");
-        sb.append("<div class=\"fe-filter-suggest fe-filter-dialog-suggest\" id=\"fe-filter-dialog-suggest\" style=\"display:none;\"></div>");
+        sb.append("<div class=\"fe-filter-suggest menu fe-filter-dialog-suggest\" id=\"fe-filter-dialog-suggest\" style=\"display:none;\"></div>");
         sb.append("</div>");
 
         sb.append("<div class=\"fe-filter-dialog-section\">");
@@ -4831,7 +4831,7 @@ public final class FileExplorerController {
         } else {
             for (String name : names) {
                 boolean applied = appliedFilterTemplate != null && name.equalsIgnoreCase(appliedFilterTemplate);
-                sb.append("<button class=\"fe-filter-value\" type=\"button\" data-filter-template-value=\"")
+                sb.append("<button class=\"fe-filter-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-template-value=\"")
                   .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
                   .append(escape(name))
                   .append(applied ? "<span class=\"fe-filter-check\">✓</span>" : "")
@@ -4923,7 +4923,7 @@ public final class FileExplorerController {
         box.setInlineStyleProperty("display", "flex");
         StringBuilder sb = new StringBuilder();
         for (String name : names) {
-            sb.append("<button class=\"fe-filter-suggestion\" type=\"button\" data-template-suggest=\"")
+            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-template-suggest=\"")
               .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
               .append(escape(name)).append("</button>");
         }
@@ -4971,7 +4971,7 @@ public final class FileExplorerController {
         sb.append("<div class=\"fe-filter-dialog-search-wrap\">");
         sb.append("<input class=\"form-input-2 fe-filter-input\" id=\"fe-filter-dialog-search\" type=\"text\" placeholder=\"")
           .append(escape(t("informationera.fe.filter_search_placeholder", t(kind.labelKey())))).append("\">");
-        sb.append("<div class=\"fe-filter-suggest fe-filter-dialog-suggest\" id=\"fe-filter-dialog-suggest\" style=\"display:none;\"></div>");
+        sb.append("<div class=\"fe-filter-suggest menu fe-filter-dialog-suggest\" id=\"fe-filter-dialog-suggest\" style=\"display:none;\"></div>");
         sb.append("</div>");
 
         sb.append("<div class=\"fe-filter-dialog-section\">");
@@ -5004,7 +5004,7 @@ public final class FileExplorerController {
               .append("</span>");
         } else {
             for (String value : candidates) {
-                sb.append("<button class=\"fe-filter-value\" type=\"button\" data-filter-value=\"")
+                sb.append("<button class=\"fe-filter-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-value=\"")
                   .append(escape(value)).append("\" title=\"").append(escape(value)).append("\">")
                   .append(escape(ExplorerFilterCatalog.label(kind, value)))
                   .append(selected.contains(value) ? "<span class=\"fe-filter-check\">✓</span>" : "")
@@ -5096,7 +5096,7 @@ public final class FileExplorerController {
             ExplorerFilterSelection.Kind kind = filterDialogKind;
             for (String value : values) {
                 String label = ExplorerFilterCatalog.label(kind, value);
-                sb.append("<button class=\"fe-filter-history-value\" type=\"button\" data-filter-history-value=\"")
+                sb.append("<button class=\"fe-filter-history-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-history-value=\"")
                   .append(escape(value)).append("\" title=\"").append(escape(value)).append("\">")
                   .append(escape(label)).append("</button>");
             }
@@ -5119,7 +5119,7 @@ public final class FileExplorerController {
         box.setInlineStyleProperty("display", "flex");
         StringBuilder sb = new StringBuilder();
         for (String value : suggestions) {
-            sb.append("<button class=\"fe-filter-suggestion\" type=\"button\" data-suggest-value=\"")
+            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-suggest-value=\"")
               .append(escape(value)).append("\" title=\"").append(escape(value)).append("\">")
               .append(escape(ExplorerFilterCatalog.label(filterDialogKind, value))).append("</button>");
         }
@@ -5430,12 +5430,7 @@ public final class FileExplorerController {
             folder = folder.parentKey == null ? null : fs.folder(folder.parentKey);
         }
         StringBuilder sb = new StringBuilder();
-        boolean first = true;
         for (String key : keys) {
-            if (!first) {
-                sb.append("<span class=\"fe-crumb-sep\">&gt;</span>");
-            }
-            first = false;
             VirtualFileSystem.Folder f = fs.folder(key);
             String cls = key.equals(currentKey) ? "fe-crumb current" : "fe-crumb";
             sb.append("<div class=\"").append(cls).append("\" data-key=\"").append(escape(key)).append("\">")
@@ -5559,7 +5554,7 @@ public final class FileExplorerController {
         }
         boolean expandable = fs.hasChildFolders(key);
         boolean expanded = expandable && expandedSidebar.contains(key);
-        sb.append("<div class=\"fe-nav-item\" data-path=\"").append(escape(key)).append("\"");
+        sb.append("<div class=\"fe-nav-item tree-item\" data-path=\"").append(escape(key)).append("\"");
         if (depth > 0) {
             sb.append(" style=\"padding-left:").append(NAV_INDENT_BASE + NAV_INDENT * depth).append("px\"");
         }
@@ -5607,8 +5602,10 @@ public final class FileExplorerController {
             boolean active = path != null && (currentKey.equals(path) || currentKey.startsWith(path + "/"));
             if (active) {
                 item.getClassList().add("selected");
+                item.getClassList().add("active");
             } else {
                 item.getClassList().remove("selected");
+                item.getClassList().remove("active");
             }
         }
     }
@@ -5639,22 +5636,25 @@ public final class FileExplorerController {
         if (entries.isEmpty()) {
             boolean filtering = filterOpen && !filterSelection.isEmpty();
             if (!searchQuery.trim().isEmpty()) {
-                content.setInnerHTML("<div class=\"fe-empty\">" + t("informationera.fe.no_match")
-                        + "<button class=\"fe-empty-search-btn\" id=\"fe-subfolder-search\">" + t("informationera.fe.search_subfolders") + "</button></div>");
+                content.setInnerHTML("<div class=\"fe-empty empty-state\"><div class=\"empty-state-text\">"
+                        + t("informationera.fe.no_match") + "</div><div class=\"empty-state-actions\">"
+                        + "<button class=\"fe-empty-search-btn button button-normal button-small\" id=\"fe-subfolder-search\">"
+                        + t("informationera.fe.search_subfolders") + "</button></div></div>");
                 Element btn = content.querySelector("#fe-subfolder-search");
                 if (btn != null) {
                     btn.addEventListener("click", e -> searchSubfolders());
                 }
             } else if (filtering) {
-                content.setInnerHTML("<div class=\"fe-empty\">" + t("informationera.fe.no_filter_match")
-                        + "<button class=\"fe-empty-search-btn\" id=\"fe-filter-empty-clear\">"
-                        + t("informationera.fe.filter_clear") + "</button></div>");
+                content.setInnerHTML("<div class=\"fe-empty empty-state\"><div class=\"empty-state-text\">"
+                        + t("informationera.fe.no_filter_match") + "</div><div class=\"empty-state-actions\">"
+                        + "<button class=\"fe-empty-search-btn button button-normal button-small\" id=\"fe-filter-empty-clear\">"
+                        + t("informationera.fe.filter_clear") + "</button></div></div>");
                 Element btn = content.querySelector("#fe-filter-empty-clear");
                 if (btn != null) {
                     btn.addEventListener("click", e -> resetFilter());
                 }
             } else {
-                content.setInnerHTML("<div class=\"fe-empty\">" + t("informationera.fe.empty_folder") + "</div>");
+                content.setInnerHTML("<div class=\"fe-empty empty-state\">" + t("informationera.fe.empty_folder") + "</div>");
             }
         } else if (isLinearView() && entries.size() > 200) {
             renderContentVirtual(entries);
@@ -5769,7 +5769,7 @@ public final class FileExplorerController {
                       .append(" data-folder=\"").append(entry.folder ? "1" : "0").append("\"")
                       .append(folderPathAttr(entry)).append(">");
                     if (checkboxes) {
-                        sb.append("<span class=\"fe-check\" data-id=\"e").append(i).append("\"></span>");
+                        sb.append("<span class=\"fe-check checkbox\" data-id=\"e").append(i).append("\"></span>");
                     }
                     sb.append("<span class=\"fe-icon\">").append(iconFor(entry, 16)).append("</span>");
                     sb.append("<span class=\"fe-name-text\" data-name=\"1\">").append(escape(displayName(entry))).append("</span>");
@@ -6290,7 +6290,7 @@ public final class FileExplorerController {
     private String nameCellInner(VirtualFileSystem.Entry entry, int index, ExplorerColumnContext context) {
         StringBuilder sb = new StringBuilder();
         if (checkboxes) {
-            sb.append("<span class=\"fe-check\" data-id=\"e").append(index).append("\"></span>");
+            sb.append("<span class=\"fe-check checkbox\" data-id=\"e").append(index).append("\"></span>");
         }
         sb.append(iconFor(entry, 16))
           .append("<span class=\"fe-name-text\" data-name=\"1\">").append(escape(context.name())).append("</span>");
@@ -6591,7 +6591,7 @@ public final class FileExplorerController {
         double scrollTop = body.getScrollTop();
         String query = groupDialogTyped == null ? "" : groupDialogTyped.trim().toLowerCase(Locale.ROOT);
         StringBuilder sb = new StringBuilder();
-        sb.append("<button class=\"fe-group-option").append(groupBy == null ? " selected" : "")
+        sb.append("<button class=\"fe-group-option list-group-item").append(groupBy == null ? " selected active" : "")
           .append("\" type=\"button\" data-group-none=\"1\">")
           .append("<span class=\"fe-group-option-label\">").append(escape(t("informationera.fe.none")))
           .append("</span><span class=\"fe-group-option-example\">")
@@ -6617,7 +6617,7 @@ public final class FileExplorerController {
             groups.sort(Comparator.comparing(group -> ExplorerColumnService.groupLabel(group).getString(),
                     String.CASE_INSENSITIVE_ORDER));
             any = true;
-            sb.append("<div class=\"fe-group-section-head\">")
+            sb.append("<div class=\"fe-group-section-head menu-label\">")
               .append(escape(t(category.translationKey()))).append("</div>");
             for (ExplorerGroup group : groups) {
                 String label = ExplorerColumnService.groupLabel(group).getString();
@@ -6626,7 +6626,7 @@ public final class FileExplorerController {
                     example = group.id();
                 }
                 boolean selected = group.id().equals(groupBy);
-                sb.append("<button class=\"fe-group-option").append(selected ? " selected" : "")
+                sb.append("<button class=\"fe-group-option list-group-item").append(selected ? " selected active" : "")
                   .append("\" type=\"button\" data-group-option=\"").append(escape(group.id())).append("\">")
                   .append("<span class=\"fe-group-option-label\">").append(escape(label))
                   .append("</span><span class=\"fe-group-option-example\">").append(escape(example))
@@ -6757,26 +6757,25 @@ public final class FileExplorerController {
             boolean name = ExplorerViewState.NAME_COLUMN_ID.equals(draft.id);
             String id = escape(draft.id);
             sb.append("<div class=\"fe-columns-row\" data-column-row=\"").append(i).append("\">");
-            sb.append("<span class=\"fe-columns-check")
-              .append(draft.visible ? " checked" : "")
+            sb.append("<span class=\"fe-columns-check checkbox")
+              .append(draft.visible ? " on" : "")
               .append(name ? " disabled" : "")
               .append("\" data-column-check=\"").append(id).append("\" role=\"checkbox\" aria-checked=\"")
               .append(draft.visible ? "true" : "false")
               .append("\" title=\"").append(escape(name
                       ? t("informationera.fe.column_manager_name_required")
-                      : t("informationera.fe.column_manager_show"))).append("\">")
-              .append(draft.visible ? "✓" : "").append("</span>");
+                      : t("informationera.fe.column_manager_show"))).append("\"></span>");
             sb.append("<span class=\"fe-columns-label\">")
               .append(escape(ExplorerColumnService.label(column).getString())).append("</span>");
             sb.append("<input class=\"form-input-2 fe-columns-width\" data-column-width=\"")
               .append(id).append("\" type=\"text\" value=\"")
               .append(formatColumnWidth(draft.width)).append("\">");
             sb.append("<span class=\"fe-columns-move-group\">");
-            sb.append("<button class=\"fe-columns-move").append(i == 0 ? " disabled" : "")
+            sb.append("<button class=\"fe-columns-move button button-normal button-small").append(i == 0 ? " disabled" : "")
               .append("\" type=\"button\" data-column-move=\"up\" data-column-row=\"")
               .append(i).append("\" aria-label=\"").append(escape(t("informationera.fe.column_manager_up")))
               .append("\"").append(i == 0 ? " disabled" : "").append(">↑</button>");
-            sb.append("<button class=\"fe-columns-move").append(i == columnDrafts.size() - 1 ? " disabled" : "")
+            sb.append("<button class=\"fe-columns-move button button-normal button-small").append(i == columnDrafts.size() - 1 ? " disabled" : "")
               .append("\" type=\"button\" data-column-move=\"down\" data-column-row=\"")
               .append(i).append("\" aria-label=\"").append(escape(t("informationera.fe.column_manager_down")))
               .append("\"").append(i == columnDrafts.size() - 1 ? " disabled" : "").append(">↓</button>");
@@ -6948,7 +6947,7 @@ public final class FileExplorerController {
         if (list != null) {
             StringBuilder sb = new StringBuilder();
             for (VirtualFileSystem.Entry entry : conflicts) {
-                sb.append("<div class=\"fe-conflict-item\">")
+                sb.append("<div class=\"fe-conflict-item list-group-item\">")
                   .append(escape(t("informationera.fe.conflict_item", entry.name)))
                   .append("</div>");
             }
@@ -6956,11 +6955,11 @@ public final class FileExplorerController {
         }
         if (actions != null) {
             actions.setInnerHTML("");
-            appendConflictButton(actions, "replace", t("informationera.fe.replace"), false, () -> resolveConflictReplace());
-            appendConflictButton(actions, "skip", t("informationera.fe.skip"), false, () -> resolveConflictSkip());
-            appendConflictButton(actions, "replace-all", t("informationera.fe.replace_all"), true, () -> resolveConflictReplaceAll());
-            appendConflictButton(actions, "skip-all", t("informationera.fe.skip_all"), false, () -> resolveConflictSkipAll());
-            appendConflictButton(actions, "cancel", t("informationera.fe.cancel"), true, () -> resolveConflictCancel());
+            appendConflictButton(actions, "replace", t("informationera.fe.replace"), () -> resolveConflictReplace());
+            appendConflictButton(actions, "skip", t("informationera.fe.skip"), () -> resolveConflictSkip());
+            appendConflictButton(actions, "replace-all", t("informationera.fe.replace_all"), () -> resolveConflictReplaceAll());
+            appendConflictButton(actions, "skip-all", t("informationera.fe.skip_all"), () -> resolveConflictSkipAll());
+            appendConflictButton(actions, "cancel", t("informationera.fe.cancel"), () -> resolveConflictCancel());
         }
         Size viewport = document.getViewportSize();
         double left = Math.max(8, (viewport.width() - 420) / 2);
@@ -6970,9 +6969,9 @@ public final class FileExplorerController {
         dialog.setInlineStyleProperty("display", "flex");
     }
 
-    private void appendConflictButton(Element actions, String id, String label, boolean danger, Runnable action) {
+    private void appendConflictButton(Element actions, String id, String label, Runnable action) {
         Element btn = document.createElement("button");
-        btn.setAttribute("class", "fe-conflict-btn" + (danger ? " danger" : ""));
+        btn.setAttribute("class", "fe-conflict-btn button button-normal button-small");
         btn.setTextContent(label);
         btn.addEventListener("click", e -> action.run());
         actions.appendChild(btn);
@@ -7063,7 +7062,7 @@ public final class FileExplorerController {
           .append(" data-folder=\"").append(entry.folder ? "1" : "0").append("\"")
           .append(folderPathAttr(entry)).append(">");
         if (checkboxes) {
-            sb.append("<span class=\"fe-check\" data-id=\"e").append(index).append("\"></span>");
+            sb.append("<span class=\"fe-check checkbox\" data-id=\"e").append(index).append("\"></span>");
         }
         sb.append("<div class=\"fe-icon\">").append(iconFor(entry, iconSize)).append("</div>");
         sb.append("<div class=\"fe-name\" data-name=\"1\">").append(escape(displayName(entry))).append("</div>");
@@ -7080,7 +7079,7 @@ public final class FileExplorerController {
           .append(" data-folder=\"").append(entry.folder ? "1" : "0").append("\"")
           .append(folderPathAttr(entry)).append(">");
         if (checkboxes) {
-            sb.append("<span class=\"fe-check\" data-id=\"e").append(index).append("\"></span>");
+            sb.append("<span class=\"fe-check checkbox\" data-id=\"e").append(index).append("\"></span>");
         }
         sb.append("<div class=\"fe-icon\">").append(iconFor(entry, tileIconSize())).append("</div>");
         sb.append("<div class=\"fe-tile-meta\">");
@@ -7113,7 +7112,7 @@ public final class FileExplorerController {
               .append(" data-folder=\"").append(entry.folder ? "1" : "0").append("\"")
               .append(folderPathAttr(entry)).append(">");
             if (checkboxes) {
-                sb.append("<span class=\"fe-check\" data-id=\"e").append(index).append("\"></span>");
+                sb.append("<span class=\"fe-check checkbox\" data-id=\"e").append(index).append("\"></span>");
             }
             sb.append("<span class=\"fe-icon\">").append(iconFor(entry, 16)).append("</span>");
             sb.append("<span class=\"fe-name-text\" data-name=\"1\">").append(escape(displayName(entry))).append("</span>");
@@ -7389,8 +7388,12 @@ public final class FileExplorerController {
             VirtualFileSystem.Entry entry = entryFor(check);
             if (entry != null && checkedSet.contains(entry)) {
                 check.getClassList().add("checked");
+                check.getClassList().add("on");
+                check.setAttribute("aria-checked", "true");
             } else {
                 check.getClassList().remove("checked");
+                check.getClassList().remove("on");
+                check.setAttribute("aria-checked", "false");
             }
         }
         updateCommandButtons();
@@ -7836,7 +7839,7 @@ public final class FileExplorerController {
     }
 
     private static String folderIcon(int size) {
-        return "<svg viewBox=\"0 0 24 24\" style=\"width:" + size + "px;height:" + size + "px;color:var(--ore-gold)\"><path d=\"M3 7h6l2 2h10v11H3z\" fill=\"currentColor\"/></svg>";
+        return "<svg viewBox=\"0 0 24 24\" style=\"width:" + size + "px;height:" + size + "px;color:var(--gold)\"><path d=\"M3 7h6l2 2h10v11H3z\" fill=\"currentColor\"/></svg>";
     }
 
     private static String chevronRight() {

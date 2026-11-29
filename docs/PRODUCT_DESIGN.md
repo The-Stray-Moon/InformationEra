@@ -77,7 +77,7 @@ common/                          ← 纯 Java：存储、服务端逻辑、网�
   src/main/resources/assets/apricityui/apricity/
     screens/explorer.html        资源管理器主界面
     overlays/entry.html          容器悬浮入口与快捷面板
-    themes/ie/…                  信息时代主题扩展 CSS（基于 Ore 主题变量覆盖）
+    themes/ie/…                  信息时代布局与状态 CSS（基于 AUI t01-ore 核心组件，不复制主题皮肤）
   src/main/resources/assets/informationera/textures/gui/…   自家贴图（<texture> 用）
 targets/neoforge-1.21.1/         ← 加载器适配：入口、事件挂接、AUI 初始化、菜单/容器联动
 ```

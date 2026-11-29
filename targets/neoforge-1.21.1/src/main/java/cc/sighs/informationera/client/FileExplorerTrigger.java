@@ -76,6 +76,11 @@ public final class FileExplorerTrigger {
         if (inWorld && (!wasInWorld || screen != lastScreen)) {
             DiskClient.requestStatus();
         }
+        if (lastScreen != null && (screen == null || !inWorld)) {
+            StartMenuController.close();
+            FileExplorerWindow.hideJumpList(document);
+            hidePreview();
+        }
         wasInWorld = inWorld;
         lastScreen = screen;
     }
@@ -245,13 +250,12 @@ public final class FileExplorerTrigger {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        // 只在真正进入世界后显示。不能用 screen != null 判断——标题界面、创建世界界面
-        // 本身都是 Screen，那样会在主菜单上就冒出这个按钮。
-        boolean inWorld = mc.level != null && mc.player != null;
-        boolean hasReactor = inWorld && DiskAccess.canConvert(mc.player);
-        boolean hasCard = inWorld && DiskStateHandler.cardInserted();
-        startButton.setInlineStyleProperty("display", hasReactor ? "block" : "none");
-        explorerButton.setInlineStyleProperty("display", hasCard ? "block" : "none");
+        boolean inGameScreen = mc.screen != null && mc.level != null && mc.player != null;
+        ExplorerTheme.updateSwitcher(document, inGameScreen);
+        boolean hasReactor = inGameScreen && DiskAccess.canConvert(mc.player);
+        boolean hasCard = inGameScreen && DiskStateHandler.cardInserted();
+        startButton.setInlineStyleProperty("display", hasReactor ? "flex" : "none");
+        explorerButton.setInlineStyleProperty("display", hasCard ? "flex" : "none");
         // 反应炉没了这台设备就不存在了，面板要收起来；卡在不在不影响面板本身——
         // 插卡区就在这个面板里，拿没插卡当关闭条件会把面板一开就关掉。
         if (!hasReactor && StartMenuController.isOpen()) {

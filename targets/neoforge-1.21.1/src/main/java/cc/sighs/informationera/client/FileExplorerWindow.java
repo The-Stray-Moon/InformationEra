@@ -96,6 +96,7 @@ public final class FileExplorerWindow {
         // 常驻窗口：即使底层有原版 Screen 也保持显示。
         document.setReloadPersistent(true);
         FileExplorerController controller = new FileExplorerController(fs);
+        ExplorerTheme.apply(document);
         controller.mount(document);
         windows.add(controller);
         FileExplorerController.setActive(controller);
@@ -174,16 +175,16 @@ public final class FileExplorerWindow {
             return;
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("<div class=\"fe-jump-item\" data-action=\"new\">").append(t("informationera.fe.open_new_window")).append("</div>");
-        sb.append("<div class=\"fe-jump-sep\"></div>");
+        sb.append("<div class=\"fe-jump-item menu-item\" data-action=\"new\">").append(t("informationera.fe.open_new_window")).append("</div>");
+        sb.append("<div class=\"fe-jump-sep menu-separator\"></div>");
         List<String> entries = ExplorerPreferences.quickAccess();
         if (entries.isEmpty()) {
-            sb.append("<div class=\"fe-jump-item fe-jump-disabled\">").append(t("informationera.fe.no_recent")).append("</div>");
+            sb.append("<div class=\"fe-jump-item fe-jump-disabled menu-item disabled\">").append(t("informationera.fe.no_recent")).append("</div>");
         } else {
             for (String key : entries) {
                 VirtualFileSystem.Folder folder = fs != null ? fs.folder(key) : null;
                 String label = folder != null ? folder.name : key;
-                sb.append("<div class=\"fe-jump-item\" data-path=\"").append(FileExplorerController.escape(key))
+                sb.append("<div class=\"fe-jump-item menu-item\" data-path=\"").append(FileExplorerController.escape(key))
                   .append("\">").append(FileExplorerController.escape(label)).append("</div>");
             }
         }
@@ -241,7 +242,7 @@ public final class FileExplorerWindow {
         // 最近使用在前。
         for (int i = windows.size() - 1; i >= 0; i--) {
             FileExplorerController controller = windows.get(i);
-            sb.append("<div class=\"fe-taskbar-preview-item\" data-window=\"").append(i).append("\">");
+            sb.append("<div class=\"fe-taskbar-preview-item list-group-item\" data-window=\"").append(i).append("\">");
             sb.append("<div class=\"fe-taskbar-preview-title\">")
               .append(FileExplorerController.escape(controller.currentFolderName())).append("</div>");
             sb.append("<div class=\"fe-taskbar-preview-path\">")
@@ -594,6 +595,7 @@ public final class FileExplorerWindow {
         }
         document.setReloadPersistent(true);
         FileExplorerController controller = new FileExplorerController(fs);
+        ExplorerTheme.apply(document);
         controller.mount(document);
         windows.add(controller);
         FileExplorerController.setActive(controller);
@@ -611,7 +613,7 @@ public final class FileExplorerWindow {
 
     private static String folderIcon(int size) {
         return "<svg viewBox=\"0 0 24 24\" style=\"width:" + size + "px;height:" + size
-                + "px;color:var(--ore-gold)\"><path d=\"M3 7h6l2 2h10v11H3z\" fill=\"currentColor\"/></svg>";
+                + "px;color:var(--gold)\"><path d=\"M3 7h6l2 2h10v11H3z\" fill=\"currentColor\"/></svg>";
     }
 
     /** 拖拽激活期间：实时解析落点，结合修饰键计算光标类型，并在文件夹上停留超时自动展开。 */

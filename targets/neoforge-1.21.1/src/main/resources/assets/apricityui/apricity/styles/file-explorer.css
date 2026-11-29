@@ -1,16 +1,6 @@
 /* Windows 文件资源管理器窗口布局。
  * 结构：标题栏(标签页+窗口控制) -> 导航栏(后退/前进/上级 + 面包屑 + 搜索) -> 命令栏(操作 + 排序/视图 + 预览) -> 导航窗格/内容区/预览窗格 -> 状态栏。
- * 视觉复用 Ore 主题 token 与组件。 */
-
-/* 字体强制微软雅黑。 */
-.fe-body,
-.fe,
-.fe *,
-.fe-rename-input,
-.fe-trigger-body,
-.fe-trigger-body * {
-    font-family: "Microsoft YaHei", "微软雅黑", sans-serif !important;
-}
+ * 视觉复用 AUI t01-ore 主题 token 与核心组件。 */
 
 /* 页面根：点击穿透，只有窗口本体接收指针事件。 */
 .fe-body {
@@ -25,6 +15,10 @@
        资源管理器窗口必须浮在普通 HUD 之上，下界与 FileExplorerWindow.BASE_Z 保持一致；
        多窗口时由 Java 侧把它们抬到 500 以上区分前后。 */
     transform: translateZ(500px);
+}
+
+.fe-trigger-body .aui-theme-switcher-panel {
+    pointer-events: auto;
 }
 
 /* 拖拽/框选期间的全局鼠标捕获层。 */
@@ -48,10 +42,10 @@
     min-height: 0;
     /* 文件夹搜索框与筛选输入框共用的常规宽度；窄窗时各自按可用空间收缩。 */
     --fe-search-field-width: 240px;
-    color: var(--ore-ink);
-    background: var(--ore-canvas);
-    border: 3px solid var(--ore-edge);
-    box-shadow: inset 2px 2px var(--ore-edge-light), inset -2px -2px var(--ore-edge);
+    color: var(--ink);
+    background: var(--canvas);
+    border: 3px solid var(--edge);
+    box-shadow: inset 2px 2px var(--edge-light), inset -2px -2px var(--edge);
     pointer-events: auto;
     user-select: none;
 }
@@ -71,8 +65,8 @@
     flex: 0 0 40px;
     display: flex;
     align-items: stretch;
-    background: var(--ore-surface-deep);
-    border-bottom: 3px solid var(--ore-edge);
+    background: var(--surface-deep);
+    border-bottom: 3px solid var(--edge);
 }
 
 .fe-titlebar-icon {
@@ -82,8 +76,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--ore-gold);
-    border-right: 2px solid var(--ore-edge);
+    color: var(--gold);
+    border-right: 2px solid var(--edge);
 }
 
 .fe-titlebar-icon svg {
@@ -98,6 +92,8 @@
     align-items: stretch;
     overflow-x: auto;
     overflow-y: hidden;
+    border-bottom: 0;
+    flex-wrap: nowrap;
 }
 
 .fe-tab {
@@ -109,26 +105,16 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    color: var(--ore-ink-muted);
-    background: var(--ore-surface-deep);
-    border-right: 2px solid var(--ore-edge);
+    min-height: 40px;
     cursor: default;
 }
 
-.fe-tab.active {
-    color: #ffffff;
-    background: var(--ore-surface);
-    box-shadow:
-        inset 0 -4px var(--ore-green-shadow),
-        inset 3px 3px rgba(255, 255, 255, 0.25),
-        inset -3px -6px rgba(255, 255, 255, 0.12);
-}
 
 .fe-tab-icon {
     flex: 0 0 16px;
     width: 16px;
     height: 16px;
-    color: var(--ore-gold);
+    color: var(--gold);
 }
 
 .fe-tab-title {
@@ -142,17 +128,11 @@
     flex: 0 0 14px;
     width: 14px;
     height: 14px;
-    color: var(--ore-ink-muted);
-    cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
 
-.fe-tab-close:hover {
-    color: #ffffff;
-    background: var(--ore-red);
-}
 
 .fe-tab-close svg {
     width: 12px;
@@ -167,16 +147,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--ore-ink-muted);
-    background: transparent;
-    border: 0;
-    cursor: pointer;
+    height: 40px;
 }
 
-.fe-tab-new:hover {
-    color: #ffffff;
-    background: var(--ore-surface);
-}
 
 .fe-tab-new svg {
     width: 12px;
@@ -192,22 +165,16 @@
 .fe-window-btn {
     width: 46px;
     padding: 0;
-    border: 0;
-    border-left: 2px solid var(--ore-edge);
-    color: #ffffff;
-    background: transparent;
-    cursor: pointer;
+    height: 40px;
+    border-left: 2px solid var(--edge);
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.fe-window-btn:hover {
-    background: var(--ore-surface);
-}
 
 .fe-window-close:hover {
-    background: var(--ore-red);
+    background: var(--red);
 }
 
 .fe-window-btn svg {
@@ -222,33 +189,24 @@
     align-items: center;
     gap: 4px;
     padding: 0 8px;
-    background: var(--ore-surface-deep);
-    border-bottom: 3px solid var(--ore-edge);
 }
 
-.fe-addressbar .icon-button {
-    flex: 0 0 28px;
-    width: 28px;
-    height: 28px;
-    padding: 2px;
-}
-
-.fe-tool-btn svg {
-    width: 15px;
-    height: 15px;
+.fe-addressbar.toolbar,
+.fe-commandbar.toolbar {
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
 }
 
 .fe-breadcrumb {
     flex: 1 1 auto;
     min-width: 0;
     height: 32px;
+    min-height: 32px;
     display: flex;
     align-items: center;
     gap: 2px;
     padding: 0 8px;
-    background: var(--ore-surface-deep);
-    border: 2px solid var(--ore-edge);
-    box-shadow: inset 0 4px var(--ore-canvas);
     overflow: hidden;
     white-space: nowrap;
 }
@@ -267,12 +225,9 @@
 .fe-address-input {
     width: 100%;
     height: 32px;
+    min-height: 32px;
     padding: 5px 10px;
-    border: 2px solid var(--ore-edge);
-    color: #ffffff;
-    background: var(--ore-surface-deep);
-    box-shadow: inset 0 4px var(--ore-canvas);
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     box-sizing: border-box;
 }
 
@@ -289,58 +244,34 @@
     display: none;
     max-height: 240px;
     overflow: auto;
-    background: var(--ore-surface-deep);
-    border: 2px solid var(--ore-edge);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
 }
 
 .fe-address-suggest-item {
-    padding: 6px 12px;
-    color: var(--ore-ink);
-    font-size: var(--ore-font-sm);
-    cursor: pointer;
+    font-size: var(--font-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.fe-address-suggest-item:hover,
-.fe-address-suggest-item.active {
-    color: #ffffff;
-    background: var(--ore-green);
-}
-
 .fe-crumb {
     padding: 3px 8px;
-    color: var(--ore-ink);
+    color: var(--ink);
     cursor: pointer;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
 }
 
 .fe-crumb:hover {
     color: #ffffff;
-    background: var(--ore-surface);
+    background: var(--surface);
 }
 
 .fe-crumb.current {
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     cursor: default;
 }
 
 .fe-crumb.current:hover {
     background: transparent;
-}
-
-.fe-crumb-sep {
-    flex: 0 0 auto;
-    color: var(--ore-edge-light);
-}
-
-.fe-history-btn {
-    flex: 0 0 28px;
-    width: 28px;
-    height: 28px;
-    padding: 2px;
 }
 
 .fe-searchbar {
@@ -353,7 +284,7 @@
     min-height: 32px;
     height: 32px;
     padding: 5px 30px 5px 10px;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
 }
 
 .fe-search-icon {
@@ -362,30 +293,24 @@
     right: 8px;
     width: 16px;
     height: 16px;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     pointer-events: none;
 }
 
 /* ---------- 命令栏 ---------- */
 .fe-commandbar {
-    flex: 0 0 40px;
+    flex: 0 0 44px;
     display: flex;
     align-items: center;
     gap: 2px;
     padding: 0 8px;
-    background: var(--ore-surface);
-    border-bottom: 3px solid var(--ore-edge);
 }
 
 .fe-cmd-btn {
     min-height: 30px;
     min-width: 32px;
     padding: 4px 8px;
-    border: 2px solid transparent;
-    color: var(--ore-ink);
-    background: transparent;
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     white-space: nowrap;
     display: inline-flex;
     align-items: center;
@@ -396,42 +321,6 @@
 .fe-cmd-btn svg {
     width: 16px;
     height: 16px;
-}
-
-.fe-cmd-btn:hover {
-    color: #ffffff;
-    background: var(--ore-surface-deep);
-    border-color: var(--ore-edge);
-}
-
-.fe-cmd-btn:active {
-    background: var(--ore-surface-deep);
-}
-
-.fe-cmd-btn.disabled,
-.fe-cmd-btn[aria-disabled="true"] {
-    color: var(--ore-ink-muted);
-    background: transparent;
-    border-color: transparent;
-    cursor: default;
-}
-
-.fe-cmd-btn.disabled:hover,
-.fe-cmd-btn[aria-disabled="true"]:hover {
-    color: var(--ore-ink-muted);
-    background: transparent;
-    border-color: transparent;
-}
-
-.fe-cmd-sep {
-    width: 0;
-    height: 22px;
-    margin: 0 6px;
-    border-left: 2px solid var(--ore-edge);
-}
-
-.fe-cmd-spacer {
-    flex: 1 1 auto;
 }
 
 /* ---------- 主体：导航窗格 + 内容区 + 预览窗格 ---------- */
@@ -449,8 +338,8 @@
     overflow-x: hidden;
     overflow-y: auto;
     padding: 6px 0;
-    background: var(--ore-surface-deep);
-    border-right: 3px solid var(--ore-edge);
+    background: var(--surface-deep);
+    border-right: 3px solid var(--edge);
 }
 
 .fe-main {
@@ -460,11 +349,22 @@
     flex-direction: column;
 }
 
+.fe-ui.fe-body,
+.fe-ui.fe-body * {
+    scrollbar-width: 6px;
+}
+
+.fe-ui.fe-body::-webkit-scrollbar,
+.fe-ui.fe-body ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
 .fe-content {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    background: var(--ore-canvas);
+    background: var(--canvas);
 }
 
 .fe-preview-pane {
@@ -473,9 +373,9 @@
     min-width: 0;
     overflow: auto;
     padding: 14px 12px;
-    background: var(--ore-surface-deep);
-    border-left: 3px solid var(--ore-edge);
-    color: var(--ore-ink);
+    background: var(--surface-deep);
+    border-left: 3px solid var(--edge);
+    color: var(--ink);
     display: none;
 }
 
@@ -489,7 +389,7 @@
 }
 
 .fe-pane-resizer:hover {
-    background: var(--ore-edge-light);
+    background: var(--edge-light);
 }
 
 /* 右上角的两个放大镜按钮：加号放大、减号缩小。 */
@@ -507,7 +407,7 @@
     align-items: center;
     justify-content: center;
     border: 2px solid transparent;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     background: transparent;
     cursor: pointer;
 }
@@ -519,12 +419,12 @@
 
 .fe-preview-zoom:hover {
     color: #ffffff;
-    background: var(--ore-surface);
+    background: var(--surface);
 }
 
 /* 已经到上下限：按钮变暗，点了也不动。 */
 .fe-preview-zoom.disabled {
-    color: var(--ore-edge);
+    color: var(--edge);
     cursor: default;
 }
 
@@ -541,7 +441,7 @@
 
 .fe-preview-name {
     color: #ffffff;
-    font-size: var(--ore-font-md);
+    font-size: var(--font-md);
     margin-bottom: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -549,14 +449,14 @@
 }
 
 .fe-preview-line {
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     margin-bottom: 4px;
 }
 
 .fe-preview-empty {
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
 }
 
 /* 预览里的物品提示框：按行排，颜色用原版样式（附魔灰、属性蓝之类），
@@ -564,12 +464,12 @@
 .fe-preview-tips {
     margin-top: 10px;
     padding-top: 8px;
-    border-top: 2px solid var(--ore-edge);
+    border-top: 2px solid var(--edge);
 }
 
 .fe-preview-tip {
-    color: var(--ore-ink);
-    font-size: var(--ore-font-sm);
+    color: var(--ink);
+    font-size: var(--font-sm);
     margin-bottom: 2px;
 }
 
@@ -577,15 +477,15 @@
 .fe-nbt {
     margin-top: 10px;
     padding-top: 8px;
-    border-top: 2px solid var(--ore-edge);
+    border-top: 2px solid var(--edge);
 }
 
 .fe-nbt-head {
     display: flex;
     align-items: center;
     gap: 6px;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     cursor: pointer;
 }
 
@@ -603,10 +503,10 @@
     padding: 6px 8px;
     max-height: 240px;
     overflow: auto;
-    color: var(--ore-ink);
-    background: var(--ore-canvas);
-    border: 2px solid var(--ore-edge);
-    font-size: var(--ore-font-sm);
+    color: var(--ink);
+    background: var(--canvas);
+    border: 2px solid var(--edge);
+    font-size: var(--font-sm);
     white-space: pre-wrap;
 }
 
@@ -621,15 +521,15 @@
     min-height: 0;
     overflow: auto;
     padding: 10px 12px;
-    background: var(--ore-surface-deep);
-    border-top: 3px solid var(--ore-edge);
-    color: var(--ore-ink);
+    background: var(--surface-deep);
+    border-top: 3px solid var(--edge);
+    color: var(--ink);
     display: none;
 }
 
 .fe-details-name {
     color: #ffffff;
-    font-size: var(--ore-font-md);
+    font-size: var(--font-md);
     margin-bottom: 8px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -637,20 +537,20 @@
 }
 
 .fe-details-line {
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     margin-bottom: 2px;
 }
 
 .fe-details-empty {
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
 }
 
 .fe-nav-title {
     padding: 6px 12px 2px;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     white-space: nowrap;
 }
 
@@ -658,7 +558,7 @@
 .fe-nav-sep {
     height: 1px;
     margin: 6px 8px;
-    background: var(--ore-edge);
+    background: var(--edge);
 }
 
 .fe-nav-item {
@@ -667,27 +567,12 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    color: var(--ore-ink);
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     white-space: nowrap;
 }
 
-.fe-nav-item:hover {
-    color: #ffffff;
-    background: var(--ore-surface);
-}
-
-.fe-nav-item.selected {
-    color: #ffffff;
-    background: var(--ore-surface);
-    box-shadow: inset 3px 0 var(--ore-green);
-}
-
 .fe-nav-item > svg {
-    flex: 0 0 16px;
-    width: 16px;
-    height: 16px;
+    flex: 0 0 20px;
 }
 
 .fe-nav-label {
@@ -710,7 +595,7 @@
 .fe-chevron svg {
     width: 12px;
     height: 12px;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
 }
 
 .fe-chevron-empty {
@@ -725,46 +610,37 @@
 }
 
 /* ---------- 列表视图 ---------- */
-.ore-theme .table.fe-table {
+.fe-ui .table.fe-table {
     width: 100%;
     /* 列宽由表头 th 的内联 width 决定；auto 布局会按内容重新分配，
        导致列宽设置/拖动/自适应在视觉上不生效。 */
     table-layout: fixed;
-    border: 0;
-    background: var(--ore-canvas);
+    background: transparent;
 }
 
-.ore-theme .table.fe-table th,
-.ore-theme .table.fe-table td {
+.fe-ui .table.fe-table th,
+.fe-ui .table.fe-table td {
     padding: 6px 12px;
-    border-right: 2px solid var(--ore-edge);
-    border-bottom: 2px solid var(--ore-edge);
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 /* 内容视图：更矮的行高、更小 padding，多列表格。 */
-.ore-theme .table.fe-content-table th,
-.ore-theme .table.fe-content-table td {
+.fe-ui .table.fe-content-table th,
+.fe-ui .table.fe-content-table td {
     padding: 3px 12px;
     line-height: 24px;
 }
 
-.ore-theme .table.fe-table th {
+.fe-ui .table.fe-table th {
     position: relative;
-    color: #ffffff;
-    background: var(--ore-surface-deep);
 }
 
-.ore-theme .table.fe-table tbody tr {
+.fe-ui .table.fe-table tbody tr {
     cursor: pointer;
     transition: background-color 120ms ease, color 120ms ease;
-}
-
-.ore-theme .table.fe-table tbody tr:hover {
-    background: var(--ore-surface);
 }
 
 .fe-grid-item,
@@ -772,10 +648,10 @@
     transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
-.ore-theme .table.fe-table tbody tr.selected,
-.ore-theme .table.fe-table tbody tr.selected:hover {
+.fe-ui .table.fe-table tbody tr.selected,
+.fe-ui .table.fe-table tbody tr.selected:hover {
     color: #ffffff;
-    background: var(--ore-blue);
+    background: var(--blue);
 }
 
 /* 剪切的条目虚化。 */
@@ -788,37 +664,33 @@
     opacity: 0.55;
 }
 
-.ore-theme .table.fe-table th.sortable {
+.fe-ui .table.fe-table th.sortable {
     cursor: pointer;
 }
 
-.ore-theme .table.fe-table th.sortable:hover {
-    background: var(--ore-surface);
+.fe-ui .table.fe-table th.sort-active {
+    color: var(--gold);
 }
 
-.ore-theme .table.fe-table th.sort-active {
-    color: var(--ore-gold);
-}
-
-.ore-theme .table.fe-table tr.fe-group-row {
+.fe-ui .table.fe-table tr.fe-group-row {
     cursor: default;
 }
 
-.ore-theme .table.fe-table tbody tr.fe-group-row:hover {
+.fe-ui .table.fe-table tbody tr.fe-group-row:hover {
     background: transparent;
 }
 
-.ore-theme .table.fe-table .fe-group-header {
+.fe-ui .table.fe-table .fe-group-header {
     /* 保持表格单元格，让 tr 的高度由分组头撑开；flex 单元格不会参与表格行高计算，
        会把 tr 压成 0 高，导致分组标题与第一条目画在同一位置。 */
     display: table-cell;
     vertical-align: middle;
     padding: 6px 12px;
     color: #ffffff;
-    background: var(--ore-surface-deep);
+    background: var(--surface-deep);
     border-right: 0;
-    border-bottom: 2px solid var(--ore-edge);
-    font-size: var(--ore-font-sm);
+    border-bottom: 2px solid var(--edge);
+    font-size: var(--font-sm);
     white-space: nowrap;
 }
 
@@ -842,12 +714,12 @@
 }
 
 .fe-group-title:hover {
-    color: var(--ore-gold);
+    color: var(--gold);
 }
 
 .fe-group-count {
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
 }
 
 /* 非表格视图的分组：每个分组是独立 section，组内条目各自重新排布。 */
@@ -864,33 +736,10 @@
     width: 100%;
     padding: 6px 12px;
     color: #ffffff;
-    background: var(--ore-surface-deep);
-    border-bottom: 2px solid var(--ore-edge);
-    font-size: var(--ore-font-sm);
+    background: var(--surface-deep);
+    border-bottom: 2px solid var(--edge);
+    font-size: var(--font-sm);
     cursor: default;
-}
-
-.fe-empty {
-    padding: 24px;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
-    text-align: center;
-}
-
-.fe-empty-search-btn {
-    display: block;
-    margin: 12px auto 0;
-    padding: 6px 14px;
-    border: 2px solid var(--ore-edge);
-    color: #ffffff;
-    background: var(--ore-surface-deep);
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
-}
-
-.fe-empty-search-btn:hover {
-    background: var(--ore-surface);
-    border-color: var(--ore-edge-light);
 }
 
 /* 驱动器容量条 */
@@ -898,18 +747,18 @@
     width: 100%;
     height: 6px;
     margin: 4px 0 2px;
-    background: var(--ore-surface-deep);
-    border: 1px solid var(--ore-edge);
+    background: var(--surface-deep);
+    border: 1px solid var(--edge);
     overflow: hidden;
 }
 
 .fe-drive-bar-fill {
     height: 100%;
-    background: var(--ore-info);
+    background: var(--info);
 }
 
 .fe-drive-bar-text {
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     font-size: 11px;
     white-space: nowrap;
 }
@@ -922,7 +771,7 @@
 /* 线性视图行高固定，供虚拟滚动使用 */
 .fe-vtable {
     width: 100%;
-    background: var(--ore-canvas);
+    background: var(--canvas);
 }
 
 .fe-vthead {
@@ -930,17 +779,17 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    background: var(--ore-surface-deep);
-    border-bottom: 2px solid var(--ore-edge);
+    background: var(--surface-deep);
+    border-bottom: 2px solid var(--edge);
 }
 
 .fe-vthead .sortable {
     position: relative;
     padding: 6px 12px;
     color: #ffffff;
-    background: var(--ore-surface-deep);
-    border-right: 2px solid var(--ore-edge);
-    font-size: var(--ore-font-sm);
+    background: var(--surface-deep);
+    border-right: 2px solid var(--edge);
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -948,11 +797,11 @@
 }
 
 .fe-vthead .sortable:hover {
-    background: var(--ore-surface);
+    background: var(--surface);
 }
 
 .fe-vthead .sort-active {
-    color: var(--ore-gold);
+    color: var(--gold);
 }
 
 .fe-vbody {
@@ -962,19 +811,19 @@
 .fe-vrow {
     display: grid;
     height: 34px;
-    border-bottom: 2px solid var(--ore-edge);
+    border-bottom: 2px solid var(--edge);
     align-items: center;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     cursor: pointer;
 }
 
 .fe-vrow:hover {
-    background: var(--ore-surface);
+    background: var(--surface);
 }
 
 .fe-vrow.selected,
 .fe-vrow.selected:hover {
-    background: var(--ore-blue);
+    background: var(--blue);
 }
 
 .fe-vrow .fe-cell,
@@ -984,7 +833,7 @@
     gap: 6px;
     min-width: 0;
     padding: 0 12px;
-    border-right: 2px solid var(--ore-edge);
+    border-right: 2px solid var(--edge);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1005,7 +854,7 @@
 }
 
 .fe-col-resizer:hover {
-    background: var(--ore-edge-light);
+    background: var(--edge-light);
 }
 
 .fe-cell {
@@ -1079,19 +928,19 @@
     gap: 6px;
     padding: 10px 6px;
     border: 2px solid transparent;
-    color: var(--ore-ink);
+    color: var(--ink);
     cursor: pointer;
 }
 
 .fe-grid-item:hover {
-    border-color: var(--ore-edge-light);
-    background: var(--ore-surface-deep);
+    border-color: var(--edge-light);
+    background: var(--surface-deep);
 }
 
 .fe-grid-item.selected,
 .fe-grid-item.selected:hover {
-    border-color: var(--ore-blue);
-    background: var(--ore-surface);
+    border-color: var(--blue);
+    background: var(--surface);
 }
 
 .fe-grid-item .fe-icon {
@@ -1107,7 +956,7 @@
 .fe-grid-item .fe-name {
     max-width: 100%;
     text-align: center;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1119,7 +968,7 @@
     padding: 0;
 }
 .fe-content.fe-view-slots .slot { box-sizing: border-box; position: relative; }
-.fe-content.fe-view-slots .slot.selected { outline: 2px solid var(--ore-blue); outline-offset: -2px; }
+.fe-content.fe-view-slots .slot.selected { outline: 2px solid var(--blue); outline-offset: -2px; }
 .fe-content.fe-view-slots .fe-name { display: none; }
 
 /* ---------- 平铺视图 ---------- */
@@ -1143,19 +992,19 @@
     gap: 10px;
     padding: 8px 10px;
     border: 1px solid transparent;
-    color: var(--ore-ink);
+    color: var(--ink);
     cursor: pointer;
 }
 
 .fe-tile-item:hover {
-    border-color: var(--ore-edge-light);
-    background: var(--ore-surface-deep);
+    border-color: var(--edge-light);
+    background: var(--surface-deep);
 }
 
 .fe-tile-item.selected,
 .fe-tile-item.selected:hover {
-    border-color: var(--ore-blue);
-    background: var(--ore-surface);
+    border-color: var(--blue);
+    background: var(--surface);
 }
 
 .fe-tile-item .fe-icon {
@@ -1176,8 +1025,8 @@
 }
 
 .fe-tile-line {
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1196,20 +1045,20 @@
     align-items: center;
     gap: 8px;
     padding: 4px 8px;
-    color: var(--ore-ink);
+    color: var(--ink);
     cursor: pointer;
     border: 1px solid transparent;
 }
 
 .fe-list-item:hover {
-    border-color: var(--ore-edge-light);
-    background: var(--ore-surface);
+    border-color: var(--edge-light);
+    background: var(--surface);
 }
 
 .fe-list-item.selected,
 .fe-list-item.selected:hover {
     color: #ffffff;
-    background: var(--ore-blue);
+    background: var(--blue);
 }
 
 .fe-list-item .fe-icon {
@@ -1241,20 +1090,20 @@
     align-items: center;
     gap: 10px;
     padding: 8px 12px;
-    color: var(--ore-ink);
+    color: var(--ink);
     cursor: pointer;
     border: 1px solid transparent;
 }
 
 .fe-content-item:hover {
-    border-color: var(--ore-edge-light);
-    background: var(--ore-surface);
+    border-color: var(--edge-light);
+    background: var(--surface);
 }
 
 .fe-content-item.selected,
 .fe-content-item.selected:hover {
     color: #ffffff;
-    background: var(--ore-blue);
+    background: var(--blue);
 }
 
 .fe-content-item .fe-icon {
@@ -1276,8 +1125,8 @@
 }
 
 .fe-content-details {
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1304,10 +1153,10 @@
     align-items: center;
     gap: 8px;
     padding: 0 12px;
-    color: var(--ore-ink-muted);
-    background: var(--ore-surface);
-    border-top: 3px solid var(--ore-edge);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    background: var(--surface);
+    border-top: 3px solid var(--edge);
+    font-size: var(--font-sm);
 }
 
 .fe-statusbar span {
@@ -1317,7 +1166,7 @@
 .fe-status-sep {
     width: 0;
     height: 14px;
-    border-left: 2px solid var(--ore-edge);
+    border-left: 2px solid var(--edge);
 }
 
 .fe-status-spacer {
@@ -1335,7 +1184,7 @@
     height: 22px;
     padding: 0;
     border: 0;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     background: transparent;
     cursor: pointer;
     display: inline-flex;
@@ -1345,12 +1194,12 @@
 
 .fe-status-view:hover {
     color: #ffffff;
-    background: var(--ore-surface-deep);
+    background: var(--surface-deep);
 }
 
 .fe-status-view.active {
     color: #ffffff;
-    background: var(--ore-surface-deep);
+    background: var(--surface-deep);
 }
 
 .fe-status-view svg {
@@ -1364,7 +1213,7 @@
     z-index: 500;
     display: none;
     pointer-events: none;
-    border: 2px solid var(--ore-info);
+    border: 2px solid var(--info);
     background: rgba(88, 166, 210, 0.15);
 }
 
@@ -1378,42 +1227,46 @@
        300 留出余量，且仍低于资源管理器物品提示框的 Z=5000。 */
     transform: translateZ(300px);
     display: none;
-    min-width: 200px;
-    padding: 4px;
     pointer-events: auto;
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
 }
 
-.fe-ctx-header {
-    padding: 5px 12px;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
-    border-bottom: 2px solid var(--ore-edge);
-    margin-bottom: 4px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.fe-ui .fe-ctx-menu.menu,
+.fe-ui .fe-ctx-submenu.menu {
+    min-width: 158px;
+    padding: 2px 0;
+    font-size: 13px;
 }
 
-.fe-ctx-item {
+.fe-ui .fe-ctx-item.menu-item {
     position: relative;
-    min-height: 28px;
-    padding: 5px 12px;
-    color: var(--ore-ink);
-    font-size: var(--ore-font-sm);
-    cursor: pointer;
     white-space: nowrap;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    box-sizing: border-box;
+    min-height: 24px;
+    padding: 3px 8px;
+    gap: 5px;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.fe-ui .fe-ctx-header.menu-label {
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.fe-ui .fe-ctx-sep.menu-separator {
+    margin: 2px 0;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+}
+
+.fe-ui .fe-ctx-shortcut.menu-shortcut {
+    font-size: 11px;
 }
 
 .fe-ctx-mark {
-    flex: 0 0 16px;
-    width: 16px;
+    flex: 0 0 12px;
+    width: 12px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1426,33 +1279,13 @@
     text-overflow: ellipsis;
 }
 
-/* 快捷键提示：右对齐、弱化配色，与资源管理器的右键菜单一致。 */
-.fe-ctx-shortcut {
-    flex: 0 0 auto;
-    margin-left: 16px;
-    color: var(--ore-ink-muted);
-}
-
-.fe-ctx-item:hover,
-.fe-ctx-item.ctx-focused {
-    color: #ffffff;
-    background: var(--ore-green);
-}
-
 .fe-ctx-item.danger {
-    color: var(--ore-danger);
+    color: var(--danger);
 }
 
 .fe-ctx-item.danger:hover {
     color: #ffffff;
-    background: var(--ore-red);
-}
-
-.fe-ctx-sep {
-    height: 0;
-    margin: 4px 8px;
-    border: 0;
-    border-top: 2px solid var(--ore-edge);
+    background: var(--red);
 }
 
 .fe-ctx-submenu {
@@ -1463,11 +1296,6 @@
     min-width: 160px;
     max-height: calc(100vh - 16px);
     overflow-y: auto;
-    padding: 4px;
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
 }
 
 .fe-ctx-item.fe-has-sub:hover > .fe-ctx-submenu {
@@ -1481,12 +1309,12 @@
     display: none;
     pointer-events: none;
     padding: 4px 8px;
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 2px solid var(--ore-edge);
+    color: var(--ink);
+    background: var(--surface-deep);
+    border: 2px solid var(--edge);
     box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.25);
     opacity: 0.9;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     white-space: nowrap;
 }
 
@@ -1506,7 +1334,7 @@
     font-size: 13px;
     font-weight: bold;
     color: #ffffff;
-    background: var(--ore-blue);
+    background: var(--blue);
     border-radius: 3px;
     padding: 0 2px;
 }
@@ -1557,20 +1385,12 @@
     max-width: calc(100vw - 24px);
     max-height: 60vh;
     padding: 0;
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
     pointer-events: auto;
     flex-direction: column;
 }
 
 .fe-conflict-title {
     padding: 10px 12px;
-    color: #ffffff;
-    background: var(--ore-surface);
-    border-bottom: 2px solid var(--ore-edge);
-    font-size: var(--ore-font-md);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1586,9 +1406,6 @@
 
 .fe-conflict-item {
     padding: 6px 0;
-    color: var(--ore-ink);
-    font-size: var(--ore-font-sm);
-    border-bottom: 1px solid var(--ore-edge);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1599,49 +1416,13 @@
     flex-wrap: wrap;
     gap: 6px;
     padding: 10px 12px;
-    border-top: 2px solid var(--ore-edge);
 }
 
-.fe-conflict-btn {
-    min-height: 28px;
-    padding: 4px 10px;
-    border: 2px solid var(--ore-edge);
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
-    white-space: nowrap;
-}
 
-.fe-conflict-btn:hover {
-    color: #ffffff;
-    background: var(--ore-green);
-}
 
-.fe-conflict-btn.primary {
-    color: #ffffff;
-    background: var(--ore-blue);
-    border-color: var(--ore-blue);
-}
 
-.fe-conflict-btn.danger {
-    color: #ffffff;
-    background: var(--ore-red);
-    border-color: var(--ore-red);
-}
 
 /* ---------- 属性对话框 ---------- */
-.fe-properties-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    z-index: 750;
-    display: none;
-    pointer-events: auto;
-    background: rgba(0, 0, 0, 0.35);
-}
 
 .fe-properties-dialog {
     position: absolute;
@@ -1649,10 +1430,6 @@
     display: none;
     width: 380px;
     max-width: calc(100vw - 24px);
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
     pointer-events: auto;
     flex-direction: column;
 }
@@ -1661,15 +1438,12 @@
     display: flex;
     align-items: center;
     height: 32px;
+    min-height: 32px;
     padding: 0 6px 0 12px;
-    background: var(--ore-surface);
-    border-bottom: 2px solid var(--ore-edge);
 }
 
 .fe-properties-title {
     flex: 1 1 auto;
-    color: #ffffff;
-    font-size: var(--ore-font-md);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1679,18 +1453,11 @@
     flex: 0 0 26px;
     width: 26px;
     height: 26px;
-    border: 0;
-    color: #ffffff;
-    background: transparent;
-    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.fe-properties-close:hover {
-    background: var(--ore-red);
-}
 
 .fe-properties-close svg {
     width: 12px;
@@ -1701,29 +1468,26 @@
     padding: 12px;
     max-height: 60vh;
     overflow: auto;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
 }
 
 .fe-properties-row {
     display: flex;
     gap: 8px;
     padding: 4px 0;
-    border-bottom: 1px solid var(--ore-edge);
 }
 
 .fe-properties-label {
     flex: 0 0 96px;
-    color: var(--ore-ink-muted);
 }
 
 .fe-properties-value {
     flex: 1 1 auto;
-    color: var(--ore-ink);
     word-break: break-all;
 }
 
 /* ---------- 重命名输入框 ----------
-   复用 Ore 主题的输入框观感（3px 边框 + 内凹阴影），但尺寸收敛到条目行高，
+   复用 t01-ore 的 .form-input-2 观感，但尺寸收敛到条目行高，
    否则它会比原标签明显高出一截。定位与宽高由 Java 按被重命名标签的矩形给出，
    这里只负责「把边框和内边距算进去」——用 border-box 让给定宽高就是最终占地，
    文字才不会因为盒模型偏差而错位。 */
@@ -1733,20 +1497,9 @@
     display: none;
     box-sizing: border-box;
     margin: 0;
-    /* 上下留白让文字不贴边框；高度由 Java 按行高给出，配合 line-height 垂直居中。 */
     padding: 3px 6px;
-    border: 2px solid var(--ore-edge);
-    color: #ffffff;
-    background: var(--ore-surface-deep);
-    /* 与 Ore 主题输入框一致的内凹效果，但厚度收到 3px 以适配行高。 */
-    box-shadow: inset 0 3px var(--ore-canvas);
-    font-size: var(--ore-font-sm);
-    /* 行高与内容区高度一致，文字在 padding 之间居中。 */
+    font-size: var(--font-sm);
     line-height: 1.25;
-}
-
-.fe-rename-input:focus {
-    border-color: var(--ore-focus);
 }
 
 /* ---------- 悬停元数据提示（跟随鼠标，多行） ---------- */
@@ -1759,30 +1512,18 @@
     pointer-events: none;
     max-width: 360px;
     padding: 6px 10px;
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 2px solid var(--ore-edge);
-    font-size: var(--ore-font-sm);
+    color: var(--ink);
+    background: var(--surface-deep);
+    border: 2px solid var(--edge);
+    font-size: var(--font-sm);
     white-space: pre-line;
 }
 
 /* ---------- 复选框选择 ---------- */
 .fe-check {
-    flex: 0 0 16px;
-    width: 16px;
-    height: 16px;
-    border: 2px solid var(--ore-edge-light);
-    background: var(--ore-surface-deep);
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    flex: 0 0 20px;
 }
 
-.fe-check.checked {
-    background: var(--ore-green);
-    border-color: var(--ore-green);
-}
 
 /* ---------- 左下角任务栏（独立 Overlay）：开始菜单 + 资源管理器 ---------- */
 .fe-trigger-body {
@@ -1795,12 +1536,15 @@
     transform: translateZ(1000px);
 }
 
-.fe-taskbar-btn {
+.fe-trigger-body .fe-taskbar-btn.icon-button {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
     position: fixed;
     bottom: 8px;
     z-index: 40;
     pointer-events: auto;
-    color: var(--ore-gold);
 }
 
 .fe-start-btn {
@@ -1827,10 +1571,6 @@
     width: 360px;
     padding: 10px;
     pointer-events: auto;
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 2px solid var(--ore-edge);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
 }
 
 .fe-start-head {
@@ -1847,8 +1587,8 @@
 .fe-start-disk {
     flex: 1;
     text-align: right;
-    font-size: var(--ore-font-sm);
-    color: var(--ore-ink-muted);
+    font-size: var(--font-sm);
+    color: var(--ink-muted);
 }
 
 .fe-start-close {
@@ -1856,19 +1596,19 @@
     height: 16px;
     text-align: center;
     line-height: 16px;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     cursor: pointer;
 }
 
 .fe-start-close:hover {
     color: #ffffff;
-    background: var(--ore-red);
+    background: var(--red);
 }
 
 .fe-start-label {
     margin: 6px 0 4px;
-    font-size: var(--ore-font-sm);
-    color: var(--ore-ink-muted);
+    font-size: var(--font-sm);
+    color: var(--ink-muted);
 }
 
 .fe-start-slots {
@@ -1892,14 +1632,9 @@
     align-items: center;
     justify-content: center;
     pointer-events: auto;
-    background: var(--ore-surface);
-    border: 2px solid var(--ore-edge);
     cursor: pointer;
 }
 
-.fe-start-slot:hover {
-    border-color: var(--ore-gold);
-}
 
 .fe-start-icon-box {
     width: 24px;
@@ -1921,8 +1656,8 @@
 
 .fe-start-hint {
     margin-top: 8px;
-    font-size: var(--ore-font-sm);
-    color: var(--ore-ink-muted);
+    font-size: var(--font-sm);
+    color: var(--ink-muted);
 }
 
 .fe-taskbar-badge {
@@ -1934,7 +1669,7 @@
     padding: 0 4px;
     border-radius: 8px;
     color: #ffffff;
-    background: var(--ore-red);
+    background: var(--red);
     font-size: 11px;
     line-height: 16px;
     text-align: center;
@@ -1968,9 +1703,6 @@
     display: flex;
     gap: 8px;
     padding: 8px;
-    background: var(--ore-surface-deep);
-    border: 2px solid var(--ore-edge);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
 }
 
 .fe-taskbar-preview-item {
@@ -1978,15 +1710,11 @@
     width: 180px;
     min-height: 64px;
     padding: 8px 20px 8px 8px;
-    border: 1px solid transparent;
-    color: var(--ore-ink);
-    cursor: pointer;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
 }
 
-.fe-taskbar-preview-item:hover {
-    border-color: var(--ore-edge-light);
-    background: var(--ore-surface);
-}
 
 .fe-taskbar-preview-title {
     overflow: hidden;
@@ -1996,8 +1724,8 @@
 }
 
 .fe-taskbar-preview-path {
-    font-size: var(--ore-font-sm);
-    color: var(--ore-ink-muted);
+    font-size: var(--font-sm);
+    color: var(--ink-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2009,7 +1737,7 @@
     right: 4px;
     width: 14px;
     height: 14px;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     cursor: pointer;
     text-align: center;
     line-height: 14px;
@@ -2017,60 +1745,16 @@
 
 .fe-taskbar-preview-close:hover {
     color: #ffffff;
-    background: var(--ore-red);
+    background: var(--red);
 }
 
 /* Jump List */
-.fe-jump-list {
-    position: fixed;
-    z-index: 60;
-    display: none;
-    min-width: 180px;
-    padding: 4px;
-    pointer-events: auto;
-    background: var(--ore-surface-deep);
-    border: 2px solid var(--ore-edge);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
-}
 
-.fe-jump-item {
-    padding: 6px 12px;
-    color: var(--ore-ink);
-    cursor: pointer;
-    white-space: nowrap;
-}
 
-.fe-jump-item:hover {
-    color: #ffffff;
-    background: var(--ore-green);
-}
 
-.fe-jump-disabled {
-    color: var(--ore-ink-muted);
-    cursor: default;
-}
 
-.fe-jump-sep {
-    height: 0;
-    margin: 4px 8px;
-    border-top: 2px solid var(--ore-edge);
-}
 
 /* ---------- 列选择对话框（详情表头右键 → 其他…） ---------- */
-.fe-columns-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    z-index: 750;
-    /* 与上下文菜单同理：物品渲染使用固定 GUI Z（150/200），仅靠 z-index 盖不住。
-       模态层抬到 300，遮罩才能压暗图标，对话框也不会被物品穿出。 */
-    transform: translateZ(300px);
-    display: none;
-    pointer-events: auto;
-    background: rgba(0, 0, 0, 0.35);
-}
 
 .fe-columns-dialog {
     position: absolute;
@@ -2081,10 +1765,6 @@
     width: 640px;
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 16px);
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
     pointer-events: auto;
     flex-direction: column;
     overflow: hidden;
@@ -2094,16 +1774,13 @@
     display: flex;
     align-items: center;
     height: 32px;
+    min-height: 32px;
     flex: 0 0 32px;
     padding: 0 6px 0 12px;
-    background: var(--ore-surface);
-    border-bottom: 2px solid var(--ore-edge);
 }
 
 .fe-columns-title {
     flex: 1 1 auto;
-    color: #ffffff;
-    font-size: var(--ore-font-md);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2113,18 +1790,11 @@
     flex: 0 0 26px;
     width: 26px;
     height: 26px;
-    border: 0;
-    color: #ffffff;
-    background: transparent;
-    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.fe-columns-close:hover {
-    background: var(--ore-red);
-}
 
 .fe-columns-close svg {
     width: 12px;
@@ -2134,9 +1804,7 @@
 .fe-columns-hint {
     flex: 0 0 auto;
     padding: 6px 12px;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
-    border-bottom: 1px solid var(--ore-edge);
+    font-size: var(--font-sm);
     white-space: normal;
     line-height: 1.4;
 }
@@ -2158,48 +1826,27 @@
 
 .fe-columns-head {
     padding: 4px 0;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
-    border-bottom: 2px solid var(--ore-edge);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
+    border-bottom: 2px solid var(--edge);
 }
 
 .fe-columns-row {
     min-height: 32px;
     padding: 2px 0;
-    border-bottom: 1px solid var(--ore-edge);
+    border-bottom: 1px solid var(--edge);
 }
 
-.fe-columns-check {
-    width: 16px;
-    height: 16px;
-    border: 2px solid var(--ore-edge-light);
-    background: var(--ore-surface-deep);
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-    line-height: 1;
-    color: #ffffff;
-}
 
-.fe-columns-check.checked {
-    background: var(--ore-green);
-    border-color: var(--ore-green);
-}
 
-.fe-columns-check.disabled {
-    cursor: default;
-    opacity: 0.8;
-}
 
 .fe-columns-label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--ore-ink);
-    font-size: var(--ore-font-sm);
+    color: var(--ink);
+    font-size: var(--font-sm);
 }
 
 .fe-columns-width {
@@ -2207,7 +1854,7 @@
     min-height: 26px;
     height: 26px;
     padding: 2px 6px;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
 }
 
 .fe-columns-move-group {
@@ -2220,29 +1867,9 @@
     width: 28px;
     height: 26px;
     padding: 0;
-    border: 2px solid var(--ore-edge);
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
 }
 
-.fe-columns-move:hover {
-    color: #ffffff;
-    background: var(--ore-green);
-}
 
-.fe-columns-move:disabled,
-.fe-columns-move.disabled {
-    opacity: 0.35;
-    cursor: default;
-}
-
-.fe-columns-move.disabled:hover,
-.fe-columns-move:disabled:hover {
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-}
 
 .fe-columns-actions {
     flex: 0 0 auto;
@@ -2250,7 +1877,6 @@
     justify-content: flex-end;
     gap: 6px;
     padding: 10px 12px;
-    border-top: 2px solid var(--ore-edge);
 }
 
 
@@ -2262,21 +1888,21 @@
     visibility: hidden;
     pointer-events: none;
     white-space: nowrap;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
 }
 
 /* ---------- 筛选窗格 ---------- */
 /* 命令栏上的筛选按钮处于打开状态时，和按下的工具按钮同一观感。 */
 .fe-cmd-btn.active {
     color: #ffffff;
-    background: var(--ore-green);
-    border-color: var(--ore-green);
+    background: var(--green);
+    border-color: var(--green);
 }
 
 .fe-cmd-btn.active:hover {
     color: #ffffff;
-    background: var(--ore-green);
-    border-color: var(--ore-green);
+    background: var(--green);
+    border-color: var(--green);
 }
 
 .fe-filter-pane {
@@ -2285,9 +1911,9 @@
     min-width: 0;
     overflow: hidden;
     padding: 0;
-    background: var(--ore-surface-deep);
-    border-left: 3px solid var(--ore-edge);
-    color: var(--ore-ink);
+    background: var(--surface-deep);
+    border-left: 3px solid var(--edge);
+    color: var(--ink);
     display: none;
     flex-direction: column;
 }
@@ -2310,7 +1936,7 @@
 .fe-filter-title {
     flex: 1 1 auto;
     color: #ffffff;
-    font-size: var(--ore-font-md);
+    font-size: var(--font-md);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2320,33 +1946,10 @@
     flex: 0 0 auto;
     min-height: 24px;
     padding: 2px 8px;
-    border: 2px solid var(--ore-edge);
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
 }
 
-.fe-filter-clear:hover {
-    color: #ffffff;
-    background: var(--ore-red);
-    border-color: var(--ore-red);
-}
 
-.fe-filter-clear:disabled,
-.fe-filter-clear.disabled,
-.fe-filter-clear[aria-disabled="true"] {
-    opacity: 0.4;
-    cursor: default;
-}
-
-.fe-filter-clear:disabled:hover,
-.fe-filter-clear.disabled:hover,
-.fe-filter-clear[aria-disabled="true"]:hover {
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-    border-color: var(--ore-edge);
-}
 
 /* 两个开关：去重在最上，平铺紧随其后。 */
 .fe-filter-switch-row {
@@ -2358,45 +1961,21 @@
     user-select: none;
 }
 
-.fe-filter-switch {
-    position: relative;
-    flex: 0 0 34px;
-    width: 34px;
-    height: 18px;
-    border: 2px solid var(--ore-edge-light);
-    background: var(--ore-canvas);
-}
 
-.fe-filter-switch-knob {
-    position: absolute;
-    top: 1px;
-    left: 1px;
-    width: 12px;
-    height: 12px;
-    background: var(--ore-ink-muted);
-}
 
-.fe-filter-switch.on {
-    background: var(--ore-green);
-    border-color: var(--ore-green);
-}
 
-.fe-filter-switch.on .fe-filter-switch-knob {
-    left: 17px;
-    background: #ffffff;
-}
 
 .fe-filter-switch-label {
     flex: 1 1 auto;
-    color: var(--ore-ink);
-    font-size: var(--ore-font-sm);
+    color: var(--ink);
+    font-size: var(--font-sm);
     line-height: 1.3;
 }
 
 .fe-filter-section {
     padding-top: 4px;
     margin-top: 4px;
-    border-top: 1px solid var(--ore-edge);
+    border-top: 1px solid var(--edge);
 }
 
 .fe-filter-section:first-of-type {
@@ -2413,8 +1992,8 @@
 .fe-filter-section-title {
     flex: 1 1 auto;
     min-width: 0;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2426,21 +2005,12 @@
     max-width: 55%;
     min-height: 22px;
     padding: 1px 4px;
-    border: 2px solid transparent;
-    color: var(--ore-ink-muted);
-    background: transparent;
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.fe-filter-more:hover {
-    color: #ffffff;
-    background: var(--ore-surface);
-    border-color: var(--ore-edge);
-}
 
 .fe-filter-chips {
     display: flex;
@@ -2456,16 +2026,9 @@
     max-width: 100%;
     min-height: 20px;
     padding: 1px 3px 1px 6px;
-    border: 1px solid var(--ore-edge-light);
-    background: var(--ore-surface);
-    color: var(--ore-ink);
     font-size: 11px;
-    cursor: pointer;
 }
 
-.fe-filter-chip:hover {
-    border-color: var(--ore-red);
-}
 
 .fe-filter-chip-text {
     min-width: 0;
@@ -2482,18 +2045,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     font-size: 12px;
     line-height: 1;
 }
 
-.fe-filter-chip-x:hover {
-    color: #ffffff;
-    background: var(--ore-red);
-}
 
 .fe-filter-none {
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     font-size: 11px;
     opacity: 0.8;
 }
@@ -2513,72 +2072,29 @@
     min-height: 32px;
     height: 32px;
     padding: 5px 10px;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     box-sizing: border-box;
 }
 
-/* 提高优先级，覆盖 Ore 主题对 input.form-input-2 的默认高度/字号/内边距，
+/* 提高优先级，覆盖 t01-ore 对 input.form-input-2 的默认高度/字号/内边距，
    与文件夹搜索框的 32px、13px、5px 10px 对齐。 */
 .fe-filter-pane .fe-filter-input,
 .fe-filter-dialog .fe-filter-input {
     min-height: 32px;
     height: 32px;
     padding: 5px 10px;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     box-sizing: border-box;
 }
 
-.fe-filter-suggest {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(100% + 2px);
-    z-index: 50;
-    max-height: 180px;
-    overflow-y: auto;
-    background: var(--ore-surface);
-    border: 2px solid var(--ore-edge);
-    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
-    display: flex;
-    flex-direction: column;
-}
 
 .fe-filter-suggest:empty {
     display: none;
 }
 
-.fe-filter-suggestion {
-    min-height: 24px;
-    padding: 2px 6px;
-    border: 0;
-    color: var(--ore-ink);
-    background: transparent;
-    text-align: left;
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 
-.fe-filter-suggestion:hover {
-    color: #ffffff;
-    background: var(--ore-green);
-}
 
 /* ---------- 分组依据弹窗（排序 → 更多分组依据…） ---------- */
-.fe-group-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    z-index: 750;
-    transform: translateZ(300px);
-    display: none;
-    pointer-events: auto;
-    background: rgba(0, 0, 0, 0.35);
-}
 
 .fe-group-dialog {
     position: absolute;
@@ -2588,10 +2104,6 @@
     width: 620px;
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 16px);
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
     pointer-events: auto;
     flex-direction: column;
     overflow: hidden;
@@ -2601,16 +2113,15 @@
     display: flex;
     align-items: center;
     height: 32px;
+    min-height: 32px;
     flex: 0 0 32px;
     padding: 0 6px 0 12px;
-    background: var(--ore-surface);
-    border-bottom: 2px solid var(--ore-edge);
 }
 
 .fe-group-title {
     flex: 1 1 auto;
     color: #ffffff;
-    font-size: var(--ore-font-md);
+    font-size: var(--font-md);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2620,18 +2131,11 @@
     flex: 0 0 26px;
     width: 26px;
     height: 26px;
-    border: 0;
-    color: #ffffff;
-    background: transparent;
-    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.fe-group-close:hover {
-    background: var(--ore-red);
-}
 
 .fe-group-close svg {
     width: 12px;
@@ -2653,12 +2157,10 @@
 
 .fe-group-section-head {
     padding: 8px 2px 4px;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
-    border-bottom: 2px solid var(--ore-edge);
+    border-bottom: 2px solid var(--edge);
     position: sticky;
     top: 0;
-    background: var(--ore-surface-deep);
+    background: var(--surface-deep);
 }
 
 .fe-group-option {
@@ -2669,21 +2171,10 @@
     width: 100%;
     min-height: 32px;
     padding: 4px 2px;
-    border: 0;
-    border-bottom: 1px solid var(--ore-edge);
-    color: var(--ore-ink);
-    background: transparent;
     text-align: left;
-    cursor: pointer;
 }
 
-.fe-group-option:hover {
-    background: var(--ore-surface);
-}
 
-.fe-group-option.selected {
-    color: var(--ore-gold);
-}
 
 .fe-group-option-label {
     min-width: 0;
@@ -2694,8 +2185,8 @@
 
 .fe-group-option-example {
     min-width: 0;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2703,12 +2194,12 @@
 
 .fe-group-option-check {
     text-align: center;
-    color: var(--ore-gold);
+    color: var(--gold);
 }
 
 .fe-group-empty {
     padding: 12px 2px;
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
 }
 
 .fe-group-actions {
@@ -2717,31 +2208,14 @@
     gap: 6px;
     flex: 0 0 auto;
     padding: 8px 12px;
-    border-top: 2px solid var(--ore-edge);
-    background: var(--ore-surface);
 }
 
 .fe-group-actions-spacer {
     flex: 1 1 auto;
 }
 
-.fe-group-action.active {
-    color: var(--ore-gold);
-}
 
 /* ---------- 筛选条件弹窗 ---------- */
-.fe-filter-dialog-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    z-index: 750;
-    transform: translateZ(300px);
-    display: none;
-    pointer-events: auto;
-    background: rgba(0, 0, 0, 0.35);
-}
 
 .fe-filter-dialog {
     position: absolute;
@@ -2751,10 +2225,6 @@
     width: 560px;
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 16px);
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
     pointer-events: auto;
     flex-direction: column;
     overflow: hidden;
@@ -2764,16 +2234,13 @@
     display: flex;
     align-items: center;
     height: 32px;
+    min-height: 32px;
     flex: 0 0 32px;
     padding: 0 6px 0 12px;
-    background: var(--ore-surface);
-    border-bottom: 2px solid var(--ore-edge);
 }
 
 .fe-filter-dialog-title {
     flex: 1 1 auto;
-    color: #ffffff;
-    font-size: var(--ore-font-md);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2783,18 +2250,11 @@
     flex: 0 0 26px;
     width: 26px;
     height: 26px;
-    border: 0;
-    color: #ffffff;
-    background: transparent;
-    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.fe-filter-dialog-close:hover {
-    background: var(--ore-red);
-}
 
 .fe-filter-dialog-close svg {
     width: 12px;
@@ -2822,7 +2282,7 @@
 
 .fe-filter-dialog-section {
     flex: 0 0 auto;
-    border-top: 1px solid var(--ore-edge);
+    border-top: 1px solid var(--edge);
     padding-top: 6px;
 }
 
@@ -2836,12 +2296,12 @@
     align-items: center;
     gap: 4px;
     margin-bottom: 4px;
-    color: var(--ore-ink-muted);
-    font-size: var(--ore-font-sm);
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
 }
 
 .fe-filter-count {
-    color: var(--ore-ink-muted);
+    color: var(--ink-muted);
     font-size: 11px;
     opacity: 0.8;
 }
@@ -2860,21 +2320,11 @@
     max-width: 150px;
     min-height: 22px;
     padding: 1px 8px;
-    border: 2px solid var(--ore-edge);
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-    cursor: pointer;
-    font-size: 11px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.fe-filter-history-value:hover {
-    color: #ffffff;
-    background: var(--ore-green);
-    border-color: var(--ore-green);
-}
 
 .fe-filter-dialog-candidates {
     flex: 1 1 auto;
@@ -2887,8 +2337,8 @@
     flex: 1 1 auto;
     min-height: 80px;
     overflow-y: auto;
-    border: 2px solid var(--ore-edge);
-    background: var(--ore-canvas);
+    border: 2px solid var(--edge);
+    background: var(--canvas);
     padding: 3px;
     display: flex;
     flex-wrap: wrap;
@@ -2903,30 +2353,17 @@
     max-width: 100%;
     min-height: 22px;
     padding: 1px 8px;
-    border: 1px solid var(--ore-edge-light);
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-    cursor: pointer;
-    font-size: 11px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.fe-filter-value:hover {
-    color: #ffffff;
-    background: var(--ore-green);
-    border-color: var(--ore-green);
-}
 
 .fe-filter-check {
-    color: var(--ore-green);
+    color: var(--green);
     font-size: 11px;
 }
 
-.fe-filter-value:hover .fe-filter-check {
-    color: #ffffff;
-}
 
 /* 筛选窗格底部固定保存模板操作；内容在上方滚动区，避免小窗遮住内容。 */
 .fe-filter-footer {
@@ -2934,8 +2371,6 @@
     display: flex;
     margin: 0;
     padding: 6px 8px;
-    background: var(--ore-surface-deep);
-    border-top: 2px solid var(--ore-edge);
 }
 
 .fe-filter-action {
@@ -2943,32 +2378,14 @@
     min-width: 0;
     min-height: 30px;
     padding: 3px 6px;
-    border: 2px solid var(--ore-edge);
-    color: var(--ore-ink);
-    background: var(--ore-surface);
-    cursor: pointer;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.fe-filter-action:hover {
-    color: #ffffff;
-    background: var(--ore-surface);
-    border-color: var(--ore-edge-light);
-}
 
-.fe-filter-action.primary {
-    color: #ffffff;
-    background: var(--ore-green);
-    border-color: var(--ore-green);
-}
 
-.fe-filter-action.primary:hover {
-    background: var(--ore-green);
-    border-color: var(--ore-edge-light);
-}
 
 /* 模板选择区和三类条件同结构，只多一条分隔线。 */
 .fe-filter-template-section {
@@ -2976,18 +2393,6 @@
 }
 
 /* ---------- 保存模板命名弹窗 ---------- */
-.fe-template-save-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    z-index: 770;
-    transform: translateZ(320px);
-    display: none;
-    pointer-events: auto;
-    background: rgba(0, 0, 0, 0.35);
-}
 
 .fe-template-save-dialog {
     position: absolute;
@@ -2997,10 +2402,6 @@
     width: 420px;
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 16px);
-    color: var(--ore-ink);
-    background: var(--ore-surface-deep);
-    border: 3px solid var(--ore-edge);
-    box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.35);
     pointer-events: auto;
     flex-direction: column;
     overflow: hidden;
@@ -3010,16 +2411,13 @@
     display: flex;
     align-items: center;
     height: 32px;
+    min-height: 32px;
     flex: 0 0 32px;
     padding: 0 6px 0 12px;
-    background: var(--ore-surface);
-    border-bottom: 2px solid var(--ore-edge);
 }
 
 .fe-template-save-title {
     flex: 1 1 auto;
-    color: #ffffff;
-    font-size: var(--ore-font-md);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3029,18 +2427,11 @@
     flex: 0 0 26px;
     width: 26px;
     height: 26px;
-    border: 0;
-    color: #ffffff;
-    background: transparent;
-    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.fe-template-save-close:hover {
-    background: var(--ore-red);
-}
 
 .fe-template-save-close svg {
     width: 12px;
@@ -3062,14 +2453,14 @@
     min-height: 28px;
     height: 28px;
     padding: 3px 8px;
-    font-size: var(--ore-font-sm);
+    font-size: var(--font-sm);
     box-sizing: border-box;
 }
 
 .fe-template-save-message {
     min-height: 16px;
-    color: var(--ore-gold);
-    font-size: var(--ore-font-sm);
+    color: var(--gold);
+    font-size: var(--font-sm);
     white-space: normal;
     line-height: 1.35;
 }
@@ -3080,5 +2471,332 @@
     justify-content: flex-end;
     gap: 6px;
     padding: 10px 12px;
-    border-top: 2px solid var(--ore-edge);
+}
+
+
+/* 主题 modal-backdrop 的层级是 900；应用对话框与遮罩保持同栈并压在其上。 */
+.fe-ui .fe-properties-dialog,
+.fe-ui .fe-columns-dialog,
+.fe-ui .fe-filter-dialog,
+.fe-ui .fe-template-save-dialog,
+.fe-ui .fe-group-dialog,
+.fe-ui .fe-conflict-dialog {
+    z-index: 910;
+}
+
+
+/* Jump List 只保留任务栏定位；皮肤来自 .menu。 */
+.fe-jump-list {
+    position: fixed;
+    z-index: 60;
+    display: none;
+    pointer-events: auto;
+}
+
+
+/* 筛选/模板补全列表：皮肤来自 .menu，这里只负责定位与滚动。 */
+.fe-filter-suggest {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 2px);
+    z-index: 50;
+    max-height: 180px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.fe-filter-suggest:empty {
+    display: none;
+}
+
+.fe-filter-chip-x {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* ---------- 核心组件的应用布局覆盖 ----------
+   主题核心类负责皮肤；这里只把尺寸、间距、层叠和应用状态拉回资源管理器的紧凑布局。
+   统一使用 .fe-ui 前缀，避免与主题的组件规则比顺序。 */
+.fe-ui .fe-tabstrip.tabs {
+    border-bottom: 0;
+    flex-wrap: nowrap;
+    gap: 0;
+}
+
+.fe-ui .fe-tab.tab {
+    min-height: 40px;
+    padding: 0 14px;
+    border-bottom: 0;
+}
+
+.fe-ui .fe-tab-new.icon-button {
+    width: 40px;
+    min-width: 40px;
+    max-width: 40px;
+    height: 40px;
+    padding: 0;
+}
+
+.fe-ui .fe-window-btn.icon-button {
+    width: 46px;
+    height: 40px;
+    padding: 0;
+    border-left: 2px solid var(--edge);
+}
+
+.fe-ui .fe-addressbar.toolbar,
+.fe-ui .fe-commandbar.toolbar {
+    border-radius: 0;
+    padding: 0 8px;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+}
+
+.fe-ui .fe-addressbar .fe-tool-btn.icon-button {
+    width: auto;
+    height: auto;
+    flex: 0 0 auto;
+}
+
+.fe-ui .fe-tool-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+.fe-ui .fe-addressbar .fe-tool-btn.icon-button,
+.fe-ui .fe-cmd-btn.button {
+    min-height: 30px;
+    min-width: 32px;
+    padding: 4px 8px;
+}
+
+.fe-ui .fe-filter-clear.button {
+    min-height: 24px;
+    padding: 2px 8px;
+}
+
+.fe-ui .fe-filter-more.button {
+    min-height: 22px;
+    padding: 1px 4px;
+}
+
+.fe-ui .fe-filter-switch.switch {
+    transform-origin: left center;
+    transform: scale(0.65);
+    margin-right: -19px;
+    margin-top: -4px;
+    margin-bottom: -4px;
+}
+
+.fe-filter-value.tag,
+.fe-filter-history-value.tag {
+    cursor: pointer;
+}
+
+.fe-ui .fe-filter-action.button {
+    min-height: 30px;
+    padding: 3px 6px;
+}
+
+.fe-ui .fe-start-panel.panel {
+    width: 360px;
+    padding: 10px;
+}
+
+.fe-ui .fe-start-slot.slot {
+    width: 32px;
+    height: 32px;
+}
+
+.fe-ui .fe-start-inventory.inventory-grid {
+    grid-template-columns: repeat(auto-fill, minmax(32px, 32px));
+}
+
+.fe-ui .fe-taskbar-preview.panel {
+    border: 3px solid var(--edge);
+}
+
+.fe-ui .fe-taskbar-preview-item.list-group-item {
+    width: 180px;
+    min-height: 64px;
+    padding: 8px 20px 8px 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+}
+
+.fe-ui .fe-group-option.list-group-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 22px;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 2px;
+}
+
+.fe-ui .fe-filter-suggest.menu,
+.fe-ui .fe-address-suggest.menu {
+    min-width: 0;
+}
+
+.fe-ui .fe-properties-dialog.modal {
+    width: 380px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-ui .fe-columns-dialog.modal {
+    width: 640px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-ui .fe-filter-dialog.modal {
+    width: 560px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-ui .fe-template-save-dialog.modal {
+    width: 420px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-ui .fe-group-dialog.modal {
+    width: 620px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-ui .fe-conflict-dialog.modal {
+    width: 420px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-ui .fe-properties-titlebar.modal-header,
+.fe-ui .fe-columns-titlebar.modal-header,
+.fe-ui .fe-filter-dialog-titlebar.modal-header,
+.fe-ui .fe-template-save-titlebar.modal-header,
+.fe-ui .fe-group-titlebar.modal-header {
+    height: 32px;
+    min-height: 32px;
+    padding: 0 6px 0 12px;
+}
+
+.fe-ui .fe-conflict-title.modal-header {
+    min-height: 32px;
+    padding: 10px 12px;
+}
+
+.fe-ui .fe-properties-content.modal-body {
+    padding: 12px;
+    max-height: 60vh;
+    overflow: auto;
+}
+
+.fe-ui .fe-columns-body.modal-body {
+    padding: 6px 12px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+.fe-ui .fe-filter-dialog-body.modal-body {
+    padding: 8px 10px 10px;
+}
+
+.fe-ui .fe-group-body.modal-body {
+    padding: 4px 12px 8px;
+}
+
+.fe-ui .fe-template-save-body.modal-body {
+    padding: 12px;
+}
+
+.fe-ui .fe-conflict-list.modal-body {
+    padding: 6px 12px;
+    max-height: 280px;
+    overflow: auto;
+}
+
+.fe-ui .fe-properties-close.icon-button,
+.fe-ui .fe-columns-close.icon-button,
+.fe-ui .fe-filter-dialog-close.icon-button,
+.fe-ui .fe-template-save-close.icon-button,
+.fe-ui .fe-group-close.icon-button {
+    width: 26px;
+    height: 26px;
+    min-height: 26px;
+    padding: 0;
+}
+
+.fe-ui .fe-columns-hint.modal-body {
+    padding: 6px 12px;
+}
+
+.fe-ui .fe-columns-actions.modal-footer,
+.fe-ui .fe-template-save-actions.modal-footer,
+.fe-ui .fe-group-actions.modal-footer,
+.fe-ui .fe-conflict-actions.modal-footer {
+    padding: 8px 12px;
+    gap: 6px;
+}
+
+.fe-ui .fe-address-input.form-input-2 {
+    min-height: 32px;
+    height: 32px;
+    padding: 5px 10px;
+}
+
+.fe-ui .fe-rename-input.form-input-2 {
+    min-height: 0;
+    padding: 3px 6px;
+}
+
+.fe-ui .fe-columns-width.form-input-2 {
+    width: 84px;
+    min-height: 26px;
+    height: 26px;
+    padding: 2px 6px;
+}
+
+.fe-ui .fe-conflict-item.list-group-item {
+    padding: 6px 0;
+}
+
+.fe-ui .fe-group-search.form-input-2 {
+    width: calc(100% - 24px);
+    margin: 8px 12px 4px;
+}
+
+
+.fe-ui .fe-columns-move.button {
+    width: 28px;
+    height: 26px;
+    min-height: 26px;
+    padding: 0;
+}
+
+.fe-ui .fe-properties-dialog.modal,
+.fe-ui .fe-columns-dialog.modal,
+.fe-ui .fe-filter-dialog.modal,
+.fe-ui .fe-template-save-dialog.modal,
+.fe-ui .fe-group-dialog.modal,
+.fe-ui .fe-conflict-dialog.modal {
+    position: absolute;
+}
+
+.fe-ui .fe-filter-chip.tag {
+    min-height: 20px;
+    padding: 1px 3px 1px 6px;
+    font-size: 11px;
+}
+
+.fe-ui .fe-nav-item.tree-item {
+    min-height: 32px;
+    padding: 0 8px;
 }

@@ -98,9 +98,9 @@ public final class StartMenuController {
         if (inventoryMode) {
             sb.append("<div class=\"fe-start-label\">")
               .append(FileExplorerText.t("informationera.start.pick_inventory")).append("</div>");
-            sb.append("<div class=\"fe-start-inventory\">");
+            sb.append("<div class=\"fe-start-inventory inventory-grid\">");
             for (int i = 0; i < INVENTORY_SLOTS; i++) {
-                sb.append("<div class=\"fe-start-slot\" data-inv=\"").append(i).append("\">")
+                sb.append("<div class=\"fe-start-slot slot\" data-inv=\"").append(i).append("\">")
                   .append(iconHtml()).append("</div>");
             }
             sb.append("</div>");
@@ -140,7 +140,7 @@ public final class StartMenuController {
 
     private static String slotHtml(String slotId, ItemStack stack) {
         StringBuilder sb = new StringBuilder();
-        sb.append("<div class=\"fe-start-slot\" data-slot=\"").append(slotId).append("\">");
+        sb.append("<div class=\"fe-start-slot slot\" data-slot=\"").append(slotId).append("\">");
         if (stack != null && !stack.isEmpty()) {
             sb.append(iconHtml());
         }
