@@ -151,25 +151,51 @@ public final class FileExplorerController {
     private boolean previewOpen = false;
     /** 筛选窗格与预览窗格共用右侧位置，两者互斥。 */
     private boolean filterOpen = false;
-    private boolean filterDialogOpen = false;
-    private ExplorerFilterSelection.Kind filterDialogKind = ExplorerFilterSelection.Kind.TAG;
-    /** 当前筛选弹窗是否切换到“模板”模式；五段结构复用同一套 DOM。 */
-    private boolean filterDialogTemplates = false;
-    /** 当前完整应用的模板名称；手工改动任一规则后清空。 */
-    private String appliedFilterTemplate;
-    /** 保存模板的命名弹窗状态。 */
-    private boolean templateSaveDialogOpen = false;
-    private boolean templateSaveConfirmOverwrite = false;
-    private String templateSaveConfirmName;
-    /** 当前筛选选择；关闭窗格后仍保留，重新打开时继续使用，但不参与关闭状态下的显示。 */
-    private final ExplorerFilterSelection filterSelection = new ExplorerFilterSelection();
-    /** 当前范围内每类条件的候选全集；范围/视图变化时整体失效。 */
-    private final java.util.Map<ExplorerFilterSelection.Kind, List<String>> filterCandidateCache =
-            new java.util.EnumMap<>(ExplorerFilterSelection.Kind.class);
-    /** 已按最新语言重绘筛选界面的版本。 */
-    private int filterLanguageVersion = -1;
-    /** 候选缓存对应的语言版本；单独记录，避免取候选时提前吞掉界面重绘。 */
-    private int filterCandidateLanguageVersion = -1;
+    /**
+     * 可复用的筛选视图：条件 chip、补全、候选弹窗与模板选择/保存都在这里。
+     * 路径规则编辑器挂载同一个组件，因此两处行为一致，而不是各写一份简化实现。
+     */
+    private final ExplorerFilterPanel filterPanel = new ExplorerFilterPanel(new ExplorerFilterPanel.Host() {
+        @Override
+        public Document document() {
+            return document;
+        }
+
+        @Override
+        public String searchText() {
+            return searchQuery == null ? "" : searchQuery;
+        }
+
+        @Override
+        public void setSearchText(String text) {
+            searchQuery = text == null ? "" : text;
+            Element field = document == null ? null : document.getElementById("fe-search");
+            if (field != null) {
+                field.setValue(searchQuery);
+            }
+        }
+
+        @Override
+        public List<VirtualFileSystem.Entry> filterScopeEntries(boolean includeSubfolders) {
+            return FileExplorerController.this.filterScopeEntries(includeSubfolders);
+        }
+
+        @Override
+        public void onFilterChanged() {
+            renderContent();
+        }
+
+        @Override
+        public void setStatusMessage(String message) {
+            setStatus(message);
+        }
+
+        @Override
+        public void dismissTransientUi() {
+            hideTooltip();
+            closeContextMenu();
+        }
+    });
     private int previewSize = 64;
     /** 预览图标尺寸的上下限与每次缩放的步长（像素）。 */
     private static final int PREVIEW_SIZE_MIN = 16;
@@ -309,8 +335,7 @@ public final class FileExplorerController {
         hideTooltip();
         closeContextMenu();
         closeColumnManager();
-        closeFilterDialog();
-        closeTemplateSaveDialog();
+        filterPanel.closeDialogs();
         // 只有“最近一次被玩家亲手调整过几何”的窗口才有资格改写持久化记录：
         // 关掉一个没动过的旧窗口不能把玩家刚调好的位置覆盖回去。
         if (FileExplorerWindow.isGeometryOwner(this)) {
@@ -360,16 +385,7 @@ public final class FileExplorerController {
         activeTab = 0;
         // 筛选窗格是窗口会话状态；重新挂载时从干净状态开始，避免旧条件落到新视图上。
         filterOpen = false;
-        filterDialogOpen = false;
-        filterDialogTemplates = false;
-        appliedFilterTemplate = null;
-        templateSaveDialogOpen = false;
-        templateSaveConfirmOverwrite = false;
-        templateSaveConfirmName = null;
-        filterSelection.clear();
-        filterSelection.includeSubfolders = false;
-        filterSelection.dedupe = false;
-        filterCandidateCache.clear();
+        filterPanel.reset();
         // 先恢复全局显示习惯与当前文件夹的视图，后面的渲染才有正确的初始值。
         applyDisplayState(ExplorerPreferences.display());
         applyViewState(ExplorerPreferences.viewState(currentKey), false);
@@ -768,70 +784,8 @@ public final class FileExplorerController {
             }
         });
 
-        // 筛选条件弹窗：关闭 / 遮罩 / Esc。
-        Element filterClose = document.getElementById("fe-filter-dialog-close");
-        if (filterClose != null) {
-            filterClose.addEventListener("click", e -> closeFilterDialog());
-        }
-        Element filterOverlay = document.getElementById("fe-filter-dialog-overlay");
-        if (filterOverlay != null) {
-            filterOverlay.addEventListener("click", e -> closeFilterDialog());
-        }
-        document.addEventListener("keydown", e -> {
-            if (e instanceof KeyEvent ke && "Escape".equalsIgnoreCase(ke.key) && filterDialogOpen) {
-                closeFilterDialog();
-            }
-        });
-
-        // 保存模板的命名弹窗：关闭 / 遮罩 / 取消 / 确定 / 输入框键盘。
-        Element templateSaveClose = document.getElementById("fe-template-save-close");
-        if (templateSaveClose != null) {
-            templateSaveClose.addEventListener("click", e -> closeTemplateSaveDialog());
-        }
-        Element templateSaveCancel = document.getElementById("fe-template-save-cancel");
-        if (templateSaveCancel != null) {
-            templateSaveCancel.addEventListener("click", e -> closeTemplateSaveDialog());
-        }
-        Element templateSaveOverlay = document.getElementById("fe-template-save-overlay");
-        if (templateSaveOverlay != null) {
-            templateSaveOverlay.addEventListener("click", e -> closeTemplateSaveDialog());
-        }
-        Element templateSaveOk = document.getElementById("fe-template-save-ok");
-        if (templateSaveOk != null) {
-            templateSaveOk.addEventListener("click", e -> {
-                // 双击的第二下不当作“再次确认覆盖”，避免手快双击直接吞掉同名模板。
-                if (e instanceof MouseEvent me && me.clickCount >= 2) {
-                    return;
-                }
-                saveFilterTemplateFromDialog();
-            });
-        }
-        Element templateSaveName = document.getElementById("fe-template-save-name");
-        if (templateSaveName != null) {
-            templateSaveName.addEventListener("input", e -> onTemplateSaveNameChanged());
-            templateSaveName.addEventListener("keyup", e -> {
-                if (e instanceof KeyEvent ke && "Escape".equals(ke.key)) {
-                    return;
-                }
-                onTemplateSaveNameChanged();
-            });
-            templateSaveName.addEventListener("keydown", e -> {
-                e.stopPropagation();
-                if (!(e instanceof KeyEvent ke)) {
-                    return;
-                }
-                if ("Enter".equals(ke.key)) {
-                    saveFilterTemplateFromDialog();
-                } else if ("Escape".equals(ke.key)) {
-                    closeTemplateSaveDialog();
-                }
-            });
-        }
-        document.addEventListener("keydown", e -> {
-            if (e instanceof KeyEvent ke && "Escape".equalsIgnoreCase(ke.key) && templateSaveDialogOpen) {
-                closeTemplateSaveDialog();
-            }
-        });
+        // 筛选条件弹窗、模板选择弹窗与保存模板命名弹窗的关闭/遮罩/Esc 由可复用组件统一绑定。
+        filterPanel.bindDialogs();
 
         // 左键点在菜单外时关闭菜单。
         document.addEventListener("mousedown", e -> {
@@ -929,9 +883,9 @@ public final class FileExplorerController {
             return;
         }
         // 手工改搜索框后，当前规则不再保证与已应用模板完全一致。
-        clearAppliedFilterTemplate();
+        filterPanel.clearAppliedTemplate();
         searchQuery = next;
-        updateFilterClearButton();
+        filterPanel.updateClearButton();
         renderContent();
     }
 
@@ -1021,7 +975,7 @@ public final class FileExplorerController {
                 return;
             }
             // 列选择 / 筛选条件 / 模板命名 / 分组依据是模态对话框：键盘操作不能再落到背后的文件列表。
-            if (columnManagerOpen || filterDialogOpen || templateSaveDialogOpen || groupDialogOpen) {
+            if (columnManagerOpen || filterPanel.isDialogOpen() || filterPanel.isSaveDialogOpen() || groupDialogOpen) {
                 return;
             }
             String key = ke.key;
@@ -1592,9 +1546,9 @@ public final class FileExplorerController {
         sortField = tab.sortField;
         sortAsc = tab.sortAsc;
         foldersFirst = tab.foldersFirst;
-        clearAppliedFilterTemplate();
+        filterPanel.clearAppliedTemplate();
         searchQuery = tab.searchQuery;
-        updateFilterClearButton();
+        filterPanel.updateClearButton();
         lastClickedIndex = tab.lastClickedIndex;
     }
 
@@ -2405,10 +2359,7 @@ public final class FileExplorerController {
         afterMutation();
         if (filterOpen) {
             // 权威视图换了，筛选窗格里的候选/创造标签页标题也要按新视图重读。
-            renderFilterPane();
-            if (filterDialogOpen) {
-                renderFilterDialog();
-            }
+            filterPanel.onFilterDataChanged();
         }
     }
 
@@ -3543,8 +3494,7 @@ public final class FileExplorerController {
             // 预览和筛选占同一个位置：任何来源打开预览都要收起筛选，避免两个窗格同时出现。
             // 筛选关闭后内容必须重绘，相关调用点会据此补一次 renderContent。
             filterOpen = false;
-            closeFilterDialog();
-            closeTemplateSaveDialog();
+            filterPanel.closeDialogs();
         }
         detailsPaneOpen = state.showDetails;
         navWidth = state.navWidth;
@@ -3830,740 +3780,14 @@ public final class FileExplorerController {
     private void toggleFilter() {
         filterOpen = !filterOpen;
         if (!filterOpen) {
-            closeFilterDialog();
-            closeTemplateSaveDialog();
+            filterPanel.closeDialogs();
         }
         if (filterOpen && previewOpen) {
             // 两个窗格抢同一个位置：打开筛选就收起预览。
             changeDisplay(state -> state.showPreview = false, false);
         }
         applyPreviewVisibility();
-        renderFilterPane();
-        renderContent();
-    }
-
-    /** 筛选窗格：顶部两个开关 + 三组条件 + 模板选择 + 底部操作。 */
-    private void renderFilterPane() {
-        Element pane = document.getElementById("fe-filter-pane");
-        if (pane == null) {
-            return;
-        }
-        double scroll = pane.getScrollTop();
-        Element oldScroll = pane.querySelector(".fe-filter-scroll");
-        if (oldScroll != null) {
-            scroll = oldScroll.getScrollTop();
-        }
-        Element active = document.getActiveElement();
-        ExplorerFilterSelection.Kind focusedKind = active == null
-                ? null : ExplorerFilterSelection.Kind.byKey(active.getAttribute("data-filter-input"));
-        boolean templateFocused = active != null
-                && active == document.getElementById("fe-filter-template-input");
-        java.util.Map<ExplorerFilterSelection.Kind, String> typed = new java.util.EnumMap<>(ExplorerFilterSelection.Kind.class);
-        for (Element input : pane.querySelectorAll(".fe-filter-input")) {
-            ExplorerFilterSelection.Kind kind = ExplorerFilterSelection.Kind.byKey(input.getAttribute("data-filter-input"));
-            if (kind != null) {
-                typed.put(kind, input.getValue());
-            }
-        }
-        Element oldTemplateInput = document.getElementById("fe-filter-template-input");
-        String templateTyped = oldTemplateInput == null ? "" : oldTemplateInput.getValue();
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("<div class=\"fe-filter-scroll\">");
-        sb.append("<div class=\"fe-filter-head\">");
-        sb.append("<span class=\"fe-filter-title\">").append(escape(t("informationera.fe.filter"))).append("</span>");
-        sb.append("<button class=\"fe-filter-clear button button-normal button-small\" id=\"fe-filter-clear\" type=\"button\">")
-          .append(escape(t("informationera.fe.filter_clear"))).append("</button>");
-        sb.append("</div>");
-
-        appendFilterSwitch(sb, "fe-filter-dedupe", "informationera.fe.filter_dedupe", filterSelection.dedupe);
-        appendFilterSwitch(sb, "fe-filter-subfolders", "informationera.fe.filter_expand_subfolders",
-                filterSelection.includeSubfolders);
-
-        for (ExplorerFilterSelection.Kind kind : ExplorerFilterSelection.Kind.values()) {
-            appendFilterSection(sb, kind);
-        }
-        appendFilterTemplateSection(sb);
-        sb.append("</div>");
-        appendFilterFooter(sb);
-        pane.setInnerHTML(sb.toString());
-
-        for (Element input : pane.querySelectorAll(".fe-filter-input")) {
-            ExplorerFilterSelection.Kind kind = ExplorerFilterSelection.Kind.byKey(input.getAttribute("data-filter-input"));
-            if (kind != null) {
-                input.setValue(typed.getOrDefault(kind, ""));
-            }
-        }
-        Element templateInput = document.getElementById("fe-filter-template-input");
-        if (templateInput != null) {
-            templateInput.setValue(templateTyped);
-        }
-        Element scrollPane = pane.querySelector(".fe-filter-scroll");
-        if (scrollPane != null) {
-            scrollPane.setScrollTop(scroll);
-        }
-        bindFilterPane();
-        applyFilterVisibilityState();
-        updateFilterClearButton();
-        if (!filterDialogOpen && focusedKind != null) {
-            for (Element input : pane.querySelectorAll(".fe-filter-input")) {
-                if (focusedKind.key().equals(input.getAttribute("data-filter-input"))) {
-                    input.focus();
-                    String text = typed.getOrDefault(focusedKind, "");
-                    if (!text.isEmpty()) {
-                        updateFilterSuggestions(focusedKind, text);
-                    }
-                    break;
-                }
-            }
-        } else if (!filterDialogOpen && templateFocused && templateInput != null) {
-            templateInput.focus();
-            if (!templateTyped.isEmpty()) {
-                updateFilterTemplateSuggestions(templateTyped);
-            }
-        }
-    }
-
-    private void appendFilterSwitch(StringBuilder sb, String id, String labelKey, boolean checked) {
-        sb.append("<div class=\"fe-filter-switch-row\" id=\"").append(id).append("\" role=\"switch\" aria-checked=\"")
-          .append(checked ? "true" : "false").append("\">");
-        sb.append("<span class=\"fe-filter-switch switch").append(checked ? " on" : "")
-          .append("\" aria-checked=\"").append(checked ? "true" : "false").append("\"></span>");
-        sb.append("<span class=\"fe-filter-switch-label\">").append(escape(t(labelKey))).append("</span>");
-        sb.append("</div>");
-    }
-
-    private void appendFilterTemplateSection(StringBuilder sb) {
-        sb.append("<div class=\"fe-filter-section fe-filter-template-section\">");
-        sb.append("<div class=\"fe-filter-section-head\">");
-        sb.append("<span class=\"fe-filter-section-title\">")
-          .append(escape(t("informationera.fe.filter_templates"))).append("</span>");
-        sb.append("<button class=\"fe-filter-more button button-normal button-small\" type=\"button\" id=\"fe-filter-template-more\" aria-label=\"")
-          .append(escape(t("informationera.fe.filter_choose"))).append("\">")
-          .append(escape(t("informationera.fe.filter_choose"))).append(" ▾</button>");
-        sb.append("</div>");
-        sb.append("<div class=\"fe-filter-chips\" id=\"fe-filter-template-chips\">");
-        appendFilterTemplateChipContent(sb);
-        sb.append("</div>");
-        sb.append("<div class=\"fe-filter-input-wrap\">");
-        sb.append("<input class=\"form-input-2 fe-filter-input fe-filter-template-input\" id=\"fe-filter-template-input\"")
-          .append(" type=\"text\" placeholder=\"")
-          .append(escape(t("informationera.fe.filter_template_input_placeholder"))).append("\">");
-        sb.append("<div class=\"fe-filter-suggest menu\" id=\"fe-filter-template-suggest\" style=\"display:none;\"></div>");
-        sb.append("</div></div>");
-    }
-
-    private void appendFilterFooter(StringBuilder sb) {
-        sb.append("<div class=\"fe-filter-footer\">");
-        sb.append("<button class=\"fe-filter-action button button-normal button-small button-wide\" id=\"fe-filter-save-template\" type=\"button\">")
-          .append(escape(t("informationera.fe.filter_save_template"))).append("</button>");
-        sb.append("</div>");
-    }
-
-    /** 清除按钮现在负责搜索、条件、两个开关和模板标记，因此状态判断要覆盖全部规则。 */
-    private boolean canClearFilter() {
-        return !searchQuery.isBlank()
-                || !filterSelection.isEmpty()
-                || filterSelection.includeSubfolders
-                || filterSelection.dedupe
-                || appliedFilterTemplate != null;
-    }
-
-    private void updateFilterClearButton() {
-        Element button = document.getElementById("fe-filter-clear");
-        if (button == null) {
-            return;
-        }
-        boolean enabled = canClearFilter();
-        button.setAttribute("aria-disabled", enabled ? "false" : "true");
-        if (enabled) {
-            button.getClassList().remove("disabled");
-        } else {
-            button.getClassList().add("disabled");
-        }
-    }
-
-    private void appendFilterTemplateChipContent(StringBuilder sb) {
-        if (appliedFilterTemplate == null) {
-            sb.append("<span class=\"fe-filter-none\">")
-              .append(escape(t("informationera.fe.filter_template_none"))).append("</span>");
-        } else {
-            sb.append(filterTemplateChipHtml(appliedFilterTemplate));
-        }
-    }
-
-    private String filterTemplateChipHtml(String name) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("<span class=\"fe-filter-chip fe-filter-template-chip\" data-template-chip=\"")
-          .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">");
-        sb.append("<span class=\"fe-filter-chip-text\">").append(escape(name)).append("</span>");
-        sb.append("<span class=\"fe-filter-chip-x tag-close\" role=\"button\" aria-label=\"")
-          .append(escape(t("informationera.fe.filter_template_remove"))).append("\">×</span>");
-        sb.append("</span>");
-        return sb.toString();
-    }
-
-    private void updateFilterTemplateChip() {
-        Element chips = document == null ? null : document.getElementById("fe-filter-template-chips");
-        if (chips == null) {
-            return;
-        }
-        StringBuilder sb = new StringBuilder();
-        appendFilterTemplateChipContent(sb);
-        chips.setInnerHTML(sb.toString());
-        bindFilterTemplateChips(chips);
-    }
-
-    private void bindFilterTemplateChips(Element scope) {
-        for (Element chip : scope.querySelectorAll(".fe-filter-template-chip")) {
-            chip.addEventListener("click", e -> {
-                e.stopPropagation();
-                if (appliedFilterTemplate == null) {
-                    return;
-                }
-                clearAppliedFilterTemplate();
-                if (filterDialogOpen && filterDialogTemplates) {
-                    renderFilterDialog();
-                }
-            });
-        }
-    }
-
-    /** 手工改动任一规则后清空“当前应用模板”，避免继续显示为完全匹配。 */
-    private void clearAppliedFilterTemplate() {
-        if (appliedFilterTemplate == null) {
-            return;
-        }
-        appliedFilterTemplate = null;
-        updateFilterTemplateChip();
-        updateFilterClearButton();
-    }
-
-    private void appendFilterSection(StringBuilder sb, ExplorerFilterSelection.Kind kind) {
-        String key = escape(kind.key());
-        sb.append("<div class=\"fe-filter-section\" data-filter-section=\"").append(key).append("\">");
-        sb.append("<div class=\"fe-filter-section-head\">");
-        sb.append("<span class=\"fe-filter-section-title\">").append(escape(t(kind.labelKey()))).append("</span>");
-        sb.append("<button class=\"fe-filter-more button button-normal button-small\" type=\"button\" data-filter-more=\"").append(key)
-          .append("\" aria-label=\"").append(escape(t("informationera.fe.filter_choose")))
-          .append("\">").append(escape(t("informationera.fe.filter_choose"))).append(" ▾</button>");
-        sb.append("</div>");
-        sb.append("<div class=\"fe-filter-chips\" data-filter-chips=\"").append(key).append("\">");
-        java.util.Set<String> selected = filterSelection.values(kind);
-        if (selected.isEmpty()) {
-            sb.append("<span class=\"fe-filter-none\">").append(escape(t("informationera.fe.filter_none")))
-              .append("</span>");
-        } else {
-            for (String value : selected) {
-                sb.append(filterChipHtml(kind, value, true));
-            }
-        }
-        sb.append("</div>");
-        sb.append("<div class=\"fe-filter-input-wrap\">");
-        sb.append("<input class=\"form-input-2 fe-filter-input\" type=\"text\" data-filter-input=\"").append(key)
-          .append("\" placeholder=\"").append(escape(t("informationera.fe.filter_add_placeholder", t(kind.labelKey()))))
-          .append("\">");
-        sb.append("<div class=\"fe-filter-suggest menu\" data-filter-suggest=\"").append(key)
-          .append("\" style=\"display:none;\"></div>");
-        sb.append("</div></div>");
-    }
-
-    private String filterChipHtml(ExplorerFilterSelection.Kind kind, String value, boolean removable) {
-        String label = ExplorerFilterCatalog.label(kind, value);
-        StringBuilder sb = new StringBuilder();
-        sb.append("<span class=\"fe-filter-chip tag tag-outlined\" data-chip-kind=\"").append(escape(kind.key()))
-          .append("\" data-chip-value=\"").append(escape(value))
-          .append("\" title=\"").append(escape(value)).append("\">");
-        sb.append("<span class=\"fe-filter-chip-text\">").append(escape(label)).append("</span>");
-        if (removable) {
-            sb.append("<span class=\"fe-filter-chip-x tag-close\" role=\"button\" aria-label=\"")
-              .append(escape(t("informationera.fe.filter_remove"))).append("\">×</span>");
-        }
-        sb.append("</span>");
-        return sb.toString();
-    }
-
-    private void bindFilterPane() {
-        Element pane = document.getElementById("fe-filter-pane");
-        if (pane == null) {
-            return;
-        }
-        Element clear = pane.querySelector("#fe-filter-clear");
-        if (clear != null) {
-            clear.addEventListener("click", e -> {
-                e.stopPropagation();
-                if ("true".equals(clear.getAttribute("aria-disabled"))) {
-                    return;
-                }
-                resetFilter();
-            });
-        }
-        Element switchRow = pane.querySelector("#fe-filter-subfolders");
-        if (switchRow != null) {
-            switchRow.addEventListener("click", e -> {
-                e.stopPropagation();
-                clearAppliedFilterTemplate();
-                filterSelection.includeSubfolders = !filterSelection.includeSubfolders;
-                renderFilterPane();
-                renderContent();
-            });
-        }
-        Element dedupeRow = pane.querySelector("#fe-filter-dedupe");
-        if (dedupeRow != null) {
-            dedupeRow.addEventListener("click", e -> {
-                e.stopPropagation();
-                clearAppliedFilterTemplate();
-                filterSelection.dedupe = !filterSelection.dedupe;
-                renderFilterPane();
-                renderContent();
-            });
-        }
-        Element templateMore = pane.querySelector("#fe-filter-template-more");
-        if (templateMore != null) {
-            templateMore.addEventListener("click", e -> {
-                e.stopPropagation();
-                showFilterTemplateDialog();
-            });
-        }
-        Element templateInput = pane.querySelector("#fe-filter-template-input");
-        if (templateInput != null) {
-            templateInput.addEventListener("input", e -> updateFilterTemplateSuggestions(templateInput.getValue()));
-            templateInput.addEventListener("keyup", e -> {
-                if (e instanceof KeyEvent ke && "Escape".equals(ke.key)) {
-                    return;
-                }
-                updateFilterTemplateSuggestions(templateInput.getValue());
-            });
-            templateInput.addEventListener("focus", e -> updateFilterTemplateSuggestions(templateInput.getValue()));
-            templateInput.addEventListener("keydown", e -> {
-                e.stopPropagation();
-                if (!(e instanceof KeyEvent ke)) {
-                    return;
-                }
-                if ("Enter".equals(ke.key)) {
-                    submitFilterTemplateInput(templateInput);
-                } else if ("Escape".equals(ke.key)) {
-                    showFilterTemplateSuggestions(List.of());
-                }
-            });
-        }
-        Element saveTemplate = pane.querySelector("#fe-filter-save-template");
-        if (saveTemplate != null) {
-            saveTemplate.addEventListener("click", e -> {
-                e.stopPropagation();
-                showTemplateSaveDialog();
-            });
-        }
-        bindFilterTemplateChips(pane);
-        for (Element more : pane.querySelectorAll(".fe-filter-more")) {
-            ExplorerFilterSelection.Kind kind = ExplorerFilterSelection.Kind.byKey(more.getAttribute("data-filter-more"));
-            if (kind != null) {
-                more.addEventListener("click", e -> {
-                    e.stopPropagation();
-                    showFilterDialog(kind);
-                });
-            }
-        }
-        for (Element input : pane.querySelectorAll(".fe-filter-input")) {
-            ExplorerFilterSelection.Kind kind = ExplorerFilterSelection.Kind.byKey(input.getAttribute("data-filter-input"));
-            if (kind == null) {
-                continue;
-            }
-            input.addEventListener("input", e -> updateFilterSuggestions(kind, input.getValue()));
-            input.addEventListener("keyup", e -> {
-                if (e instanceof KeyEvent ke && "Escape".equals(ke.key)) {
-                    return;
-                }
-                updateFilterSuggestions(kind, input.getValue());
-            });
-            input.addEventListener("focus", e -> updateFilterSuggestions(kind, input.getValue()));
-            input.addEventListener("keydown", e -> {
-                e.stopPropagation();
-                if (!(e instanceof KeyEvent ke)) {
-                    return;
-                }
-                if ("Enter".equals(ke.key)) {
-                    submitFilterInput(kind, input);
-                } else if ("Escape".equals(ke.key)) {
-                    showFilterSuggestions(kind, List.of());
-                }
-            });
-        }
-        for (Element chip : pane.querySelectorAll(".fe-filter-chip")) {
-            chip.addEventListener("click", e -> {
-                e.stopPropagation();
-                ExplorerFilterSelection.Kind kind = ExplorerFilterSelection.Kind.byKey(chip.getAttribute("data-chip-kind"));
-                String value = chip.getAttribute("data-chip-value");
-                if (kind != null && value != null) {
-                    removeFilterValue(kind, value);
-                }
-            });
-        }
-    }
-
-    private void addFilterValue(ExplorerFilterSelection.Kind kind, String rawValue) {
-        if (rawValue != null) {
-            addFilterValues(kind, List.of(rawValue));
-        }
-    }
-
-    /** 一次加入多个值；去重后只在真的新增了条件时刷新界面。 */
-    private void addFilterValues(ExplorerFilterSelection.Kind kind, List<String> rawValues) {
-        if (kind == null || rawValues == null || rawValues.isEmpty()) {
-            return;
-        }
-        boolean changed = false;
-        for (String rawValue : rawValues) {
-            String value = ExplorerFilterSelection.normalize(rawValue);
-            if (value == null) {
-                continue;
-            }
-            if (filterSelection.add(kind, value)) {
-                ExplorerPreferences.recordFilterUse(kind.key(), value);
-                changed = true;
-            }
-        }
-        if (changed) {
-            clearAppliedFilterTemplate();
-            refreshFilterViews();
-        }
-    }
-
-    private void removeFilterValue(ExplorerFilterSelection.Kind kind, String rawValue) {
-        if (kind == null || !filterSelection.remove(kind, rawValue)) {
-            return;
-        }
-        clearAppliedFilterTemplate();
-        refreshFilterViews();
-    }
-
-    /** 重置整套筛选规则：条件、搜索、两个开关和当前应用模板都清空；模板本身与历史保留。 */
-    private void resetFilter() {
-        filterSelection.reset();
-        appliedFilterTemplate = null;
-        searchQuery = "";
-        Element search = document.getElementById("fe-search");
-        if (search != null) {
-            search.setValue("");
-        }
-        Element pane = document.getElementById("fe-filter-pane");
-        if (pane != null) {
-            for (Element input : pane.querySelectorAll("input")) {
-                input.setValue("");
-            }
-        }
-        refreshFilterViews();
-    }
-
-    /** 应用模板：整套替换当前规则（搜索、四类条件、平铺、去重），不做递归引用。 */
-    private void applyFilterTemplate(ExplorerFilterTemplate template) {
-        if (template == null) {
-            return;
-        }
-        filterSelection.reset();
-        for (String value : template.tags) {
-            filterSelection.add(ExplorerFilterSelection.Kind.TAG, value);
-        }
-        for (String value : template.mods) {
-            filterSelection.add(ExplorerFilterSelection.Kind.MOD, value);
-        }
-        for (String value : template.tabs) {
-            filterSelection.add(ExplorerFilterSelection.Kind.TAB, value);
-        }
-        for (String value : template.keywords) {
-            filterSelection.add(ExplorerFilterSelection.Kind.KEYWORD, value);
-        }
-        filterSelection.includeSubfolders = template.includeSubfolders;
-        filterSelection.dedupe = template.dedupe;
-        searchQuery = template.search;
-        Element search = document.getElementById("fe-search");
-        if (search != null) {
-            search.setValue(searchQuery);
-        }
-        Element pane = document.getElementById("fe-filter-pane");
-        if (pane != null) {
-            for (Element input : pane.querySelectorAll("input")) {
-                input.setValue("");
-            }
-        }
-        Element dialogSearch = document.getElementById("fe-filter-dialog-search");
-        if (dialogSearch != null) {
-            dialogSearch.setValue("");
-        }
-        appliedFilterTemplate = template.name;
-        ExplorerPreferences.recordFilterUse(ExplorerFilterTemplate.HISTORY_KIND, template.name);
-        refreshFilterViews();
-    }
-
-    private void applyFilterTemplateByName(String name) {
-        ExplorerFilterTemplate template = ExplorerPreferences.filterTemplate(name);
-        if (template == null) {
-            setStatus(t("informationera.fe.filter_template_missing"));
-            return;
-        }
-        applyFilterTemplate(template);
-    }
-
-    // ---------- 保存筛选模板 ----------
-
-    private void showTemplateSaveDialog() {
-        Element dialog = document.getElementById("fe-template-save-dialog");
-        Element overlay = document.getElementById("fe-template-save-overlay");
-        if (dialog == null || overlay == null) {
-            return;
-        }
-        hideTooltip();
-        closeContextMenu();
-        templateSaveDialogOpen = true;
-        templateSaveConfirmOverwrite = false;
-        templateSaveConfirmName = null;
-        Element title = document.getElementById("fe-template-save-title");
-        if (title != null) {
-            title.setTextContent(t("informationera.fe.filter_template_save_title"));
-        }
-        Element message = document.getElementById("fe-template-save-message");
-        if (message != null) {
-            message.setTextContent("");
-        }
-        Element input = document.getElementById("fe-template-save-name");
-        if (input != null) {
-            input.setValue("");
-            input.setPlaceholder(t("informationera.fe.filter_template_name_placeholder"));
-        }
-        Element ok = document.getElementById("fe-template-save-ok");
-        if (ok != null) {
-            ok.setTextContent(t("informationera.fe.filter_template_save"));
-        }
-        Element cancel = document.getElementById("fe-template-save-cancel");
-        if (cancel != null) {
-            cancel.setTextContent(t("informationera.fe.cancel"));
-        }
-        Size viewport = document.getViewportSize();
-        double width = 420;
-        double height = 210;
-        dialog.setInlineStyleProperty("left", px(Math.max(8, (viewport.width() - width) / 2)));
-        dialog.setInlineStyleProperty("top", px(Math.max(8, (viewport.height() - height) / 2)));
-        dialog.setInlineStyleProperty("height", px(height));
-        dialog.setInlineStyleProperty("display", "flex");
-        overlay.setInlineStyleProperty("display", "block");
-        if (input != null) {
-            input.focus();
-        }
-    }
-
-    private void closeTemplateSaveDialog() {
-        templateSaveDialogOpen = false;
-        templateSaveConfirmOverwrite = false;
-        templateSaveConfirmName = null;
-        if (document == null) {
-            return;
-        }
-        Element dialog = document.getElementById("fe-template-save-dialog");
-        Element overlay = document.getElementById("fe-template-save-overlay");
-        if (dialog != null) {
-            dialog.setInlineStyleProperty("display", "none");
-        }
-        if (overlay != null) {
-            overlay.setInlineStyleProperty("display", "none");
-        }
-        Element input = document.getElementById("fe-template-save-name");
-        if (input != null) {
-            input.setValue("");
-        }
-    }
-
-    /** 改名后必须重新确认是否覆盖同名模板，避免第一次警告后改个名仍沿用覆盖状态。 */
-    private void onTemplateSaveNameChanged() {
-        Element input = document.getElementById("fe-template-save-name");
-        String current = input == null || input.getValue() == null ? "" : input.getValue().trim();
-        if (templateSaveConfirmOverwrite && current.equals(templateSaveConfirmName)) {
-            return;
-        }
-        templateSaveConfirmOverwrite = false;
-        templateSaveConfirmName = null;
-        Element message = document.getElementById("fe-template-save-message");
-        if (message != null) {
-            message.setTextContent("");
-        }
-        Element ok = document.getElementById("fe-template-save-ok");
-        if (ok != null) {
-            ok.setTextContent(t("informationera.fe.filter_template_save"));
-        }
-    }
-
-    private void saveFilterTemplateFromDialog() {
-        if (!templateSaveDialogOpen) {
-            return;
-        }
-        Element input = document.getElementById("fe-template-save-name");
-        String name = input == null || input.getValue() == null ? "" : input.getValue().trim();
-        Element message = document.getElementById("fe-template-save-message");
-        if (name.isEmpty()) {
-            templateSaveConfirmOverwrite = false;
-            templateSaveConfirmName = null;
-            if (message != null) {
-                message.setTextContent(t("informationera.fe.filter_template_name_required"));
-            }
-            Element ok = document.getElementById("fe-template-save-ok");
-            if (ok != null) {
-                ok.setTextContent(t("informationera.fe.filter_template_save"));
-            }
-            return;
-        }
-        boolean exists = ExplorerPreferences.filterTemplateExists(name);
-        if (exists && !templateSaveConfirmOverwrite) {
-            // 第一次只警告，第二次才真正覆盖：防止同名保存直接吞掉旧模板。
-            templateSaveConfirmOverwrite = true;
-            templateSaveConfirmName = name;
-            if (message != null) {
-                message.setTextContent(t("informationera.fe.filter_template_exists_confirm"));
-            }
-            Element ok = document.getElementById("fe-template-save-ok");
-            if (ok != null) {
-                ok.setTextContent(t("informationera.fe.filter_template_overwrite"));
-            }
-            return;
-        }
-        ExplorerFilterTemplate template = ExplorerFilterTemplate.capture(name, searchQuery, filterSelection);
-        ExplorerPreferences.saveFilterTemplate(template);
-        appliedFilterTemplate = template.name;
-        closeTemplateSaveDialog();
-        renderFilterPane();
-        if (filterDialogOpen && filterDialogTemplates) {
-            renderFilterDialog();
-        }
-        setStatus(t("informationera.fe.filter_template_saved"));
-    }
-
-    private ExplorerFilterTemplate resolveFilterTemplate(String rawText) {
-        String text = ExplorerFilterSelection.normalize(rawText);
-        if (text == null) {
-            return null;
-        }
-        ExplorerFilterTemplate exact = ExplorerPreferences.filterTemplate(text);
-        if (exact != null) {
-            return exact;
-        }
-        List<String> suggestions = filterTemplateSuggestions(text, 1);
-        return suggestions.isEmpty() ? null : ExplorerPreferences.filterTemplate(suggestions.get(0));
-    }
-
-    private List<String> filterTemplateSuggestions(String rawQuery, int limit) {
-        String query = rawQuery == null ? "" : rawQuery.trim();
-        List<String> result = new ArrayList<>();
-        if (query.isEmpty() || limit <= 0) {
-            return result;
-        }
-        for (String name : ExplorerPreferences.filterTemplateNames()) {
-            if (ExplorerSearch.matches(name, query)) {
-                result.add(name);
-                if (result.size() >= limit) {
-                    break;
-                }
-            }
-        }
-        return result;
-    }
-
-    private void updateFilterTemplateSuggestions(String rawQuery) {
-        hideOtherFilterSuggestions(null);
-        showFilterTemplateSuggestions(filterTemplateSuggestions(rawQuery, 8));
-    }
-
-    private void showFilterTemplateSuggestions(List<String> names) {
-        Element box = document.getElementById("fe-filter-template-suggest");
-        if (box == null) {
-            return;
-        }
-        if (names.isEmpty()) {
-            box.setInnerHTML("");
-            box.setInlineStyleProperty("display", "none");
-            return;
-        }
-        box.setInlineStyleProperty("display", "flex");
-        StringBuilder sb = new StringBuilder();
-        for (String name : names) {
-            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-template-suggest=\"")
-              .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
-              .append(escape(name)).append("</button>");
-        }
-        box.setInnerHTML(sb.toString());
-        for (Element button : box.querySelectorAll(".fe-filter-suggestion")) {
-            button.addEventListener("mousedown", e -> e.preventDefault());
-            button.addEventListener("click", e -> {
-                e.stopPropagation();
-                String name = button.getAttribute("data-template-suggest");
-                if (name != null) {
-                    Element input = document.getElementById("fe-filter-template-input");
-                    if (input != null) {
-                        input.setValue("");
-                    }
-                    applyFilterTemplateByName(name);
-                }
-            });
-        }
-    }
-
-    private void submitFilterTemplateInput(Element input) {
-        String text = input == null ? "" : input.getValue();
-        ExplorerFilterTemplate template = resolveFilterTemplate(text);
-        if (template == null) {
-            setStatus(t("informationera.fe.filter_template_missing"));
-            return;
-        }
-        input.setValue("");
-        applyFilterTemplate(template);
-    }
-
-    /** 高频/最近里只展示仍然存在的模板，单行最多 8 个。 */
-    private List<String> existingTemplateHistory(boolean frequent, int limit) {
-        List<String> raw = frequent
-                ? ExplorerPreferences.frequentFilterValues(ExplorerFilterTemplate.HISTORY_KIND, 80)
-                : ExplorerPreferences.recentFilterValues(ExplorerFilterTemplate.HISTORY_KIND, 80);
-        List<String> result = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (String name : raw) {
-            ExplorerFilterTemplate template = ExplorerPreferences.filterTemplate(name);
-            if (template == null) {
-                continue;
-            }
-            String key = name.toLowerCase(java.util.Locale.ROOT);
-            if (!seen.add(key)) {
-                continue;
-            }
-            result.add(template.name);
-            if (result.size() >= limit) {
-                break;
-            }
-        }
-        return result;
-    }
-
-    private String filterTemplateHistoryRow(String title, List<String> names) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("<div class=\"fe-filter-dialog-section\">");
-        sb.append("<div class=\"fe-filter-dialog-head\">").append(escape(title)).append("</div>");
-        sb.append("<div class=\"fe-filter-history-row\">");
-        if (names.isEmpty()) {
-            sb.append("<span class=\"fe-filter-none\">").append(escape(t("informationera.fe.filter_none")))
-              .append("</span>");
-        } else {
-            for (String name : names) {
-                sb.append("<button class=\"fe-filter-history-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-template-history=\"")
-                  .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
-                  .append(escape(name)).append("</button>");
-            }
-        }
-        sb.append("</div></div>");
-        return sb.toString();
-    }
-
-    /** 条件变化后同时刷新窗格、弹窗和内容区；界面上的排序/分组/虚拟滚动全部沿用。 */
-    private void refreshFilterViews() {
-        renderFilterPane();
-        if (filterDialogOpen) {
-            renderFilterDialog();
-        }
+        filterPanel.renderPane();
         renderContent();
     }
 
@@ -4572,592 +3796,7 @@ public final class FileExplorerController {
         if (!filterOpen || document == null) {
             return;
         }
-        invalidateFilterCandidates();
-        renderFilterPane();
-        if (filterDialogOpen) {
-            renderFilterDialog();
-        }
-        renderContent();
-    }
-
-    private void updateFilterSuggestions(ExplorerFilterSelection.Kind kind, String rawQuery) {
-        hideOtherFilterSuggestions(kind);
-        List<String> suggestions = filterSuggestions(kind, rawQuery, 8);
-        showFilterSuggestions(kind, suggestions);
-    }
-
-    /** 只保留当前输入框的补全列表，避免多个输入的浮层同时挂着、点击时命中错误的候选。 */
-    private void hideOtherFilterSuggestions(ExplorerFilterSelection.Kind keep) {
-        Element pane = document.getElementById("fe-filter-pane");
-        if (pane == null) {
-            return;
-        }
-        for (Element box : pane.querySelectorAll(".fe-filter-suggest")) {
-            String kindKey = box.getAttribute("data-filter-suggest");
-            if (kindKey != null && !kindKey.equals(keep == null ? null : keep.key())) {
-                box.setInnerHTML("");
-                box.setInlineStyleProperty("display", "none");
-            }
-        }
-        Element template = document.getElementById("fe-filter-template-suggest");
-        if (template != null) {
-            template.setInnerHTML("");
-            template.setInlineStyleProperty("display", "none");
-        }
-    }
-
-    private void showFilterSuggestions(ExplorerFilterSelection.Kind kind, List<String> suggestions) {
-        Element pane = document.getElementById("fe-filter-pane");
-        if (pane == null) {
-            return;
-        }
-        Element box = null;
-        for (Element candidate : pane.querySelectorAll(".fe-filter-suggest")) {
-            if (kind.key().equals(candidate.getAttribute("data-filter-suggest"))) {
-                box = candidate;
-                break;
-            }
-        }
-        if (box == null) {
-            return;
-        }
-        if (suggestions.isEmpty()) {
-            box.setInnerHTML("");
-            box.setInlineStyleProperty("display", "none");
-            return;
-        }
-        box.setInlineStyleProperty("display", "flex");
-        StringBuilder sb = new StringBuilder();
-        for (String value : suggestions) {
-            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-suggest-kind=\"")
-              .append(escape(kind.key())).append("\" data-suggest-value=\"").append(escape(value))
-              .append("\" title=\"").append(escape(value)).append("\">")
-              .append(escape(ExplorerFilterCatalog.label(kind, value))).append("</button>");
-        }
-        box.setInnerHTML(sb.toString());
-        Element input = paneFilterInput(kind);
-        for (Element button : box.querySelectorAll(".fe-filter-suggestion")) {
-            button.addEventListener("mousedown", e -> e.preventDefault());
-            button.addEventListener("click", e -> {
-                e.stopPropagation();
-                String value = button.getAttribute("data-suggest-value");
-                if (value != null) {
-                    if (input != null) {
-                        input.setValue("");
-                    }
-                    addFilterValue(kind, value);
-                }
-            });
-        }
-    }
-
-    private Element paneFilterInput(ExplorerFilterSelection.Kind kind) {
-        Element pane = document.getElementById("fe-filter-pane");
-        if (pane == null || kind == null) {
-            return null;
-        }
-        for (Element input : pane.querySelectorAll(".fe-filter-input")) {
-            if (kind.key().equals(input.getAttribute("data-filter-input"))) {
-                return input;
-            }
-        }
-        return null;
-    }
-
-    private void submitFilterInput(ExplorerFilterSelection.Kind kind, Element input) {
-        String text = input == null ? "" : input.getValue();
-        List<String> values = resolveFilterValues(kind, text);
-        if (values.isEmpty()) {
-            return;
-        }
-        input.setValue("");
-        addFilterValues(kind, values);
-    }
-
-    /**
-     * 把输入文本解析成一组条件值。整段文本能精确匹配显示文本或稳定 id 时只加一个；
-     * 否则按逗号拆开逐项解析。标签/模组允许手工 id，创造标签页只接受能解析到稳定 id 的值。
-     */
-    private List<String> resolveFilterValues(ExplorerFilterSelection.Kind kind, String rawText) {
-        if (kind == null) {
-            return List.of();
-        }
-        boolean localizedSearch = kind == ExplorerFilterSelection.Kind.TAB
-                || kind == ExplorerFilterSelection.Kind.KEYWORD;
-        return ExplorerFilterMatching.resolve(rawText, kind != ExplorerFilterSelection.Kind.TAB,
-                filterCandidates(kind), value -> ExplorerFilterCatalog.label(kind, value),
-                localizedSearch);
-    }
-
-    private List<String> filterSuggestions(ExplorerFilterSelection.Kind kind, String rawQuery, int limit) {
-        if (kind == null) {
-            return List.of();
-        }
-        // 显示文本是补全的唯一匹配面：标签/模组显示英文 id，标签页/关键词显示当前本地化文本；
-        // 拼音/首字母只用于标签页和关键词，标签/模组仍保持 id 的原文匹配语义。
-        boolean localizedSearch = kind == ExplorerFilterSelection.Kind.TAB
-                || kind == ExplorerFilterSelection.Kind.KEYWORD;
-        return ExplorerFilterMatching.suggestions(rawQuery, limit, filterCandidates(kind),
-                value -> ExplorerFilterCatalog.label(kind, value),
-                localizedSearch);
-    }
-
-    private List<String> filterCandidates(ExplorerFilterSelection.Kind kind) {
-        if (kind == null) {
-            return List.of();
-        }
-        int languageVersion = ExplorerKeywordIndex.languageVersion();
-        if (languageVersion != filterCandidateLanguageVersion) {
-            filterCandidateLanguageVersion = languageVersion;
-            filterCandidateCache.clear();
-        }
-        List<String> cached = filterCandidateCache.get(kind);
-        if (cached != null) {
-            return cached;
-        }
-        List<String> computed = ExplorerFilterCatalog.candidates(
-                filterScopeEntries(filterOpen && filterSelection.includeSubfolders), kind);
-        filterCandidateCache.put(kind, computed);
-        return computed;
-    }
-
-    private void invalidateFilterCandidates() {
-        filterCandidateCache.clear();
-    }
-
-    // ---------- 筛选条件弹窗 ----------
-
-    private void showFilterDialog(ExplorerFilterSelection.Kind kind) {
-        Element dialog = document.getElementById("fe-filter-dialog");
-        Element overlay = document.getElementById("fe-filter-dialog-overlay");
-        if (dialog == null || overlay == null || kind == null) {
-            return;
-        }
-        hideTooltip();
-        closeContextMenu();
-        filterDialogKind = kind;
-        filterDialogTemplates = false;
-        filterDialogOpen = true;
-        Element title = document.getElementById("fe-filter-dialog-title");
-        if (title != null) {
-            title.setTextContent(t("informationera.fe.filter_dialog_title", t(kind.labelKey())));
-        }
-        renderFilterDialog();
-        Element dialogBody = document.getElementById("fe-filter-dialog-body");
-        if (dialogBody != null) {
-            dialogBody.setScrollTop(0);
-        }
-        Size viewport = document.getViewportSize();
-        double width = 560;
-        double height = Math.min(620, Math.max(280, viewport.height() - 120));
-        double left = Math.max(8, (viewport.width() - width) / 2);
-        double top = Math.max(8, (viewport.height() - height) / 2);
-        dialog.setInlineStyleProperty("left", px(left));
-        dialog.setInlineStyleProperty("top", px(top));
-        dialog.setInlineStyleProperty("height", px(height));
-        dialog.setInlineStyleProperty("display", "flex");
-        overlay.setInlineStyleProperty("display", "block");
-        Element search = document.getElementById("fe-filter-dialog-search");
-        if (search != null) {
-            search.focus();
-        }
-    }
-
-    private void showFilterTemplateDialog() {
-        Element dialog = document.getElementById("fe-filter-dialog");
-        Element overlay = document.getElementById("fe-filter-dialog-overlay");
-        if (dialog == null || overlay == null) {
-            return;
-        }
-        hideTooltip();
-        closeContextMenu();
-        filterDialogTemplates = true;
-        filterDialogOpen = true;
-        Element title = document.getElementById("fe-filter-dialog-title");
-        if (title != null) {
-            title.setTextContent(t("informationera.fe.filter_template_dialog_title"));
-        }
-        renderFilterDialog();
-        Element dialogBody = document.getElementById("fe-filter-dialog-body");
-        if (dialogBody != null) {
-            dialogBody.setScrollTop(0);
-        }
-        Size viewport = document.getViewportSize();
-        double width = 560;
-        double height = Math.min(620, Math.max(280, viewport.height() - 120));
-        double left = Math.max(8, (viewport.width() - width) / 2);
-        double top = Math.max(8, (viewport.height() - height) / 2);
-        dialog.setInlineStyleProperty("left", px(left));
-        dialog.setInlineStyleProperty("top", px(top));
-        dialog.setInlineStyleProperty("height", px(height));
-        dialog.setInlineStyleProperty("display", "flex");
-        overlay.setInlineStyleProperty("display", "block");
-        Element search = document.getElementById("fe-filter-dialog-search");
-        if (search != null) {
-            search.focus();
-        }
-    }
-
-    /** 模板弹窗：复用五段结构，但“候选全集”是已保存模板，点击即整套应用。 */
-    private void renderFilterTemplateDialog(Element body, String typed, double scroll) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("<div class=\"fe-filter-dialog-search-wrap\">");
-        sb.append("<input class=\"form-input-2 fe-filter-input\" id=\"fe-filter-dialog-search\" type=\"text\" placeholder=\"")
-          .append(escape(t("informationera.fe.filter_template_search_placeholder"))).append("\">");
-        sb.append("<div class=\"fe-filter-suggest menu fe-filter-dialog-suggest\" id=\"fe-filter-dialog-suggest\" style=\"display:none;\"></div>");
-        sb.append("</div>");
-
-        sb.append("<div class=\"fe-filter-dialog-section\">");
-        sb.append("<div class=\"fe-filter-dialog-head\">")
-          .append(escape(t("informationera.fe.filter_template_selected"))).append("</div>");
-        sb.append("<div class=\"fe-filter-chips\">");
-        appendFilterTemplateChipContent(sb);
-        sb.append("</div></div>");
-
-        sb.append(filterTemplateHistoryRow(t("informationera.fe.filter_frequent"),
-                existingTemplateHistory(true, 8)));
-        sb.append(filterTemplateHistoryRow(t("informationera.fe.filter_recent"),
-                existingTemplateHistory(false, 8)));
-
-        List<String> names = ExplorerPreferences.filterTemplateNames();
-        sb.append("<div class=\"fe-filter-dialog-section fe-filter-dialog-candidates\">");
-        sb.append("<div class=\"fe-filter-dialog-head\">")
-          .append(escape(t("informationera.fe.filter_template_candidates")))
-          .append("<span class=\"fe-filter-count\">").append(names.size()).append("</span></div>");
-        sb.append("<div class=\"fe-filter-value-list\">");
-        if (names.isEmpty()) {
-            sb.append("<span class=\"fe-filter-none\">")
-              .append(escape(t("informationera.fe.filter_template_no_candidates"))).append("</span>");
-        } else {
-            for (String name : names) {
-                boolean applied = appliedFilterTemplate != null && name.equalsIgnoreCase(appliedFilterTemplate);
-                sb.append("<button class=\"fe-filter-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-template-value=\"")
-                  .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
-                  .append(escape(name))
-                  .append(applied ? "<span class=\"fe-filter-check\">✓</span>" : "")
-                  .append("</button>");
-            }
-        }
-        sb.append("</div></div>");
-        body.setInnerHTML(sb.toString());
-        body.setScrollTop(scroll);
-
-        Element search = document.getElementById("fe-filter-dialog-search");
-        if (search != null) {
-            search.setValue(typed);
-            search.addEventListener("input", e -> renderFilterTemplateDialogSuggestions(search.getValue()));
-            search.addEventListener("keyup", e -> {
-                if (e instanceof KeyEvent ke && "Escape".equals(ke.key)) {
-                    return;
-                }
-                renderFilterTemplateDialogSuggestions(search.getValue());
-            });
-            search.addEventListener("keydown", e -> {
-                e.stopPropagation();
-                if (!(e instanceof KeyEvent ke)) {
-                    return;
-                }
-                if ("Enter".equals(ke.key)) {
-                    ExplorerFilterTemplate template = resolveFilterTemplate(search.getValue());
-                    if (template != null) {
-                        search.setValue("");
-                        applyFilterTemplate(template);
-                    } else {
-                        setStatus(t("informationera.fe.filter_template_missing"));
-                    }
-                } else if ("Escape".equals(ke.key)) {
-                    Element suggest = document.getElementById("fe-filter-dialog-suggest");
-                    boolean showing = suggest != null && suggest.querySelector(".fe-filter-suggestion") != null;
-                    if (showing) {
-                        renderFilterTemplateDialogSuggestions("");
-                    } else {
-                        closeFilterDialog();
-                    }
-                }
-            });
-            if (!typed.isEmpty() && filterDialogOpen) {
-                renderFilterTemplateDialogSuggestions(typed);
-            }
-            if (filterDialogOpen) {
-                search.focus();
-            }
-        }
-        for (Element chip : body.querySelectorAll(".fe-filter-template-chip")) {
-            chip.addEventListener("click", e -> {
-                e.stopPropagation();
-                clearAppliedFilterTemplate();
-                renderFilterDialog();
-            });
-        }
-        for (Element button : body.querySelectorAll(".fe-filter-history-value[data-filter-template-history]")) {
-            button.addEventListener("click", e -> {
-                e.stopPropagation();
-                String name = button.getAttribute("data-filter-template-history");
-                if (name != null) {
-                    applyFilterTemplateByName(name);
-                }
-            });
-        }
-        for (Element button : body.querySelectorAll(".fe-filter-value[data-filter-template-value]")) {
-            button.addEventListener("click", e -> {
-                e.stopPropagation();
-                String name = button.getAttribute("data-filter-template-value");
-                if (name != null) {
-                    applyFilterTemplateByName(name);
-                }
-            });
-        }
-    }
-
-    private void renderFilterTemplateDialogSuggestions(String rawQuery) {
-        Element box = document.getElementById("fe-filter-dialog-suggest");
-        if (box == null) {
-            return;
-        }
-        List<String> names = filterTemplateSuggestions(rawQuery, 10);
-        if (names.isEmpty()) {
-            box.setInnerHTML("");
-            box.setInlineStyleProperty("display", "none");
-            return;
-        }
-        box.setInlineStyleProperty("display", "flex");
-        StringBuilder sb = new StringBuilder();
-        for (String name : names) {
-            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-template-suggest=\"")
-              .append(escape(name)).append("\" title=\"").append(escape(name)).append("\">")
-              .append(escape(name)).append("</button>");
-        }
-        box.setInnerHTML(sb.toString());
-        for (Element button : box.querySelectorAll(".fe-filter-suggestion")) {
-            button.addEventListener("mousedown", e -> e.preventDefault());
-            button.addEventListener("click", e -> {
-                e.stopPropagation();
-                String name = button.getAttribute("data-template-suggest");
-                if (name != null) {
-                    Element search = document.getElementById("fe-filter-dialog-search");
-                    if (search != null) {
-                        search.setValue("");
-                    }
-                    applyFilterTemplateByName(name);
-                }
-            });
-        }
-    }
-
-    private void renderFilterDialog() {
-        Element body = document.getElementById("fe-filter-dialog-body");
-        if (body == null || !filterDialogOpen) {
-            return;
-        }
-        Element dialogTitle = document.getElementById("fe-filter-dialog-title");
-        if (dialogTitle != null) {
-            dialogTitle.setTextContent(filterDialogTemplates
-                    ? t("informationera.fe.filter_template_dialog_title")
-                    : t("informationera.fe.filter_dialog_title", t(filterDialogKind.labelKey())));
-        }
-        ExplorerFilterSelection.Kind kind = filterDialogKind;
-        String typed = "";
-        Element oldSearch = document.getElementById("fe-filter-dialog-search");
-        if (oldSearch != null) {
-            typed = oldSearch.getValue();
-        }
-        double scroll = body.getScrollTop();
-        if (filterDialogTemplates) {
-            renderFilterTemplateDialog(body, typed, scroll);
-            return;
-        }
-        StringBuilder sb = new StringBuilder();
-
-        sb.append("<div class=\"fe-filter-dialog-search-wrap\">");
-        sb.append("<input class=\"form-input-2 fe-filter-input\" id=\"fe-filter-dialog-search\" type=\"text\" placeholder=\"")
-          .append(escape(t("informationera.fe.filter_search_placeholder", t(kind.labelKey())))).append("\">");
-        sb.append("<div class=\"fe-filter-suggest menu fe-filter-dialog-suggest\" id=\"fe-filter-dialog-suggest\" style=\"display:none;\"></div>");
-        sb.append("</div>");
-
-        sb.append("<div class=\"fe-filter-dialog-section\">");
-        sb.append("<div class=\"fe-filter-dialog-head\">").append(escape(t("informationera.fe.filter_selected")))
-          .append("</div>");
-        java.util.Set<String> selected = filterSelection.values(kind);
-        sb.append("<div class=\"fe-filter-chips\">");
-        if (selected.isEmpty()) {
-            sb.append("<span class=\"fe-filter-none\">").append(escape(t("informationera.fe.filter_none")))
-              .append("</span>");
-        } else {
-            for (String value : selected) {
-                sb.append(filterChipHtml(kind, value, true));
-            }
-        }
-        sb.append("</div></div>");
-
-        sb.append(filterHistoryRow(t("informationera.fe.filter_frequent"),
-                ExplorerPreferences.frequentFilterValues(kind.key(), 8)));
-        sb.append(filterHistoryRow(t("informationera.fe.filter_recent"),
-                ExplorerPreferences.recentFilterValues(kind.key(), 8)));
-
-        List<String> candidates = filterCandidates(kind);
-        sb.append("<div class=\"fe-filter-dialog-section fe-filter-dialog-candidates\">");
-        sb.append("<div class=\"fe-filter-dialog-head\">").append(escape(t("informationera.fe.filter_candidates")))
-          .append("<span class=\"fe-filter-count\">").append(candidates.size()).append("</span></div>");
-        sb.append("<div class=\"fe-filter-value-list\">");
-        if (candidates.isEmpty()) {
-            sb.append("<span class=\"fe-filter-none\">").append(escape(t("informationera.fe.filter_no_candidates")))
-              .append("</span>");
-        } else {
-            for (String value : candidates) {
-                sb.append("<button class=\"fe-filter-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-value=\"")
-                  .append(escape(value)).append("\" title=\"").append(escape(value)).append("\">")
-                  .append(escape(ExplorerFilterCatalog.label(kind, value)))
-                  .append(selected.contains(value) ? "<span class=\"fe-filter-check\">✓</span>" : "")
-                  .append("</button>");
-            }
-        }
-        sb.append("</div></div>");
-        body.setInnerHTML(sb.toString());
-        body.setScrollTop(scroll);
-
-        Element search = document.getElementById("fe-filter-dialog-search");
-        if (search != null) {
-            search.setValue(typed);
-            search.addEventListener("input", e -> renderFilterDialogSuggestions(search.getValue()));
-            search.addEventListener("keyup", e -> {
-                if (e instanceof KeyEvent ke && "Escape".equals(ke.key)) {
-                    return;
-                }
-                renderFilterDialogSuggestions(search.getValue());
-            });
-            search.addEventListener("keydown", e -> {
-                e.stopPropagation();
-                if (!(e instanceof KeyEvent ke)) {
-                    return;
-                }
-                if ("Enter".equals(ke.key)) {
-                    List<String> values = resolveFilterValues(kind, search.getValue());
-                    if (!values.isEmpty()) {
-                        // 先清空再重绘，添加后可以继续输入下一个条件。
-                        search.setValue("");
-                        addFilterValues(kind, values);
-                    }
-                } else if ("Escape".equals(ke.key)) {
-                    Element suggest = document.getElementById("fe-filter-dialog-suggest");
-                    boolean showing = suggest != null && suggest.querySelector(".fe-filter-suggestion") != null;
-                    if (showing) {
-                        renderFilterDialogSuggestions("");
-                    } else {
-                        closeFilterDialog();
-                    }
-                }
-            });
-            if (!typed.isEmpty() && filterDialogOpen) {
-                renderFilterDialogSuggestions(typed);
-            }
-            if (filterDialogOpen) {
-                // 添加/移除条件会整体重绘弹窗，焦点必须回到搜索框，才能连续输入多个条件。
-                search.focus();
-            }
-        }
-        for (Element chip : body.querySelectorAll(".fe-filter-chip")) {
-            chip.addEventListener("click", e -> {
-                e.stopPropagation();
-                String value = chip.getAttribute("data-chip-value");
-                if (value != null) {
-                    removeFilterValue(kind, value);
-                }
-            });
-        }
-        for (Element valueButton : body.querySelectorAll(".fe-filter-value")) {
-            valueButton.addEventListener("click", e -> {
-                e.stopPropagation();
-                String value = valueButton.getAttribute("data-filter-value");
-                if (value != null) {
-                    addFilterValue(kind, value);
-                }
-            });
-        }
-        for (Element historyButton : body.querySelectorAll(".fe-filter-history-value")) {
-            historyButton.addEventListener("click", e -> {
-                e.stopPropagation();
-                String value = historyButton.getAttribute("data-filter-history-value");
-                if (value != null) {
-                    addFilterValue(kind, value);
-                }
-            });
-        }
-    }
-
-    private String filterHistoryRow(String title, List<String> values) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("<div class=\"fe-filter-dialog-section\">");
-        sb.append("<div class=\"fe-filter-dialog-head\">").append(escape(title)).append("</div>");
-        sb.append("<div class=\"fe-filter-history-row\">");
-        if (values.isEmpty()) {
-            sb.append("<span class=\"fe-filter-none\">").append(escape(t("informationera.fe.filter_none")))
-              .append("</span>");
-        } else {
-            ExplorerFilterSelection.Kind kind = filterDialogKind;
-            for (String value : values) {
-                String label = ExplorerFilterCatalog.label(kind, value);
-                sb.append("<button class=\"fe-filter-history-value fe-filter-chip tag tag-outlined\" type=\"button\" data-filter-history-value=\"")
-                  .append(escape(value)).append("\" title=\"").append(escape(value)).append("\">")
-                  .append(escape(label)).append("</button>");
-            }
-        }
-        sb.append("</div></div>");
-        return sb.toString();
-    }
-
-    private void renderFilterDialogSuggestions(String rawQuery) {
-        Element box = document.getElementById("fe-filter-dialog-suggest");
-        if (box == null) {
-            return;
-        }
-        List<String> suggestions = filterSuggestions(filterDialogKind, rawQuery, 10);
-        if (suggestions.isEmpty()) {
-            box.setInnerHTML("");
-            box.setInlineStyleProperty("display", "none");
-            return;
-        }
-        box.setInlineStyleProperty("display", "flex");
-        StringBuilder sb = new StringBuilder();
-        for (String value : suggestions) {
-            sb.append("<button class=\"fe-filter-suggestion menu-item\" type=\"button\" data-suggest-value=\"")
-              .append(escape(value)).append("\" title=\"").append(escape(value)).append("\">")
-              .append(escape(ExplorerFilterCatalog.label(filterDialogKind, value))).append("</button>");
-        }
-        box.setInnerHTML(sb.toString());
-        for (Element button : box.querySelectorAll(".fe-filter-suggestion")) {
-            button.addEventListener("mousedown", e -> e.preventDefault());
-            button.addEventListener("click", e -> {
-                e.stopPropagation();
-                String value = button.getAttribute("data-suggest-value");
-                if (value != null) {
-                    Element search = document.getElementById("fe-filter-dialog-search");
-                    if (search != null) {
-                        search.setValue("");
-                    }
-                    addFilterValue(filterDialogKind, value);
-                }
-            });
-        }
-    }
-
-    private void closeFilterDialog() {
-        filterDialogOpen = false;
-        filterDialogTemplates = false;
-        if (document == null) {
-            return;
-        }
-        Element dialog = document.getElementById("fe-filter-dialog");
-        Element overlay = document.getElementById("fe-filter-dialog-overlay");
-        if (dialog != null) {
-            dialog.setInlineStyleProperty("display", "none");
-        }
-        if (overlay != null) {
-            overlay.setInlineStyleProperty("display", "none");
-        }
-        Element search = document.getElementById("fe-filter-dialog-search");
-        if (search != null) {
-            search.setValue("");
-        }
+        filterPanel.onFilterDataChanged();
     }
 
     private void applyFilterVisibilityState() {
@@ -5384,13 +4023,13 @@ public final class FileExplorerController {
         lastClickedIndex = -1;
         checkedSet.clear();
         lastCheckedIndex = -1;
-        clearAppliedFilterTemplate();
+        filterPanel.clearAppliedTemplate();
         searchQuery = "";
         Element search = document.getElementById("fe-search");
         if (search != null) {
             search.setValue("");
         }
-        updateFilterClearButton();
+        filterPanel.updateClearButton();
         // 记录本窗口导航历史（去重，最近在前）。
         navHistory.remove(currentKey);
         navHistory.add(0, currentKey);
@@ -5630,11 +4269,11 @@ public final class FileExplorerController {
         renderedGroups = data.groups();
         renderedEntryList.clear();
         renderedEntryList.addAll(entries);
-        invalidateFilterCandidates();
+        filterPanel.invalidateCandidates();
         lastClickedIndex = -1;
 
         if (entries.isEmpty()) {
-            boolean filtering = filterOpen && !filterSelection.isEmpty();
+            boolean filtering = filterOpen && !filterPanel.selection().isEmpty();
             if (!searchQuery.trim().isEmpty()) {
                 content.setInnerHTML("<div class=\"fe-empty empty-state\"><div class=\"empty-state-text\">"
                         + t("informationera.fe.no_match") + "</div><div class=\"empty-state-actions\">"
@@ -5651,7 +4290,7 @@ public final class FileExplorerController {
                         + t("informationera.fe.filter_clear") + "</button></div></div>");
                 Element btn = content.querySelector("#fe-filter-empty-clear");
                 if (btn != null) {
-                    btn.addEventListener("click", e -> resetFilter());
+                    btn.addEventListener("click", e -> filterPanel.resetFilter());
                 }
             } else {
                 content.setInnerHTML("<div class=\"fe-empty empty-state\">" + t("informationera.fe.empty_folder") + "</div>");
@@ -6012,18 +4651,19 @@ public final class FileExplorerController {
      */
     private ContentData topLevelEntries() {
         // 筛选关闭时，隐藏的条件不参与显示：includeSubfolders 也不展开。
-        boolean expand = filterOpen && filterSelection.includeSubfolders;
+        boolean expand = filterOpen && filterPanel.selection().includeSubfolders;
         List<VirtualFileSystem.Entry> entries = filterScopeEntries(expand);
         String query = searchQuery == null ? "" : searchQuery.trim();
         if (!query.isEmpty()) {
             entries.removeIf(entry -> !ExplorerSearch.matches(entry.name, query));
         }
-        if (filterOpen && !filterSelection.isEmpty()) {
+        if (filterOpen && !filterPanel.selection().isEmpty()) {
             // 有任意条件时只保留满足条件的物品；文件夹没有标签/模组/创造标签页/关键词，自然被排除。
-            entries.removeIf(entry -> entry.folder || !matchesFilter(entry));
+            entries.removeIf(entry -> entry.folder
+                    || !ExplorerFilterMatcher.matches(filterPanel.selection(), entry));
         }
         sortEntries(entries);
-        if (filterOpen && filterSelection.dedupe) {
+        if (filterOpen && filterPanel.selection().dedupe) {
             // 仅视觉去重：在搜索/筛选/排序之后按真实 ItemKey 保留一个代表，再分组。
             ExplorerItemDedupe.retainFirstByItemKey(entries,
                     entry -> entry.folder || entry.itemKey == null,
@@ -6040,19 +4680,6 @@ public final class FileExplorerController {
             entries.addAll(group.entries);
         }
         return new ContentData(entries, groups);
-    }
-
-    private boolean matchesFilter(VirtualFileSystem.Entry entry) {
-        ExplorerFilterCatalog.Facts facts = ExplorerFilterCatalog.facts(entry);
-        if (!filterSelection.matches(facts.modId, facts.tags, facts.tabs)) {
-            return false;
-        }
-        java.util.Set<String> keywords = filterSelection.values(ExplorerFilterSelection.Kind.KEYWORD);
-        if (keywords.isEmpty()) {
-            return true;
-        }
-        String name = ExplorerKeywordIndex.localizedName(entry.itemId);
-        return ExplorerKeywordIndex.matchesAny(keywords, name);
     }
 
     /**
@@ -7415,7 +6042,7 @@ public final class FileExplorerController {
             return;
         }
         boolean elsewhere = entry.parentFolderKey != null && !entry.parentFolderKey.equals(currentKey);
-        boolean flattened = filterOpen && filterSelection.includeSubfolders;
+        boolean flattened = filterOpen && filterPanel.selection().includeSubfolders;
         String location = !entry.folder && (elsewhere || flattened || !searchQuery.isBlank())
                 ? t("informationera.fe.detail_location",
                 pathText(entry.parentFolderKey != null ? entry.parentFolderKey : currentKey) + " > " + entry.name)
@@ -7517,21 +6144,14 @@ public final class FileExplorerController {
      * <p>筛选窗格或弹窗开着时立即重绘；内容区也要重算，因为已选关键词按本地化名称匹配。
      */
     private void checkFilterLanguage() {
-        int version = ExplorerKeywordIndex.languageVersion();
-        if (version == filterLanguageVersion) {
-            return;
-        }
-        filterLanguageVersion = version;
-        filterCandidateLanguageVersion = version;
-        filterCandidateCache.clear();
         if (document == null) {
             return;
         }
+        if (!filterPanel.tickLanguage()) {
+            return;
+        }
         if (filterOpen) {
-            renderFilterPane();
-            if (filterDialogOpen) {
-                renderFilterDialog();
-            }
+            filterPanel.onFilterDataChanged();
         }
         if (groupDialogOpen) {
             renderGroupDialog();

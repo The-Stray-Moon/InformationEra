@@ -458,4 +458,37 @@ public final class VirtualFileSystem {
     public List<Folder> allFolders() {
         return new ArrayList<>(folders.values());
     }
+
+    /**
+     * 全盘物品条目（跳过回收站子树）。
+     *
+     * <p>路径规则不绑定当前目录：候选全集与命中预览都以整个磁盘为准。递归带访问集合与深度
+     * 上限，异常父链不会把界面拖死。
+     */
+    public List<Entry> allFileEntries() {
+        List<Entry> out = new ArrayList<>();
+        collectFiles(DiskFolder.ROOT_ID, out, new HashSet<>(), 0);
+        return out;
+    }
+
+    private void collectFiles(String folderKey, List<Entry> out, Set<String> visited, int depth) {
+        if (depth > DiskFolder.MAX_DEPTH || folderKey == null || !visited.add(folderKey)) {
+            return;
+        }
+        Folder folder = folders.get(folderKey);
+        if (folder == null) {
+            return;
+        }
+        for (Entry entry : folder.entries) {
+            if (entry.folder) {
+                String child = entry.childKey != null ? entry.childKey : entry.id;
+                if (DiskFolder.RECYCLE_ID.equals(child)) {
+                    continue;
+                }
+                collectFiles(child, out, visited, depth + 1);
+            } else {
+                out.add(entry);
+            }
+        }
+    }
 }

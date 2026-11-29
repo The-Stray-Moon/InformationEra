@@ -6,6 +6,7 @@ import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.item.StorageCardItem;
+import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.util.DeviceSlots;
 import cc.sighs.informationera.util.DiskAccess;
@@ -73,7 +74,41 @@ public final class DiskRequestDispatcher {
         if (result.isOk()) {
             store.markPlayerDirty(player.getUUID());
         }
+        // 取出/换槽会把物品放进物品栏：把当前状态当作自动归类的新基线，否则玩家刚取出来的
+        // 物品会在下一轮扫描被自动存回去。入库、删改等只会减少物品的请求不需要重置。
+        if (result.isOk() && addsItemsToInventory(packet.kind())) {
+            cc.sighs.informationera.server.PathRuleAutomation.resync(player);
+        }
         reply(player, disk, store, result);
+    }
+
+    private static boolean addsItemsToInventory(int kind) {
+        return kind == RequestType.WITHDRAW
+                || kind == RequestType.WITHDRAW_TO_INVENTORY
+                || kind == RequestType.SWAP_SLOT
+                || kind == RequestType.PATH_RULES;
+    }
+
+    /**
+     * 服务端在 tick 里主动改动了磁盘或物品栏时，把权威状态推回客户端。
+     *
+     * <p>自动归类发生在请求之外；不推这一份，资源管理器镜像和开始菜单会一直显示旧内容。
+     */
+    public static void pushState(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        PlayerDiskStore store = PlayerDiskStore.get(player.getServer());
+        if (store == null) {
+            return;
+        }
+        DeviceSlots device = store.deviceOf(player.getUUID());
+        PlayerDisk disk = null;
+        if (!device.card().isEmpty()) {
+            disk = resolveDisk(player, store, device);
+            StorageCardItem.applyDiskName(device.card(), disk.diskName());
+        }
+        reply(player, disk, store, OpResult.ok(""));
     }
 
     /**
@@ -110,6 +145,9 @@ public final class DiskRequestDispatcher {
         }
         if (packet.kind() == RequestType.STATUS) {
             return OpResult.ok("informationera.msg.opened");
+        }
+        if (packet.kind() == RequestType.PATH_RULES) {
+            return updatePathRules(player, args);
         }
         if (device.card().isEmpty()) {
             return OpResult.fail("informationera.msg.no_card");
@@ -151,6 +189,27 @@ public final class DiskRequestDispatcher {
         }
     }
 
+    /**
+     * 保存规则与自动整理开关。参数格式见 {@link PathRuleRequest}。
+     *
+     * <p>结构解析、芯片校验与语义校验（模板、目标文件夹、优先级）都在服务端完成；
+     * 客户端发来的任何内容都不被直接信任。
+     */
+    private static OpResult updatePathRules(ServerPlayer player, List<String> args) {
+        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
+        if (parsed == null) {
+            return OpResult.fail("informationera.msg.rules_rejected");
+        }
+        PathRuleStore pathStore = PathRuleStore.get(player.getServer());
+        if (pathStore == null) {
+            return OpResult.fail("informationera.msg.no_disk");
+        }
+        return pathStore.update(player, parsed.enabled(), parsed.revision(), parsed.rootDestination(),
+                parsed.rules())
+                ? OpResult.ok("informationera.msg.rules_saved")
+                : OpResult.fail("informationera.msg.rules_rejected");
+    }
+
     // ---------------------------------------------------------------- 换槽
 
     /**
@@ -164,8 +223,9 @@ public final class DiskRequestDispatcher {
                                      DeviceSlots device, List<String> args) {
         String slotId = arg(args, 0, "");
         boolean cardSlot = SLOT_CARD.equals(slotId);
-        int moduleIndex = cardSlot ? -1 : moduleIndexOf(slotId);
-        if (!cardSlot && moduleIndex < 0) {
+        boolean pathSlot = "path".equals(slotId);
+        int moduleIndex = cardSlot || pathSlot ? -1 : moduleIndexOf(slotId);
+        if (!cardSlot && !pathSlot && moduleIndex < 0) {
             return OpResult.fail("informationera.msg.slot_rejected");
         }
         int inventoryIndex = parseInt(arg(args, 1, "-1"), -1);
@@ -178,12 +238,16 @@ public final class DiskRequestDispatcher {
         if (cardSlot && !incoming.isEmpty() && !(incoming.getItem() instanceof StorageCardItem)) {
             return OpResult.fail("informationera.msg.not_a_card");
         }
-        ItemStack current = cardSlot ? device.card() : device.module(moduleIndex);
-        if (cardSlot) {
-            device.setCard(incoming);
-        } else {
-            device.setModule(moduleIndex, incoming);
+        if (pathSlot && !incoming.isEmpty()
+                && (!incoming.is(cc.sighs.informationera.item.ModItems.PATH_RULE_CHIP.get()) || incoming.getCount() != 1)) {
+            // 芯片槽只接受单独一枚：数量大于 1 的堆（指令/其它模组造出）存进设备后会按上限被夹到 1，
+            // 造成无提示的物品损失，所以在入口直接拒绝。
+            return OpResult.fail("informationera.msg.slot_rejected");
         }
+        ItemStack current = cardSlot ? device.card() : pathSlot ? device.pathRuleChip() : device.module(moduleIndex);
+        if (cardSlot) device.setCard(incoming);
+        else if (pathSlot) device.setPathRuleChip(incoming);
+        else device.setModule(moduleIndex, incoming);
         inventory.setItem(inventoryIndex, current);
         inventory.setChanged();
         AbstractContainerMenu menu = player.containerMenu;
@@ -409,15 +473,20 @@ public final class DiskRequestDispatcher {
 
     private static void reply(ServerPlayer player, PlayerDisk disk, PlayerDiskStore store, OpResult result) {
         String payload = disk == null ? "" : DiskPayload.encode(DiskCodec.encode(disk));
+        PathRuleStore pathStore = PathRuleStore.get(player.getServer());
+        String rules = pathStore == null ? "" : PathRuleStore.wireText(pathStore.rules(player.getUUID()));
+        boolean automatic = pathStore != null && pathStore.automatic(player.getUUID());
+        int revision = pathStore == null ? 0 : pathStore.revision(player.getUUID());
         // 设备插槽每次一并回推：客户端靠它渲染开始菜单、并决定资源管理器按钮是否出现。
         String device = store == null ? "" : store.deviceOf(player.getUUID()).encode(player.registryAccess());
         if (payload == null) {
-            // 超过网络字符串预算时绝不发送半截/违规快照；空 payload 让客户端保留上一份镜像。
-            NetworkManager.sendToPlayer(DiskStatePacket.of("", device, false,
+            // 超过网络字符串预算时绝不发送半截/违规快照；空 payload 让客户端保留上一份镜像，
+            // 规则状态仍然照常下发，不能因为磁盘太大就把规则面板清空。
+            NetworkManager.sendToPlayer(DiskStatePacket.of("", device, rules, automatic, revision, false,
                     "informationera.msg.disk_state_too_large", ""), player);
             return;
         }
-        NetworkManager.sendToPlayer(DiskStatePacket.of(payload, device, result.isOk(),
+        NetworkManager.sendToPlayer(DiskStatePacket.of(payload, device, rules, automatic, revision, result.isOk(),
                 result.messageKey(), result.arg()), player);
     }
 

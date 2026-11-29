@@ -24,6 +24,7 @@ public final class InformationEraClientTick {
             if (FileExplorerWindow.windowCount() > 0) {
                 FileExplorerWindow.closeAll();
             }
+            PathRulesController.close();
             // 丢弃标题界面上积压的按键，避免进世界后突然开窗。
             while (InformationEraClientEvents.OPEN_FILE_EXPLORER.consumeClick()) {
                 // 故意忽略。
@@ -33,6 +34,7 @@ public final class InformationEraClientTick {
         FileExplorerWindow.dragTick();
         FileExplorerWindow.tabDragTick();
         FileExplorerWindow.tooltipTick();
+        PathRulesController.tick();
         while (InformationEraClientEvents.OPEN_FILE_EXPLORER.consumeClick()) {
             FileExplorerWindow.open();
         }

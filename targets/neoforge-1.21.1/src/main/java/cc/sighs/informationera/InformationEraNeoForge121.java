@@ -28,8 +28,35 @@ public final class InformationEraNeoForge121 {
             modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT,
                     cc.sighs.informationera.client.ExplorerPreferences.SPEC);
         }
+        NeoForge.EVENT_BUS.addListener(this::onPlayerTick);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerClone);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
+    }
+
+    private void onPlayerTick(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player
+                && player.tickCount % cc.sighs.informationera.server.PathRuleAutomation.SWEEP_INTERVAL_TICKS == 0) {
+            cc.sighs.informationera.server.PathRuleAutomation.sweep(player);
+        }
+    }
+
+    /** 退出时丢掉自动归类的基线，重新登录后不会把离线期间的变化当成新到货。 */
+    private void onPlayerLoggedOut(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            cc.sighs.informationera.server.PathRuleAutomation.forget(player);
+        }
+    }
+
+    /**
+     * 死亡重生/换维度会重建玩家实体：旧的物品栏快照不再可信，直接丢掉基线，
+     * 让下一次扫描把当前物品栏（含 keepInventory、墓碑模组恢复的物品）当作已有物品。
+     */
+    private void onPlayerClone(net.neoforged.neoforge.event.entity.player.PlayerEvent.Clone event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            cc.sighs.informationera.server.PathRuleAutomation.forget(player);
+        }
     }
 
     /** 定期把标记为脏的磁盘刷进存档数据；真正写文件由 SavedData 自己按需完成。 */
@@ -46,6 +73,7 @@ public final class InformationEraNeoForge121 {
 
     /** 服务器停止前强制刷一次，避免丢失最后一段时间的变更。 */
     private void onServerStopping(ServerStoppingEvent event) {
+        cc.sighs.informationera.server.PathRuleAutomation.clear();
         MinecraftServer server = event.getServer();
         PlayerDiskStore store = PlayerDiskStore.get(server);
         if (store != null) {

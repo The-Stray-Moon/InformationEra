@@ -69,11 +69,8 @@ public final class StartMenuController {
         if (panel != null) {
             panel.setInlineStyleProperty("display", "none");
         }
-        // 全屏拦截层也要一起撤掉，否则游戏界面会点不动。
-        Element capture = document() == null ? null : document().getElementById("fe-taskbar-capture");
-        if (capture != null) {
-            capture.setInlineStyleProperty("display", "none");
-        }
+        // 全屏拦截层也要一起撤掉，否则游戏界面会点不动；规则面板还开着时保留。
+        FileExplorerTrigger.hideCaptureIfIdle();
     }
 
     /** 服务端状态更新后重画：插卡、换槽的结果都在这里体现。 */
@@ -111,6 +108,9 @@ public final class StartMenuController {
             sb.append("<div class=\"fe-start-label\">")
               .append(FileExplorerText.t("informationera.start.card_slot")).append("</div>");
             sb.append("<div class=\"fe-start-slots\">").append(slotHtml(SLOT_CARD, device.card())).append("</div>");
+            sb.append("<div class=\"fe-start-label\">")
+              .append(FileExplorerText.t("informationera.start.path_rule_slot")).append("</div>")
+              .append("<div class=\"fe-start-slots\">").append(slotHtml("path", device.pathRuleChip())).append("</div>");
             sb.append("<div class=\"fe-start-label\">")
               .append(FileExplorerText.t("informationera.start.module_slots")).append("</div>");
             sb.append("<div class=\"fe-start-slots\">");
@@ -237,6 +237,7 @@ public final class StartMenuController {
         if (SLOT_CARD.equals(slotId)) {
             return device.card();
         }
+        if ("path".equals(slotId)) return device.pathRuleChip();
         if (slotId != null && slotId.startsWith(SLOT_MODULE)) {
             return device.module(parseInt(slotId.substring(SLOT_MODULE.length()), -1));
         }
@@ -257,6 +258,9 @@ public final class StartMenuController {
     private static String slotLabel(String slotId) {
         if (SLOT_CARD.equals(slotId)) {
             return FileExplorerText.t("informationera.start.card_slot");
+        }
+        if ("path".equals(slotId)) {
+            return FileExplorerText.t("informationera.start.path_rule_slot");
         }
         return FileExplorerText.t("informationera.start.module_slots")
                 + " " + (parseInt(slotId.substring(SLOT_MODULE.length()), 0) + 1);

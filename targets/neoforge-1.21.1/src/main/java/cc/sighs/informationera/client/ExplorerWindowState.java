@@ -13,58 +13,82 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
- * 资源管理器窗口的独立持久化，落盘在 {@code config/informationera-window.json}。
+ * 独立窗口的几何持久化，落盘在 {@code config/informationera-window.json}。
  *
- * <p>设计文档要求窗口“记忆最近位置”。这里只保存最近一个窗口的正常尺寸/位置和最大化
- * 状态：重新开窗、重启客户端后新窗口从这份记录恢复。标签页、当前目录、导航历史等会话
- * 内容一律不保存。
- *
- * <p>刻意独立于 {@link ExplorerPreferences}：那边是跳转列表偏好（游戏配置系统），
- * 窗口矩形是纯界面几何，混进同一份配置会把两种数据绑死在一次重载里。
+ * <p>每个窗口种类一条记录（资源管理器、路径规则编辑器各自记住最近位置/大小/最大化状态），
+ * 互不覆盖。只保存几何，不保存标签页、当前目录等会话内容。
  *
  * <p>写入发生在玩家完成一次拖拽/缩放、切换最大化或关闭窗口时，频率很低；
- * 读取失败（文件缺失、损坏、旧格式）一律回退到默认居中窗口。
+ * 读取失败（文件缺失、损坏、旧格式）一律回退到默认居中窗口。旧版顶层字段按资源管理器
+ * 窗口读取，升级不会丢掉玩家调好的位置。
  */
 final class ExplorerWindowState {
 
+    /** 资源管理器窗口的持久化槽位。 */
+    static final String EXPLORER = "explorer";
+    /** 路径规则窗口的持久化槽位。 */
+    static final String RULES = "rules";
+
     private static final Logger LOGGER = LoggerFactory.getLogger("informationera/window");
     private static final String FILE_NAME = "informationera-window.json";
-    private static final int FORMAT_VERSION = 1;
+    private static final int FORMAT_VERSION = 2;
 
-    private static ExplorerWindowGeometry.Frame frame;
-    private static boolean maximized;
+    private static final class State {
+        ExplorerWindowGeometry.Frame frame;
+        boolean maximized;
+
+        State(ExplorerWindowGeometry.Frame frame, boolean maximized) {
+            this.frame = frame;
+            this.maximized = maximized;
+        }
+    }
+
+    private static final Map<String, State> states = new LinkedHashMap<>();
     private static boolean loaded;
     private static boolean writeFailed;
 
     private ExplorerWindowState() {
     }
 
-    /** 最近一个窗口的正常矩形；没有记录时返回 null。 */
     static ExplorerWindowGeometry.Frame frame() {
-        load();
-        return frame;
+        return frame(EXPLORER);
     }
 
-    /** 最近一个窗口关闭时是否处于最大化。 */
-    static boolean maximized() {
+    static ExplorerWindowGeometry.Frame frame(String slot) {
         load();
-        return maximized;
+        State state = states.get(slot);
+        return state == null ? null : state.frame;
+    }
+
+    static boolean maximized() {
+        return maximized(EXPLORER);
+    }
+
+    static boolean maximized(String slot) {
+        load();
+        State state = states.get(slot);
+        return state != null && state.maximized;
     }
 
     /**
-     * 记住窗口的正常矩形与最大化状态。
+     * 记住某个窗口的正常矩形与最大化状态。
      *
      * <p>窗口最大化时传入的是**还原后**的矩形，因此取消最大化仍然回到原来的位置。
      */
     static void remember(ExplorerWindowGeometry.Frame normalFrame, boolean isMaximized) {
-        if (normalFrame == null || !isValid(normalFrame)) {
+        remember(EXPLORER, normalFrame, isMaximized);
+    }
+
+    static void remember(String slot, ExplorerWindowGeometry.Frame normalFrame, boolean isMaximized) {
+        if (slot == null || normalFrame == null || !isValid(normalFrame)) {
             return;
         }
         load();
-        frame = normalFrame;
-        maximized = isMaximized;
+        states.put(slot, new State(normalFrame, isMaximized));
         save();
     }
 
@@ -95,36 +119,68 @@ final class ExplorerWindowState {
                 return;
             }
             JsonObject root = parsed.getAsJsonObject();
-            if (root.has("version") && root.get("version").getAsInt() > FORMAT_VERSION) {
+            int version = root.has("version") ? root.get("version").getAsInt() : 1;
+            if (version > FORMAT_VERSION) {
                 // 新版本写的文件：按未知格式处理，不覆盖；等本版本真正保存时再重写。
                 LOGGER.warn("Ignoring window state {}: format version {} is newer than {}", file,
-                        root.get("version").getAsInt(), FORMAT_VERSION);
+                        version, FORMAT_VERSION);
                 return;
             }
-            ExplorerWindowGeometry.Frame value = new ExplorerWindowGeometry.Frame(
-                    root.get("x").getAsDouble(),
-                    root.get("y").getAsDouble(),
-                    root.get("width").getAsDouble(),
-                    root.get("height").getAsDouble());
-            if (!isValid(value)) {
-                return;
+            if (version >= 2 && root.has("windows") && root.get("windows").isJsonObject()) {
+                JsonObject windows = root.getAsJsonObject("windows");
+                for (String slot : windows.keySet()) {
+                    State state = readState(windows.get(slot));
+                    if (state != null) {
+                        states.put(slot, state);
+                    }
+                }
+            } else {
+                State legacy = readState(root);
+                if (legacy != null) {
+                    states.put(EXPLORER, legacy);
+                }
             }
-            frame = value;
-            maximized = root.has("maximized") && root.get("maximized").getAsBoolean();
         } catch (RuntimeException | IOException malformed) {
             // 文件损坏或字段缺失：不阻止开窗，按默认居中处理，下次保存会覆盖。
             LOGGER.warn("Could not read window state {}: {}", file, malformed.toString());
         }
     }
 
+    private static State readState(JsonElement element) {
+        if (element == null || !element.isJsonObject()) {
+            return null;
+        }
+        try {
+            JsonObject object = element.getAsJsonObject();
+            ExplorerWindowGeometry.Frame value = new ExplorerWindowGeometry.Frame(
+                    object.get("x").getAsDouble(),
+                    object.get("y").getAsDouble(),
+                    object.get("width").getAsDouble(),
+                    object.get("height").getAsDouble());
+            if (!isValid(value)) {
+                return null;
+            }
+            return new State(value, object.has("maximized") && object.get("maximized").getAsBoolean());
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
     private static void save() {
         JsonObject root = new JsonObject();
         root.addProperty("version", FORMAT_VERSION);
-        root.addProperty("x", frame.x());
-        root.addProperty("y", frame.y());
-        root.addProperty("width", frame.width());
-        root.addProperty("height", frame.height());
-        root.addProperty("maximized", maximized);
+        JsonObject windows = new JsonObject();
+        for (Map.Entry<String, State> entry : states.entrySet()) {
+            State state = entry.getValue();
+            JsonObject item = new JsonObject();
+            item.addProperty("x", state.frame.x());
+            item.addProperty("y", state.frame.y());
+            item.addProperty("width", state.frame.width());
+            item.addProperty("height", state.frame.height());
+            item.addProperty("maximized", state.maximized);
+            windows.add(entry.getKey(), item);
+        }
+        root.add("windows", windows);
         Path file = path();
         try {
             Files.createDirectories(file.getParent());

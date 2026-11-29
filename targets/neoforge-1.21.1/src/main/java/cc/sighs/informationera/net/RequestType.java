@@ -38,6 +38,8 @@ public final class RequestType {
     public static final int SWAP_SLOT = 14;
     /** 只问一次设备与磁盘状态，不产生任何变更、也不报错。 */
     public static final int STATUS = 15;
+    /** Set server-owned path rules and automatic inventory sweep state. */
+    public static final int PATH_RULES = 16;
 
     private RequestType() {
     }

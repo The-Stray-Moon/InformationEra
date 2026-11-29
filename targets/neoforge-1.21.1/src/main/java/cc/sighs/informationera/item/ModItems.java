@@ -27,6 +27,10 @@ public final class ModItems {
     public static final DeferredItem<StorageCardItem> STORAGE_CARD = ITEMS.registerItem(
             "storage_card", StorageCardItem::new, new Item.Properties().stacksTo(16));
 
+    /** 自动分类规则设备芯片。 */
+    public static final DeferredItem<PathRuleChipItem> PATH_RULE_CHIP = ITEMS.registerItem(
+            "path_rule_chip", PathRuleChipItem::new, new Item.Properties().stacksTo(1));
+
     /** 量子坍缩反应炉：核心饰品，一次只带一个。 */
     public static final DeferredItem<QuantumCollapseReactorItem> QUANTUM_COLLAPSE_REACTOR = ITEMS.registerItem(
             "quantum_collapse_reactor", QuantumCollapseReactorItem::new, new Item.Properties().stacksTo(1));
@@ -41,6 +45,7 @@ public final class ModItems {
     private static void addToCreativeTab(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(STORAGE_CARD);
+            event.accept(PATH_RULE_CHIP);
             event.accept(QUANTUM_COLLAPSE_REACTOR);
         }
     }

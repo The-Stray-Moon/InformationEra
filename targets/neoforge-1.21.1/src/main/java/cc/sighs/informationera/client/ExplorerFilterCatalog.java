@@ -81,6 +81,11 @@ public final class ExplorerFilterCatalog {
                 // 单个窗口的 DOM 状态异常不能打断标签同步或其它窗口的刷新。
             }
         }
+        try {
+            PathRulesController.onFilterDataChanged();
+        } catch (RuntimeException brokenRulesWindow) {
+            // 规则窗口是独立页面；它出错同样不能影响标签同步。
+        }
     }
 
     /** 物品条目的筛选事实；文件夹或缺少物品 id 时返回空事实。 */

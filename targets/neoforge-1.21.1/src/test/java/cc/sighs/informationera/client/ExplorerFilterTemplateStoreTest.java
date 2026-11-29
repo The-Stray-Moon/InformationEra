@@ -28,6 +28,23 @@ public class ExplorerFilterTemplateStoreTest {
     }
 
     @Test
+    public void pathRuleSnapshotRoundTripsTemplateSemantics() {
+        ExplorerFilterTemplate source = ExplorerFilterTemplate.capture("Blocks", "stone", sampleSelection());
+        cc.sighs.informationera.server.PathRuleTemplate rule = new cc.sighs.informationera.server.PathRuleTemplate(
+                source.name, source.search, source.tags, source.mods, source.tabs, source.keywords,
+                source.includeSubfolders, source.dedupe);
+        var decoded = cc.sighs.informationera.server.PathRuleTemplate.decode(rule.encode());
+        assertEquals(source.name, decoded.name);
+        assertEquals(source.search, decoded.search);
+        assertEquals(source.tags, decoded.tags);
+        assertEquals(source.mods, decoded.mods);
+        assertEquals(source.tabs, decoded.tabs);
+        assertEquals(source.keywords, decoded.keywords);
+        assertTrue(decoded.includeSubfolders);
+        assertTrue(decoded.dedupe);
+    }
+
+    @Test
     public void snapshotRoundTripsAllFields() {
         ExplorerFilterTemplate template = ExplorerFilterTemplate.capture(
                 "战斗 | 模板", "铁 | iron", sampleSelection());

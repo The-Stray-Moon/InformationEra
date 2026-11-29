@@ -16,13 +16,17 @@ import com.sighs.apricityui.network.api.Side;
  * <p>任何变更成功后服务端都会回一份这样的包，客户端据此整体刷新，不做增量猜测。
  */
 @NetworkPacket(modId = "informationera", id = "disk_state", side = Side.CLIENT, chunkThreshold = 24000)
-public record DiskStatePacket(String payload, String device, boolean ok, String messageKey, String messageArg)
+public record DiskStatePacket(String payload, String device, String pathRules, boolean automaticRules,
+                              int rulesRevision, boolean ok, String messageKey, String messageArg)
         implements INetworkPacket<DiskStatePacket> {
 
-    public static DiskStatePacket of(String payload, String device, boolean ok,
-                                     String messageKey, String messageArg) {
+    public static DiskStatePacket of(String payload, String device, String pathRules, boolean automaticRules,
+                                     int rulesRevision, boolean ok, String messageKey, String messageArg) {
         return new DiskStatePacket(payload == null ? "" : payload,
                 device == null ? "" : device,
+                pathRules == null ? "" : pathRules,
+                automaticRules,
+                rulesRevision,
                 ok,
                 messageKey == null ? "" : messageKey,
                 messageArg == null ? "" : messageArg);

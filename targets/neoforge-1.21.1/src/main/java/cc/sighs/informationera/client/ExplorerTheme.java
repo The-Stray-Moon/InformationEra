@@ -31,6 +31,7 @@ final class ExplorerTheme {
                     .map(e -> e.getAttribute("href")).toList();
             scopes = taskbar.body.getClassNames().stream().filter(n -> n.endsWith("-theme")).toList();
             for (FileExplorerController window : FileExplorerWindow.getWindows()) apply(window.document());
+            PathRulesController.applyTheme();
         });
         taskbar.body.appendChild(switcher);
     }

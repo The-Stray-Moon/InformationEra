@@ -26,7 +26,7 @@
 
 - 游戏运行时调试与行为验证必须用 AutoJS：先 `verifyHotDebug` 解析依赖，再启动实例，通过 `status` 确认可用 side 和模式，用 `eval_js` 触发行为并回读真实状态、执行可重复断言。
 - 每次检查 `isError`、`ok`、`diagnostics`；不能以无异常、构建成功或静态推测代替运行验证。记录 target、引擎、side、脚本和实际返回结果。
-- server side 负责权威世界状态；client side 负责 UI/输入。需要后台调试时使用 `AutoJS.background(true)`，结束后恢复。
+- server side 负责权威世界状态；client side 负责 UI/输入。所有代理（含子代理）的客户端 UI 验收只允许通过 AutoJS 后台模式进行：先执行 `AutoJS.background(true)` 并确认成功，再在游戏内操作、回读状态。禁止移动或点击系统鼠标、模拟桌面键盘、抢占焦点、移动宿主窗口、发送原生窗口输入消息或调用 GLFW 指针定位；即使通过 AutoJS 间接调用也禁止。后台模式无法验证的项目标记为未验证并停止该项，不得切换前台或使用替代输入工具。
 - 修改脚本使用 `reload_scripts`；有 KubeJS 时配合 `kubejs_log`，仅 Rhino 时重建作用域后重新注入脚本，不假定存在 KubeJS 事件。配方、标签、战利品表按需另做 `/reload`。
 - Java/Mixin 改动和新增启动期注册内容需重新构建、重启，再用 AutoJS 验证；脚本重载不是 Java 热替换。
 - AutoJS、Rhino、可用的 KubeJS 仅进入开发游戏运行配置，不进入 common 编译依赖、发布 jar 或玩家必需 metadata。Forge 生产 jar 使用重映射配置并显式补齐依赖，不直接加入普通 runtimeOnly。
@@ -39,5 +39,6 @@
 - 发布前逐目标完成构建与对应 client/server 行为验证，检查最终 jar；发布平台 ID 和凭据按 [发布指南](docs/PUBLISHING.md) 配置，token 只用环境变量。
 - `mod_license` 元数据声明不自动替换 LICENSE 正文，维护者需核对正文、依赖和素材授权。不凭许可证参数声称完成法律授权检查。
 - 修改功能、支持范围、依赖、工具链或工作区配置后同步 README、AGENTS.md 与相关 docs；文档归维护者管理，不自动重写整个文件。
+- NeoForge 1.21.1 Path Rules Chip：任务栏按钮打开与资源管理器同级的独立规则窗口（可拖动/缩放/最大化），编辑器复用 `ExplorerFilterPanel` 的完整筛选视图与五区模板选择弹窗，目标必须经目录树/面包屑/搜索文件夹选择器选择。规则与自动整理开关存于服务端 SavedData，只有芯片安装后激活；用户规则最多 16 条并额外永久存在一条根目录兜底规则（模板固定、优先级最低、不可删除/禁用/调整优先级，只有目标路径可编辑）。规则 id 由服务端分配，保存使用 revision 校验整份快照；服务端校验模板至少一个条件、目标为真实存在的普通文件夹（回收站及其内部文件夹除外）和优先级范围。自动归类只处理“整包物品总数相对上次基线的正增量”，并只从物品栏索引 9–35 扣数量；启用前已有物品、快捷栏 0–8、护甲、副手和物品栏内部移动都不会被自动存入，每 10 tick 对比一次。任何运行行为必须按上方 AutoJS 要求验证。
 - 不提交密钥、IDE 缓存、运行世界和构建输出。交付说明区分已验证、未验证和阻塞；不要将模板历史测试作为本项目的验证记录。
 - 日常维护与迁移流程见 [维护指南](docs/MAINTENANCE_WORKFLOW.md)；版本/API 差异见 [迁移参考](docs/version-differences/README.md)。

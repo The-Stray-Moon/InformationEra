@@ -5,7 +5,9 @@ import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.net.DiskRequestPacket;
 import cc.sighs.informationera.net.DiskStateHandler;
+import cc.sighs.informationera.net.PathRuleRequest;
 import cc.sighs.informationera.net.RequestType;
+import cc.sighs.informationera.server.PathRule;
 import com.sighs.apricityui.ui.ToastManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.HolderLookup;
@@ -160,6 +162,18 @@ public final class DiskClient {
     }
 
     /**
+     * 保存自动归类规则与开关；线上格式由 {@link PathRuleRequest} 统一生成。
+     *
+     * @param revision         面板载入时的服务端版本；过期提交会被整份拒绝
+     * @param rootDestination  根目录兜底规则的目标；其它字段由服务端固定
+     */
+    public static void updatePathRules(boolean enabled, int revision, String rootDestination,
+                                       List<PathRule> rules) {
+        send(new DiskRequestPacket(RequestType.PATH_RULES,
+                PathRuleRequest.encode(enabled, revision, rootDestination, rules)));
+    }
+
+    /**
      * 目标文件夹决议：显式指定 &gt; 聚焦窗口当前文件夹 &gt; 根目录。
      *
      * <p>最后那一条就是「没打开资源管理器窗口时物品进入根目录」的落地处。
@@ -209,6 +223,7 @@ public final class DiskClient {
         Set<String> cut = FileExplorerWindow.cutIds();
         VirtualFileSystem view = VirtualFileSystem.project(mirror, registries, cut);
         FileExplorerWindow.applyView(view);
+        PathRulesController.onViewReplaced();
         if (!ok && messageKey != null && !messageKey.isEmpty()) {
             showMessage(messageKey, messageArg);
         }

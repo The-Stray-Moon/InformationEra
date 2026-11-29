@@ -1,0 +1,172 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="aui-viewport" content="mode=browser">
+    <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
+    <link rel="stylesheet" href="/styles/file-explorer.css">
+</head>
+<body class="t01-ore-theme fe-ui fe-body pr-body" style="background-color:transparent;background-image:none;">
+
+    <div class="fe pr-window" id="pr-window">
+
+        <div class="fe-titlebar pr-titlebar" id="pr-titlebar">
+            <div class="fe-titlebar-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-5 3v4" stroke="currentColor" fill="none" stroke-width="2"/></svg>
+            </div>
+            <div class="pr-titleblock">
+                <span class="pr-title" id="pr-title"></span>
+                <span class="pr-subtitle" id="pr-subtitle"></span>
+            </div>
+            <div class="pr-title-dirty" id="pr-title-dirty"></div>
+            <div class="fe-window-controls">
+                <button class="fe-window-btn icon-button" id="pr-min" type="button" aria-label="最小化">
+                    <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <button class="fe-window-btn icon-button" id="pr-max" type="button" aria-label="最大化">
+                    <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <button class="fe-window-btn fe-window-close icon-button" id="pr-close" type="button" aria-label="关闭">
+                    <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2"/><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="pr-toolbar toolbar">
+            <div class="pr-auto-switch" id="pr-automatic" role="switch" aria-checked="false">
+                <span class="fe-filter-switch switch" aria-checked="false"></span>
+                <span class="pr-auto-label" id="pr-automatic-label"></span>
+            </div>
+            <span class="fe-cmd-sep toolbar-separator"></span>
+            <button class="fe-cmd-btn button button-normal button-small" id="pr-add" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span id="pr-add-label"></span>
+            </button>
+            <button class="fe-cmd-btn button button-normal button-small" id="pr-duplicate" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg><span id="pr-duplicate-label"></span>
+            </button>
+            <button class="fe-cmd-btn button button-normal button-small" id="pr-delete" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg><span id="pr-delete-label"></span>
+            </button>
+            <span class="fe-cmd-sep toolbar-separator"></span>
+            <button class="fe-cmd-btn button button-normal button-small" id="pr-undo" type="button" aria-label="撤销">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,10 9,10 9,5"/><path d="M4 10a8 8 0 1 1 2.3 5.7"/></svg><span id="pr-undo-label"></span>
+            </button>
+            <button class="fe-cmd-btn button button-normal button-small" id="pr-redo" type="button" aria-label="重做">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20,10 15,10 15,5"/><path d="M20 10a8 8 0 1 0-2.3 5.7"/></svg><span id="pr-redo-label"></span>
+            </button>
+            <span class="fe-cmd-spacer toolbar-spacer"></span>
+            <button class="fe-cmd-btn button button-normal button-small" id="pr-reload" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,10 9,10 9,5"/><path d="M4 10a8 8 0 1 1 2.3 5.7"/></svg><span id="pr-reload-label"></span>
+            </button>
+            <button class="fe-cmd-btn button button-normal button-small pr-primary" id="pr-save" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><rect x="8" y="13" width="8" height="8"/></svg><span id="pr-save-label"></span>
+            </button>
+            <button class="fe-cmd-btn button button-normal button-small" id="pr-cancel" type="button">
+                <span id="pr-cancel-label"></span>
+            </button>
+        </div>
+
+        <div class="pr-main">
+            <section class="pr-list-pane" id="pr-list-pane">
+                <div class="pr-list-head">
+                    <span class="pr-list-head-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+                    </span>
+                    <span class="pr-list-title" id="pr-list-title"></span>
+                    <span class="pr-list-count" id="pr-list-count"></span>
+                </div>
+                <div class="pr-list" id="pr-list"></div>
+                <div class="pr-list-foot" id="pr-list-foot"></div>
+            </section>
+            <div class="pr-pane-resizer" id="pr-list-resizer" data-resize="list"></div>
+            <section class="pr-detail-pane" id="pr-detail"></section>
+        </div>
+
+        <div class="pr-footer">
+            <span class="pr-status-dot" id="pr-status-dot"></span>
+            <span class="pr-status" id="pr-status"></span>
+            <span class="fe-status-spacer"></span>
+            <span class="pr-issue-count" id="pr-issue-count"></span>
+        </div>
+
+        <div class="fe-resize fe-resize-n" data-resize="n"></div>
+        <div class="fe-resize fe-resize-s" data-resize="s"></div>
+        <div class="fe-resize fe-resize-e" data-resize="e"></div>
+        <div class="fe-resize fe-resize-w" data-resize="w"></div>
+        <div class="fe-resize fe-resize-ne" data-resize="ne"></div>
+        <div class="fe-resize fe-resize-nw" data-resize="nw"></div>
+        <div class="fe-resize fe-resize-se" data-resize="se">
+            <svg viewBox="0 0 12 12"><line x1="3" y1="12" x2="12" y2="3" stroke="#77797c" stroke-width="1"/><line x1="7" y1="12" x2="12" y2="7" stroke="#77797c" stroke-width="1"/><line x1="11" y1="12" x2="12" y2="11" stroke="#77797c" stroke-width="1"/></svg>
+        </div>
+        <div class="fe-resize fe-resize-sw" data-resize="sw"></div>
+
+    </div>
+
+    <div class="fe-filter-dialog-overlay modal-backdrop" id="fe-filter-dialog-overlay"></div>
+    <div class="fe-filter-dialog modal" id="fe-filter-dialog">
+        <div class="fe-filter-dialog-titlebar modal-header">
+            <span class="fe-filter-dialog-title" id="fe-filter-dialog-title"></span>
+            <button class="fe-filter-dialog-close icon-button" id="fe-filter-dialog-close" type="button" aria-label="关闭">
+                <svg viewBox="0 0 12 12"><line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1.5"/></svg>
+            </button>
+        </div>
+        <div class="fe-filter-dialog-body modal-body" id="fe-filter-dialog-body"></div>
+    </div>
+
+    <div class="fe-template-save-overlay modal-backdrop" id="fe-template-save-overlay"></div>
+    <div class="fe-template-save-dialog modal modal-sm" id="fe-template-save-dialog">
+        <div class="fe-template-save-titlebar modal-header">
+            <span class="fe-template-save-title" id="fe-template-save-title"></span>
+            <button class="fe-template-save-close icon-button" id="fe-template-save-close" type="button" aria-label="关闭">
+                <svg viewBox="0 0 12 12"><line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1.5"/></svg>
+            </button>
+        </div>
+        <div class="fe-template-save-body modal-body">
+            <input class="form-input-2 fe-template-save-name" id="fe-template-save-name" type="text" placeholder="模板名称">
+            <div class="fe-template-save-message" id="fe-template-save-message"></div>
+        </div>
+        <div class="fe-template-save-actions modal-footer">
+            <button class="fe-conflict-btn button button-normal button-small" id="fe-template-save-cancel" type="button">取消</button>
+            <button class="fe-conflict-btn button button-normal button-small" id="fe-template-save-ok" type="button">保存</button>
+        </div>
+    </div>
+
+    <div class="pr-folder-overlay modal-backdrop" id="pr-folder-overlay"></div>
+    <div class="pr-folder-dialog modal" id="pr-folder-dialog">
+        <div class="pr-folder-titlebar modal-header">
+            <span class="pr-folder-title" id="pr-folder-title"></span>
+            <button class="pr-folder-close icon-button" id="pr-folder-close" type="button" aria-label="关闭">
+                <svg viewBox="0 0 12 12"><line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1.5"/></svg>
+            </button>
+        </div>
+        <div class="pr-folder-body modal-body">
+            <div class="pr-folder-nav">
+                <button class="pr-folder-nav-btn icon-button" id="pr-folder-back" type="button" title="后退">
+                    <svg viewBox="0 0 24 24"><polyline points="15,4 7,12 15,20" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <button class="pr-folder-nav-btn icon-button" id="pr-folder-forward" type="button" title="前进">
+                    <svg viewBox="0 0 24 24"><polyline points="9,4 17,12 9,20" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <button class="pr-folder-nav-btn icon-button" id="pr-folder-up" type="button" title="上一级">
+                    <svg viewBox="0 0 24 24"><polyline points="4,15 12,7 20,15" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <div class="pr-crumb-row" id="pr-folder-crumb"></div>
+            </div>
+            <div class="pr-folder-search-wrap">
+                <input class="form-input-2" id="pr-folder-search" type="text" placeholder="搜索文件夹">
+                <svg class="fe-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <div class="pr-folder-tree" id="pr-folder-tree" role="tree"></div>
+            <div class="pr-folder-path" id="pr-folder-path"></div>
+        </div>
+        <div class="pr-folder-actions modal-footer">
+            <button class="fe-conflict-btn button button-normal button-small" id="pr-folder-cancel" type="button">取消</button>
+            <button class="fe-conflict-btn button button-normal button-small" id="pr-folder-ok" type="button">选择</button>
+        </div>
+    </div>
+
+    <div class="fe-tooltip" id="pr-tooltip"></div>
+    <div class="fe-measure" id="pr-measure"></div>
+
+</body>
+</html>

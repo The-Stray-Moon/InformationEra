@@ -31,7 +31,14 @@ public final class DeviceSlots {
     private static final char FIELD_SEP = '\t';
 
     private ItemStack card = ItemStack.EMPTY;
+    private ItemStack pathRuleChip = ItemStack.EMPTY;
     private final List<ItemStack> modules = new ArrayList<>(MODULE_SLOTS);
+
+    public ItemStack pathRuleChip() { return pathRuleChip; }
+
+    public void setPathRuleChip(ItemStack stack) {
+        pathRuleChip = stack == null ? ItemStack.EMPTY : stack;
+    }
 
     public DeviceSlots() {
         for (int i = 0; i < MODULE_SLOTS; i++) {
@@ -65,6 +72,7 @@ public final class DeviceSlots {
     public String encode(HolderLookup.Provider registries) {
         StringBuilder sb = new StringBuilder();
         appendLine(sb, CARD_KIND, card, registries);
+        appendLine(sb, "p", pathRuleChip, registries);
         for (int i = 0; i < modules.size(); i++) {
             appendLine(sb, MODULE_KIND + i, modules.get(i), registries);
         }
@@ -88,6 +96,8 @@ public final class DeviceSlots {
             ItemStack stack = stackOf(parts[1], parts[2], parts[3], registries);
             if (CARD_KIND.equals(parts[0])) {
                 slots.setCard(stack);
+            } else if ("p".equals(parts[0])) {
+                slots.setPathRuleChip(stack);
             } else if (parts[0].startsWith(MODULE_KIND)) {
                 slots.setModule(parseInt(parts[0].substring(MODULE_KIND.length()), -1), stack);
             }

@@ -26,6 +26,7 @@ public final class FileExplorerTrigger {
     private static Document document;
     private static Element startButton;
     private static Element explorerButton;
+    private static Element rulesButton;
     private static Element badge;
     private static Element preview;
     private static Element capture;
@@ -48,6 +49,7 @@ public final class FileExplorerTrigger {
             document.setReloadPersistent(true);
             startButton = document.getElementById("fe-start-btn");
             explorerButton = document.getElementById("fe-explorer-btn");
+            rulesButton = document.getElementById("fe-rules-btn");
             badge = document.getElementById("fe-taskbar-badge");
             preview = document.getElementById("fe-taskbar-preview");
             capture = document.getElementById("fe-taskbar-capture");
@@ -94,6 +96,13 @@ public final class FileExplorerTrigger {
                 if (StartMenuController.isOpen() && capture != null) {
                     capture.setInlineStyleProperty("display", "block");
                 }
+            });
+        }
+        if (rulesButton != null) {
+            consumeNative(rulesButton);
+            rulesButton.addEventListener("click", e -> {
+                StartMenuController.close();
+                PathRulesController.toggle();
             });
         }
         if (explorerButton != null) {
@@ -226,12 +235,24 @@ public final class FileExplorerTrigger {
         if (preview != null) {
             preview.setInlineStyleProperty("display", "none");
         }
-        if (capture != null && !StartMenuController.isOpen()) {
-            capture.setInlineStyleProperty("display", "none");
-        }
+        hideCaptureIfIdle();
         hidePreviewAt = 0L;
         showPreviewAt = 0L;
         previewPinned = false;
+    }
+
+    /** 打开任意任务栏面板时铺上全屏拦截层，避免点击穿透到游戏里。 */
+    static void showCapture() {
+        if (capture != null) {
+            capture.setInlineStyleProperty("display", "block");
+        }
+    }
+
+    /** 只剩下没有面板需要拦截层时才收起它；开始菜单与规则面板可能先后打开。 */
+    static void hideCaptureIfIdle() {
+        if (capture != null && !StartMenuController.isOpen()) {
+            capture.setInlineStyleProperty("display", "none");
+        }
     }
 
     /** 在 tick 里调用：处理延迟显示和延迟隐藏。 */
@@ -254,8 +275,16 @@ public final class FileExplorerTrigger {
         ExplorerTheme.updateSwitcher(document, inGameScreen);
         boolean hasReactor = inGameScreen && DiskAccess.canConvert(mc.player);
         boolean hasCard = inGameScreen && DiskStateHandler.cardInserted();
+        boolean hasChip = inGameScreen && DiskStateHandler.pathRuleChipInserted();
         startButton.setInlineStyleProperty("display", hasReactor ? "flex" : "none");
         explorerButton.setInlineStyleProperty("display", hasCard ? "flex" : "none");
+        if (rulesButton != null) {
+            rulesButton.setInlineStyleProperty("display", hasChip ? "flex" : "none");
+            String rulesLabel = FileExplorerText.t("informationera.rules.window_title");
+            rulesButton.setAttribute("aria-label", rulesLabel);
+            rulesButton.setAttribute("title", rulesLabel);
+        }
+        if (!hasChip && PathRulesController.isOpen()) PathRulesController.close();
         // 反应炉没了这台设备就不存在了，面板要收起来；卡在不在不影响面板本身——
         // 插卡区就在这个面板里，拿没插卡当关闭条件会把面板一开就关掉。
         if (!hasReactor && StartMenuController.isOpen()) {
