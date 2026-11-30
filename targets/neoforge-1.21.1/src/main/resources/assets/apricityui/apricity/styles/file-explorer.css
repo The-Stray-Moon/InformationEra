@@ -2482,7 +2482,8 @@
 .fe-ui .fe-filter-dialog,
 .fe-ui .fe-template-save-dialog,
 .fe-ui .fe-group-dialog,
-.fe-ui .fe-conflict-dialog {
+.fe-ui .fe-conflict-dialog,
+.fe-ui .pr-folder-dialog {
     z-index: 910;
 }
 
@@ -2815,6 +2816,13 @@
     transform: translateZ(9000px);
 }
 
+.pr-body .fe-filter-dialog,
+.pr-body .fe-template-save-dialog {
+    /* 规则窗口里的弹窗不能再叠加 translateZ：Document 的基础深度会随同时打开的窗口数量变化，
+       固定 translateZ 会把弹窗推出裁剪范围（遮罩可见、弹窗不可见）。层级由 setTopLayer 负责。 */
+    transform: none;
+}
+
 .pr-window {
     min-width: 480px;
     min-height: 320px;
@@ -2997,7 +3005,7 @@
 
 .pr-rule-row {
     display: grid;
-    grid-template-columns: 26px minmax(0, 1fr) auto;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
     align-items: start;
     gap: 7px;
     padding: 7px 6px;
@@ -3023,6 +3031,10 @@
 
 .pr-rule-row.invalid {
     border-left-color: var(--red);
+}
+
+.pr-rule-row.pr-rule-root {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
 }
 
 .pr-rule-toggle {
@@ -3540,8 +3552,7 @@
     right: 0;
     bottom: 0;
     left: 0;
-    z-index: 890;
-    transform: translateZ(340px);
+    z-index: 900;
     background: rgba(0, 0, 0, 0.45);
     display: none;
     pointer-events: auto;
@@ -3550,8 +3561,10 @@
 .pr-folder-dialog {
     position: absolute;
     pointer-events: auto;
-    z-index: 900;
-    transform: translateZ(350px);
+    z-index: 910;
+    /* 不要用 translateZ 调弹窗深度：Document 的基础深度会随其它窗口数量变化，
+       固定 translateZ 会把弹窗推出裁剪范围，表现为只看见遮罩、弹窗不可见。
+       层级由 AUI top layer（Element#setTopLayer）负责。 */
     display: none;
     flex-direction: column;
     overflow: hidden;

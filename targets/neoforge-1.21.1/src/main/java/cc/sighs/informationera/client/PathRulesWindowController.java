@@ -149,6 +149,7 @@ final class PathRulesWindowController {
         bindKeyboard();
         filterPanel.bindDialogs();
         folderPicker.bind();
+        promoteModalsToTopLayer();
         applyPaneWidths();
         selected = model.size() > 0 ? 0 : ROOT;
         renderAll();
@@ -323,17 +324,7 @@ final class PathRulesWindowController {
         setText("pr-save-label", t("informationera.rules.save"));
         setText("pr-cancel-label", t("informationera.rules.discard"));
         setText("pr-list-title", t("informationera.rules.list_title"));
-        setText("pr-folder-title", t("informationera.rules.folder_title"));
-        setTitle("pr-folder-back", t("informationera.fe.back"));
-        setTitle("pr-folder-forward", t("informationera.fe.forward"));
-        setTitle("pr-folder-up", t("informationera.fe.up"));
-        setText("pr-folder-cancel", t("informationera.fe.cancel"));
-        setText("pr-folder-ok", t("informationera.rules.folder_select"));
         setText("pr-automatic-label", t("informationera.rules.automatic"));
-        Element search = document.getElementById("pr-folder-search");
-        if (search != null) {
-            search.setPlaceholder(t("informationera.rules.folder_search"));
-        }
         Element min = document.getElementById("pr-min");
         if (min != null) {
             min.setAttribute("aria-label", t("informationera.fe.min"));
@@ -429,6 +420,27 @@ final class PathRulesWindowController {
                 }
                 action.run();
             });
+        }
+    }
+
+    /**
+     * 规则窗口里的模态统一提升到 AUI top layer。
+     *
+     * <p>规则窗口和资源管理器是不同 Document，弹窗又叠加了 translateZ；Document 的基础深度
+     * 会随同时打开的窗口数量变化，固定 translateZ 可能把弹窗推出裁剪范围，表现为只看见遮罩。
+     * top layer 在文档末尾绘制并关闭深度测试，不依赖当前 Document 的基础深度。
+     */
+    private void promoteModalsToTopLayer() {
+        String[] ids = {
+                "fe-filter-dialog-overlay", "fe-filter-dialog",
+                "fe-template-save-overlay", "fe-template-save-dialog",
+                "pr-folder-overlay", "pr-folder-dialog"
+        };
+        for (String id : ids) {
+            Element element = document.getElementById(id);
+            if (element != null) {
+                element.setTopLayer(true);
+            }
         }
     }
 

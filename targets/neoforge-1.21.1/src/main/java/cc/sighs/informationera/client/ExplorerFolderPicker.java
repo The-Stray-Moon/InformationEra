@@ -21,6 +21,12 @@ import static cc.sighs.informationera.client.FileExplorerText.t;
 /**
  * Windows 风格的文件夹选择器：目录树 + 面包屑 + 搜索。
  *
+ * <p>弹窗挂在规则窗口的 Document 里，和规则窗口共享同一棵 DOM；但它的遮罩与对话框都会
+ * 被提升到 AUI 的 top layer（{@link Element#setTopLayer(boolean)}），不靠 translateZ 调深度。
+ * 规则窗口本身已经是所有持久 Document 中最靠前的一层，因此选择器打开时覆盖资源管理器；
+ * 关闭后资源管理器原样恢复。把 translateZ 写死会随 Document 基础深度变化而被推出裁剪范围，
+ * 在「资源管理器先打开」时表现为只看见遮罩、对话框不可见。
+ *
  * <p>只显示磁盘上可用的普通文件夹：虚拟的「玩家名」节点和回收站整棵子树都不出现，
  * 与 {@code PathRuleStore.isUsableFolder} 的服务端约束一致。选择结果仍是稳定文件夹 id，
  * 不是手输路径，重命名后规则不会失效。
@@ -128,6 +134,14 @@ final class ExplorerFolderPicker {
                 close();
             }
         });
+        localize();
+        if (overlay != null) {
+            overlay.setTopLayer(true);
+        }
+        Element dialog = dialog();
+        if (dialog != null) {
+            dialog.setTopLayer(true);
+        }
     }
 
     /** 打开选择器；{@code currentKey} 非法（回收站、虚拟目录、已删除）时从根目录开始。 */
@@ -175,6 +189,33 @@ final class ExplorerFolderPicker {
             overlay.setInlineStyleProperty("display", "none");
         }
         onPick = null;
+    }
+
+    private void localize() {
+        setText("pr-folder-title", t("informationera.rules.folder_title"));
+        setTitle("pr-folder-back", t("informationera.fe.back"));
+        setTitle("pr-folder-forward", t("informationera.fe.forward"));
+        setTitle("pr-folder-up", t("informationera.fe.up"));
+        setText("pr-folder-cancel", t("informationera.fe.cancel"));
+        setText("pr-folder-ok", t("informationera.rules.folder_select"));
+        Element search = document == null ? null : document.getElementById("pr-folder-search");
+        if (search != null) {
+            search.setPlaceholder(t("informationera.rules.folder_search"));
+        }
+    }
+
+    private void setText(String id, String text) {
+        Element element = document == null ? null : document.getElementById(id);
+        if (element != null) {
+            element.setTextContent(text == null ? "" : text);
+        }
+    }
+
+    private void setTitle(String id, String text) {
+        Element element = document == null ? null : document.getElementById(id);
+        if (element != null) {
+            element.setAttribute("title", text == null ? "" : text);
+        }
     }
 
     private void confirm() {
