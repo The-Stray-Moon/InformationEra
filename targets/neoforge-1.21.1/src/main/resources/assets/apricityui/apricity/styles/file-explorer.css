@@ -885,6 +885,30 @@
     pointer-events: none;
 }
 
+/* 中/大图标的附魔词条覆盖层；字号由条目数和最长词条共同缩放。 */
+.fe-enchantment-overlay {
+    position: absolute;
+    inset: 2px;
+    z-index: 1;
+    transform: translateZ(210px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    color: #ffffff;
+    text-align: center;
+    text-stroke: 1px #000000;
+    pointer-events: none;
+}
+
+.fe-enchantment-line {
+    display: block;
+    flex: 0 0 auto;
+    max-width: 100%;
+    white-space: nowrap;
+}
+
 /* 大图标时的数量角标。小图标仍用 AUI 自带的角标（那个会跟着缩放，所以大图标不能用）。 */
 .fe-item-count {
     position: absolute;
@@ -944,6 +968,7 @@
 }
 
 .fe-grid-item .fe-icon {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;

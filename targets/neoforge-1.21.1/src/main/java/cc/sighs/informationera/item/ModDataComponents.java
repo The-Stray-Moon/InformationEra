@@ -42,6 +42,19 @@ public final class ModDataComponents {
                     .networkSynchronized(ByteBufCodecs.STRING_UTF8)
                     .build());
 
+    /**
+     * 路径规则芯片的持久身份。规则集按这个 UUID 分片，因此换芯片就是换整套配置；
+     * 芯片在物品栏、设备槽、掉落物之间移动时组件始终跟着 ItemStack 走。
+     *
+     * <p>同样用字符串形式保存，避免自定义 UUID codec；解析失败视为“尚未分配”，
+     * 由服务端在第一次装入设备时生成，绝不信任客户端提交的身份。
+     */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> PATH_RULE_CHIP_UUID =
+            COMPONENTS.register("path_rule_chip_uuid", () -> DataComponentType.<String>builder()
+                    .persistent(Codec.STRING)
+                    .networkSynchronized(ByteBufCodecs.STRING_UTF8)
+                    .build());
+
     public static void register(IEventBus modEventBus) {
         COMPONENTS.register(modEventBus);
     }

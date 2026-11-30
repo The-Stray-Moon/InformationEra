@@ -5,6 +5,7 @@
     <meta name="aui-viewport" content="mode=browser">
     <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
     <link rel="stylesheet" href="/styles/file-explorer.css">
+    <link rel="stylesheet" href="/styles/path-rules.css">
 </head>
 <body class="t01-ore-theme fe-ui fe-trigger-body" style="background-color:transparent;background-image:none;">
     <!-- 开始菜单：装备量子坍缩反应炉后才显示。 -->
@@ -30,5 +31,47 @@
     <div class="fe-taskbar-preview panel" id="fe-taskbar-preview"></div>
 
     <div class="fe-jump-list menu" id="fe-jump-list"></div>
+
+    <div class="pr-init-overlay modal-backdrop" id="fe-chip-init-overlay">
+        <section class="pr-init-dialog modal" id="fe-chip-init-dialog" role="dialog" aria-modal="true" aria-labelledby="fe-chip-init-title">
+            <header class="modal-header">
+                <span class="modal-title" id="fe-chip-init-title"></span>
+            </header>
+            <div class="modal-body pr-init-body">
+                <p class="pr-init-desc text-muted" id="fe-chip-init-desc"></p>
+                <div class="grid pr-init-options" role="radiogroup" aria-labelledby="fe-chip-init-title">
+                    <div class="col-6">
+                        <label class="card pr-init-option fe-chip-init-option" data-mode="tag" role="radio" aria-checked="false" tabindex="0">
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-tag" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-tag"></span></span></div>
+                            <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-tag"></p></div>
+                        </label>
+                    </div>
+                    <div class="col-6">
+                        <label class="card pr-init-option fe-chip-init-option" data-mode="mod" role="radio" aria-checked="false" tabindex="0">
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-mod" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-mod"></span></span></div>
+                            <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-mod"></p></div>
+                        </label>
+                    </div>
+                    <div class="col-6">
+                        <label class="card pr-init-option fe-chip-init-option" data-mode="tab" role="radio" aria-checked="false" tabindex="0">
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-tab" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-tab"></span></span></div>
+                            <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-tab"></p></div>
+                        </label>
+                    </div>
+                    <div class="col-6">
+                        <label class="card pr-init-option fe-chip-init-option" data-mode="initial" role="radio" aria-checked="false" tabindex="0">
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-initial" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-initial"></span></span></div>
+                            <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-initial"></p></div>
+                        </label>
+                    </div>
+                </div>
+                <div class="alert alert-warning pr-init-mode-note" id="fe-chip-init-mode-note" role="status" aria-live="polite"></div>
+            </div>
+            <footer class="modal-footer pr-init-actions">
+                <button class="button button-normal button-small" id="fe-chip-init-cancel" type="button"></button>
+                <button class="button button-primary button-small" id="fe-chip-init-confirm" type="button"></button>
+            </footer>
+        </section>
+    </div>
 </body>
 </html>

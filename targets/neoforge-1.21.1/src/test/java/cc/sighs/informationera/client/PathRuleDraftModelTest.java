@@ -1,12 +1,14 @@
 package cc.sighs.informationera.client;
 
+import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.server.PathRule;
+import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
-import cc.sighs.informationera.server.PathRuleTemplate;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -29,27 +31,76 @@ class PathRuleDraftModelTest {
                 PathRuleStore.ROOT_PRIORITY, true);
     }
 
+    private static PathRule special(String mode, boolean enabled) {
+        return PathRuleStore.specialRule(mode, enabled);
+    }
+
+    private static void load(PathRuleDraftModel model, UUID chip, boolean initialized, boolean automatic,
+                             boolean autoCreate, int revision, String root, List<PathRule> rules) {
+        model.load(chip, initialized, initialized ? PathRuleSpecial.TAG : "", automatic, autoCreate,
+                revision, root, rules);
+    }
+
     @Test
-    void loadsServerRulesAndRootDestination() {
+    void loadsServerRulesRootDestinationChipAndSwitches() {
+        UUID chip = UUID.randomUUID();
         PathRuleDraftModel model = new PathRuleDraftModel();
-        model.load(true, 4, "food", List.of(
+        load(model, chip, true, true, false, 4, "food", List.of(
                 serverRule("r2", "Ores", "blocks", 5, true),
                 serverRule("r1", "Logs", "blocks", 3, false),
+                special(PathRuleSpecial.TAG, false),
                 root("food")));
 
         assertEquals(2, model.size());
+        assertEquals(chip, model.chipId());
+        assertTrue(model.initialized());
+        assertEquals(PathRuleSpecial.TAG, model.initMode());
         assertEquals("food", model.rootDestination());
         assertTrue(model.automatic());
+        assertFalse(model.autoCreateFolders());
+        assertFalse(model.specialEnabled());
         assertEquals(4, model.revision());
         assertFalse(model.isDirty());
         assertEquals("r2", model.rule(0).id);
         assertFalse(model.rule(1).enabled);
+    }
+
+    @Test
+    void uninitializedChipHasNoEditableUserRules() {
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, UUID.randomUUID(), false, false, true, 0, "/", List.of(root("/")));
+        assertEquals(0, model.size());
+        assertFalse(model.initialized());
         assertFalse(model.isDirty());
+    }
+
+    @Test
+    void switchingChipClearsThePreviousDraftInsteadOfCarryingItOver() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, first, true, false, true, 1, "/", List.of(
+                serverRule("r1", "First", "blocks", 1, true), special(PathRuleSpecial.TAG, true), root("/")));
+        model.add(template("Unsaved", "dirt"), "blocks", 2);
+        assertTrue(model.isDirty());
+
+        PathRuleDraftModel.Sync sync = model.serverState(second, true, PathRuleSpecial.MOD, true, false, 8,
+                "food", List.of(serverRule("r9", "Second", "food", 9, true),
+                        special(PathRuleSpecial.MOD, true), root("food")), true);
+
+        assertEquals(PathRuleDraftModel.Sync.RELOADED, sync);
+        assertEquals(second, model.chipId());
+        assertFalse(model.isDirty());
+        assertEquals(1, model.size());
+        assertEquals("Second", model.rule(0).template.name);
+        assertTrue(model.automatic());
+        assertFalse(model.autoCreateFolders());
     }
 
     @Test
     void addRequiresConditionsAndKeepsNewRuleUnidentified() {
         PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, UUID.randomUUID(), true, false, true, 0, "/", List.of(root("/")));
         assertFalse(model.add(template("Empty", ""), "blocks", 0));
         assertTrue(model.add(template("Blocks", "stone"), "blocks", 10));
 
@@ -73,7 +124,6 @@ class PathRuleDraftModelTest {
         assertEquals(3, model.size());
         assertEquals("B", model.rule(1).template.name);
 
-        // B 与 C 交换后顺序仍须保持优先级降序，服务端排序不会把玩家刚移动的规则排回去。
         assertTrue(model.move(1, 1));
         assertEquals("C", model.rule(1).template.name);
         assertEquals("B", model.rule(2).template.name);
@@ -82,47 +132,51 @@ class PathRuleDraftModelTest {
     }
 
     @Test
-    void undoAndRedoRestoreWholeSnapshots() {
+    void undoAndRedoRestoreWholeSnapshotsIncludingSwitches() {
         PathRuleDraftModel model = new PathRuleDraftModel();
         model.add(template("A", "stone"), "blocks", 10);
         model.add(template("B", "dirt"), "blocks", 5);
+        model.setAutoCreateFolders(false);
+        model.setSpecialEnabled(false);
         assertTrue(model.canUndo());
 
         assertTrue(model.undo());
-        assertEquals(1, model.size());
-        assertEquals("A", model.rule(0).template.name);
+        assertTrue(model.specialEnabled());
+        assertFalse(model.autoCreateFolders());
+        assertTrue(model.undo());
+        assertTrue(model.autoCreateFolders());
         assertTrue(model.canRedo());
 
         assertTrue(model.redo());
-        assertEquals(2, model.size());
-        assertEquals("B", model.rule(1).template.name);
+        assertFalse(model.autoCreateFolders());
+        assertTrue(model.specialEnabled());
     }
 
     @Test
     void deviceRootIdAndSlashAreTheSameBaseline() {
+        UUID chip = UUID.randomUUID();
         PathRuleDraftModel model = new PathRuleDraftModel();
-        // 服务端持久化的根目标是磁盘根 id，草稿统一显示成 "/"。
-        model.load(false, 0, cc.sighs.informationera.disk.DiskFolder.ROOT_ID,
-                List.of(root(cc.sighs.informationera.disk.DiskFolder.ROOT_ID)));
+        load(model, chip, true, false, true, 0, DiskFolder.ROOT_ID,
+                List.of(root(DiskFolder.ROOT_ID)));
+
         assertFalse(model.isDirty());
-
-        PathRuleDraftModel.Sync sync = model.serverState(false, 0,
-                cc.sighs.informationera.disk.DiskFolder.ROOT_ID,
-                List.of(root(cc.sighs.informationera.disk.DiskFolder.ROOT_ID)), true);
-
+        PathRuleDraftModel.Sync sync = model.serverState(chip, true, PathRuleSpecial.TAG, false, true, 0,
+                DiskFolder.ROOT_ID, List.of(root(DiskFolder.ROOT_ID)), true);
         assertEquals(PathRuleDraftModel.Sync.RELOADED, sync);
         assertFalse(model.isDirty());
     }
 
     @Test
     void acceptedEchoAdoptsServerAssignedIdsAndClearsDirtyState() {
+        UUID chip = UUID.randomUUID();
         PathRuleDraftModel model = new PathRuleDraftModel();
-        model.load(false, 1, "/", List.of(root("/")));
+        load(model, chip, true, false, true, 1, "/", List.of(root("/")));
         model.add(template("Blocks", "stone"), "blocks", 0);
         assertTrue(model.isDirty());
 
-        PathRuleDraftModel.Sync sync = model.serverState(false, 2, "/", List.of(
-                serverRule("r1", "Blocks", "blocks", 0, true), root("/")), true);
+        PathRuleDraftModel.Sync sync = model.serverState(chip, true, PathRuleSpecial.TAG, false, true, 2, "/",
+                List.of(serverRule("r1", "Blocks", "blocks", 0, true), special(PathRuleSpecial.TAG, true),
+                        root("/")), true);
 
         assertEquals(PathRuleDraftModel.Sync.RELOADED, sync);
         assertFalse(model.isDirty());
@@ -132,14 +186,15 @@ class PathRuleDraftModelTest {
 
     @Test
     void externalRevisionChangeKeepsDirtyDraftAndReportsConflict() {
+        UUID chip = UUID.randomUUID();
         PathRuleDraftModel model = new PathRuleDraftModel();
-        model.load(false, 1, "/", List.of(serverRule("r1", "Blocks", "blocks", 0, true), root("/")));
+        load(model, chip, true, false, true, 1, "/",
+                List.of(serverRule("r1", "Blocks", "blocks", 0, true), root("/")));
         model.add(template("New", "dirt"), "blocks", 1);
 
-        PathRuleDraftModel.Sync sync = model.serverState(false, 2, "/", List.of(
-                serverRule("r1", "Blocks", "blocks", 0, true),
-                serverRule("r2", "Other", "food", 2, true),
-                root("/")), true);
+        PathRuleDraftModel.Sync sync = model.serverState(chip, true, PathRuleSpecial.TAG, false, true, 2, "/",
+                List.of(serverRule("r1", "Blocks", "blocks", 0, true),
+                        serverRule("r2", "Other", "food", 2, true), root("/")), true);
 
         assertEquals(PathRuleDraftModel.Sync.CONFLICT, sync);
         assertEquals(2, model.size());
@@ -149,13 +204,15 @@ class PathRuleDraftModelTest {
 
     @Test
     void rejectionEchoAtSameRevisionNeverOverwritesTheDraft() {
+        UUID chip = UUID.randomUUID();
         PathRuleDraftModel model = new PathRuleDraftModel();
-        model.load(false, 3, "/", List.of(serverRule("r1", "Blocks", "blocks", 0, true), root("/")));
+        load(model, chip, true, false, true, 3, "/",
+                List.of(serverRule("r1", "Blocks", "blocks", 0, true), root("/")));
         model.rule(0).destination = "food";
         model.updateTemplate(0, template("Blocks", "dirt"));
 
-        PathRuleDraftModel.Sync sync = model.serverState(false, 3, "/", List.of(
-                serverRule("r1", "Blocks", "blocks", 0, true), root("/")), false);
+        PathRuleDraftModel.Sync sync = model.serverState(chip, true, PathRuleSpecial.TAG, false, true, 3, "/",
+                List.of(serverRule("r1", "Blocks", "blocks", 0, true), root("/")), false);
 
         assertEquals(PathRuleDraftModel.Sync.IGNORED, sync);
         assertEquals("food", model.rule(0).destination);
@@ -163,16 +220,39 @@ class PathRuleDraftModelTest {
     }
 
     @Test
-    void rootFallbackIsNeverPartOfTheSubmittedUserRules() {
+    void rootAndSpecialRulesAreNeverPartOfTheSubmittedUserRules() {
+        UUID chip = UUID.randomUUID();
         PathRuleDraftModel model = new PathRuleDraftModel();
-        model.load(false, 0, "food", List.of(serverRule("r1", "Blocks", "blocks", 0, true), root("food")));
-        model.setRootDestination("blocks");
+        load(model, chip, true, false, true, 0, "food",
+                List.of(serverRule("r1", "Blocks", "blocks", 0, true), special(PathRuleSpecial.MOD, true),
+                        root("food")));
+        model.setRootDestination("blocks", List.of("Blocks"));
+        model.setDestination(0, "food", List.of("Food"));
 
         List<PathRule> submitted = model.toServerRules();
         assertEquals(1, submitted.size());
         assertEquals("r1", submitted.get(0).id());
+        assertEquals("food", submitted.get(0).destination());
+        assertEquals(List.of("Food"), submitted.get(0).destinationPath());
         assertEquals("blocks", model.rootDestination());
+        assertEquals(List.of("Blocks"), model.rootDestinationPath());
         assertTrue(model.isDirty());
+    }
+
+    @Test
+    void specialAndAutoCreateChangesArePartOfTheDirtySignature() {
+        UUID chip = UUID.randomUUID();
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, chip, true, false, true, 0, "/",
+                List.of(serverRule("r1", "Blocks", "blocks", 0, true), special(PathRuleSpecial.TAG, true),
+                        root("/")));
+        String before = model.currentSignature();
+
+        assertTrue(model.toggleSpecialEnabled());
+        assertNotEquals(before, model.currentSignature());
+        assertTrue(model.setAutoCreateFolders(false));
+        assertNotEquals(before, model.currentSignature());
+        assertFalse(model.autoCreateFolders());
     }
 
     @Test

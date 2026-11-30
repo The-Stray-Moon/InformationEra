@@ -40,6 +40,8 @@ public final class RequestType {
     public static final int STATUS = 15;
     /** Set server-owned path rules and automatic inventory sweep state. */
     public static final int PATH_RULES = 16;
+    /** Initialize the currently installed blank chip with one dynamic categorization mode. */
+    public static final int PATH_RULE_INIT = 17;
 
     private RequestType() {
     }

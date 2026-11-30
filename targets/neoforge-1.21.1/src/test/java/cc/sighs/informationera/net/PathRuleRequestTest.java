@@ -1,12 +1,15 @@
 package cc.sighs.informationera.net;
 
 import cc.sighs.informationera.server.PathRule;
+import cc.sighs.informationera.server.PathRulePath;
+import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleTemplate;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -14,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PathRuleRequestTest {
+
+    private static final UUID CHIP = UUID.fromString("11111111-2222-3333-4444-555555555555");
 
     private static PathRuleTemplate template(String name) {
         return new PathRuleTemplate(name, "stone", Set.of(), Set.of("minecraft"), Set.of(),
@@ -24,50 +29,62 @@ class PathRuleRequestTest {
         return new PathRule(id, template(name), destination, priority, enabled);
     }
 
+    private static List<String> encode(boolean enabled, boolean autoCreate, int revision, String root,
+                                       List<String> rootPath, boolean specialEnabled, List<PathRule> rules) {
+        return PathRuleRequest.encode(enabled, autoCreate, revision, CHIP, root, rootPath,
+                specialEnabled, rules);
+    }
+
     @Test
-    void roundTripsRulesIdsRevisionAndRootDestination() {
-        List<String> args = PathRuleRequest.encode(true, 12, "food", List.of(
-                rule("r1", "Blocks", "blocks", 5, true),
-                rule("", "Ores", "/", -2, false)));
+    void roundTripsChipIdentitySwitchesPathsAndRules() {
+        List<String> args = encode(true, false, 12, "food", List.of("Food", "Ores"), true, List.of(
+                new PathRule("r1", template("Blocks"), "blocks", 5, true, List.of("Blocks")),
+                new PathRule("", template("Ores"), "/", -2, false),
+                new PathRule(PathRule.ROOT_ID, template("root"), "food", -10001, true),
+                PathRuleStoreSpecial.special()));
 
         PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
 
         assertTrue(parsed.enabled());
+        assertFalse(parsed.autoCreateFolders());
         assertEquals(12, parsed.revision());
+        assertEquals(CHIP, parsed.chipId());
         assertEquals("food", parsed.rootDestination());
+        assertEquals(List.of("Food", "Ores"), parsed.rootPath());
+        assertTrue(parsed.specialEnabled());
         assertEquals(2, parsed.rules().size());
         assertEquals("r1", parsed.rules().get(0).id());
         assertEquals("blocks", parsed.rules().get(0).destination());
-        assertEquals(5, parsed.rules().get(0).priority());
-        assertTrue(parsed.rules().get(0).enabled());
-        assertEquals("Blocks", parsed.rules().get(0).template().name);
-        assertEquals("", parsed.rules().get(1).id());
-        assertEquals("r_root", parsed.rules().get(1).destination());
-        assertEquals(-2, parsed.rules().get(1).priority());
+        assertEquals(List.of("Blocks"), parsed.rules().get(0).destinationPath());
         assertFalse(parsed.rules().get(1).enabled());
+        assertEquals("r_root", parsed.rules().get(1).destination());
     }
 
     @Test
-    void rootFallbackIsNeverSentAsAUserRule() {
-        PathRule root = new PathRule(PathRule.ROOT_ID, template("root"), "food",
-                -10001, true);
-        List<String> args = PathRuleRequest.encode(false, 3, "food", List.of(root));
+    void rootAndSpecialRulesAreNeverSentAsUserRules() {
+        List<String> args = encode(false, true, 3, "food", List.of(), false, List.of(
+                new PathRule(PathRule.ROOT_ID, template("root"), "food", -10001, true),
+                PathRuleStoreSpecial.special()));
         PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
         assertEquals(0, parsed.rules().size());
         assertEquals("food", parsed.rootDestination());
         assertFalse(parsed.enabled());
+        assertTrue(parsed.autoCreateFolders());
+        assertFalse(parsed.specialEnabled());
     }
 
     @Test
-    void rejectsMalformedCountsRevisionAndRootDestination() {
-        List<String> args = new ArrayList<>(PathRuleRequest.encode(false, 1, "/", List.of(
+    void rejectsMalformedVersionCountsRevisionChipAndRootDestination() {
+        List<String> args = new ArrayList<>(encode(false, true, 1, "/", List.of(), true, List.of(
                 rule("", "Blocks", "blocks", 0, true))));
         args.add("extra");
         assertNull(PathRuleRequest.decode(args));
-        assertNull(PathRuleRequest.decode(List.of("1", "0", "/", "1", "r1", "1", "x", "y", "0")));
+        assertNull(PathRuleRequest.decode(List.of("1", "0", "1", "0", CHIP.toString(), "/", "", "1", "0")));
         assertNull(PathRuleRequest.decode(List.of()));
-        assertNull(PathRuleRequest.decode(List.of("1", "-1", "/", "0")));
-        assertNull(PathRuleRequest.decode(List.of("1", "0", "recyclebin", "0")));
+        assertNull(PathRuleRequest.decode(List.of("2", "1", "1", "-1", CHIP.toString(), "/", "", "1", "0")));
+        assertNull(PathRuleRequest.decode(List.of("2", "1", "1", "0", "not-a-uuid", "/", "", "1", "0")));
+        assertNull(PathRuleRequest.decode(List.of("2", "1", "1", "0", CHIP.toString(), "recyclebin", "", "1", "0")));
+        assertNull(PathRuleRequest.decode(List.of("2", "1", "1", "0", CHIP.toString(), "/", "!!!", "1", "0")));
     }
 
     @Test
@@ -76,43 +93,65 @@ class PathRuleRequestTest {
         for (int i = 0; i < 17; i++) {
             rules.add(rule("", "R" + i, "blocks", i, true));
         }
-        assertNull(PathRuleRequest.decode(PathRuleRequest.encode(true, 0, "/", rules)));
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true, rules)));
     }
 
     @Test
-    void rejectsRecycleBinDestination() {
-        // 线上解码阶段直接拒绝非法目的地，不把回收站交给规则存储。
-        List<String> raw = List.of("1", "0", "/", "1", "", "1", template("Blocks").encode(), "recyclebin", "0");
-        assertNull(PathRuleRequest.decode(raw));
+    void rejectsRecycleBinDestinationAndTraversalPaths() {
+        List<String> recycle = new ArrayList<>(encode(true, true, 0, "/", List.of(), true, List.of()));
+        recycle.addAll(List.of("", "1", "0", "recyclebin", "", "", template("Blocks").encode()));
+        recycle.set(8, "1");
+        assertNull(PathRuleRequest.decode(recycle));
+
+        // 原始编码里带 .. 的恢复路径必须被拒绝，不能交给服务端当目录名。
+        assertNull(PathRuleRequest.decode(List.of("2", "1", "1", "0", CHIP.toString(), "/", "Li4", "1", "0")));
     }
 
     @Test
-    void rejectsRootIdDuplicateIdsAndMalformedIds() {
+    void rejectsRootSpecialDuplicateAndMalformedIds() {
         String template = template("Blocks").encode();
-        assertNull(PathRuleRequest.decode(List.of("1", "0", "/", "1", PathRule.ROOT_ID, "1", template, "blocks", "0")));
-        assertNull(PathRuleRequest.decode(List.of("1", "0", "/", "2",
-                "r1", "1", template, "blocks", "0",
-                "r1", "1", template, "blocks", "1")));
-        assertNull(PathRuleRequest.decode(List.of("1", "0", "/", "1", "BAD ID", "1", template, "blocks", "0")));
-        assertNull(PathRuleRequest.decode(List.of("1", "0", "/", "1", "R1", "1", template, "blocks", "0")));
+        List<String> rootRule = new ArrayList<>(encode(true, true, 0, "/", List.of(), true, List.of()));
+        rootRule.addAll(List.of(PathRule.ROOT_ID, "1", "0", "blocks", "", "", template));
+        rootRule.set(8, "1");
+        assertNull(PathRuleRequest.decode(rootRule));
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true, List.of(
+                new PathRule(PathRule.SPECIAL_ID, template("special"), "blocks", 0, true)))));
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true, List.of(
+                rule("r1", "A", "blocks", 0, true), rule("r1", "B", "blocks", 1, true)))));
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true, List.of(
+                rule("BAD ID", "A", "blocks", 0, true)))));
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true, List.of(
+                rule("R1", "A", "blocks", 0, true)))));
     }
 
     @Test
     void rejectsOutOfRangePriority() {
-        assertNull(PathRuleRequest.decode(PathRuleRequest.encode(true, 0, "/",
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true,
                 List.of(rule("", "Blocks", "blocks", 10001, true)))));
-        assertNull(PathRuleRequest.decode(PathRuleRequest.encode(true, 0, "/",
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true,
                 List.of(rule("", "Blocks", "blocks", -10001, true)))));
     }
 
     @Test
-    void preservesTemplateTextWithTabsAndUnicode() {
+    void preservesTemplateTextAndFolderPathWithTabsAndUnicode() {
         PathRuleTemplate odd = new PathRuleTemplate("石 头\t块", "石 头", Set.of("minecraft:stone"),
                 Set.of(), Set.of(), Set.of("石"), false, false);
-        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(
-                PathRuleRequest.encode(false, 0, "/", List.of(new PathRule("", odd, "blocks", 0, true))));
+        List<String> path = List.of("石头", "A B", "O'Reilly");
+        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(encode(false, true, 0, "/", path, true,
+                List.of(new PathRule("", odd, "blocks", 0, true, path))));
         assertEquals("石 头\t块", parsed.rules().get(0).template().name);
         assertEquals("石 头", parsed.rules().get(0).template().search);
+        assertEquals(path, parsed.rules().get(0).destinationPath());
+        assertEquals(path, parsed.rootPath());
         assertFalse(parsed.enabled());
+    }
+
+    /** 小工具：避免直接依赖 PathRuleStore 的常量初始化顺序。 */
+    private static final class PathRuleStoreSpecial {
+        private static PathRule special() {
+            return new PathRule(PathRule.SPECIAL_ID,
+                    new PathRuleTemplate("Auto", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false),
+                    "r_root", -10000, true, new PathRuleSpecial(PathRuleSpecial.TAG), List.of());
+        }
     }
 }

@@ -2,6 +2,7 @@ package cc.sighs.informationera.client;
 
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.server.PathRule;
+import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PathRuleTemplate;
 
@@ -10,15 +11,18 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
- * 路径规则窗口的草稿模型：规则列表、根目录兜底目标、自动整理开关、revision 与撤销栈。
+ * 路径规则窗口的草稿模型：规则列表、根目录兜底目标、自动整理/自动建目录开关、
+ * 特殊规则启用状态、revision 与撤销栈。
  *
- * <p>草稿完全在客户端编辑，保存时整份提交；服务端按 revision 与 id 重新校验。模型不碰 DOM，
- * 便于直接测试增删/复制/移动/撤销/脏状态与服务端快照合并策略。
+ * <p>草稿完全在客户端编辑，保存时整份提交；服务端按 chip id、revision 与 id 重新校验。
+ * 模型不碰 DOM，便于直接测试增删/复制/移动/撤销/脏状态、换芯片清状态与服务端快照合并策略。
  *
- * <p>根目录兜底规则不在 {@link #rules()} 里：它永远存在、永远最后，目标单独保存在
- * {@link #rootDestination()}，只有这个字段可编辑。
+ * <p>根目录兜底规则不在 {@link #rules()} 里：它永远存在、永远最后，目标单独保存。
+ * 初始化产生的特殊规则也不在用户规则列表里，只保留 {@link #specialEnabled()}；
+ * 它的条件/目标/优先级由服务端固定，客户端不能编辑。
  */
 final class PathRuleDraftModel {
 
@@ -30,19 +34,22 @@ final class PathRuleDraftModel {
         String id;
         ExplorerFilterTemplate template;
         String destination;
+        List<String> destinationPath;
         int priority;
         boolean enabled;
 
-        Rule(String id, ExplorerFilterTemplate template, String destination, int priority, boolean enabled) {
+        Rule(String id, ExplorerFilterTemplate template, String destination, List<String> destinationPath,
+             int priority, boolean enabled) {
             this.id = id == null ? "" : id;
             this.template = template;
             this.destination = normalizeDestination(destination);
+            this.destinationPath = destinationPath == null ? List.of() : List.copyOf(destinationPath);
             this.priority = priority;
             this.enabled = enabled;
         }
 
         Rule copy() {
-            return new Rule(id, template, destination, priority, enabled);
+            return new Rule(id, template, destination, destinationPath, priority, enabled);
         }
     }
 
@@ -57,8 +64,14 @@ final class PathRuleDraftModel {
     }
 
     private final List<Rule> rules = new ArrayList<>();
+    private UUID chipId;
+    private boolean initialized;
+    private String initMode = "";
     private String rootDestination = "/";
+    private List<String> rootDestinationPath = List.of();
     private boolean automatic;
+    private boolean autoCreateFolders = true;
+    private boolean specialEnabled = true;
     private int revision;
     private String baseSignature = "";
     private final Deque<Snapshot> undoStack = new ArrayDeque<>();
@@ -66,23 +79,37 @@ final class PathRuleDraftModel {
 
     // ------------------------------------------------------------ 加载与同步
 
-    void load(boolean automatic, int revision, String rootDestination, List<PathRule> serverRules) {
+    void load(UUID chipId, boolean initialized, String initMode, boolean automatic, boolean autoCreateFolders,
+              int revision, String rootDestination, List<PathRule> serverRules) {
         rules.clear();
+        this.chipId = chipId;
+        this.initialized = initialized;
+        this.initMode = PathRuleSpecial.normalize(initMode);
         String root = rootDestination;
+        List<String> rootPath = List.of();
+        boolean special = true;
         for (PathRule rule : serverRules == null ? List.<PathRule>of() : serverRules) {
             if (rule == null) {
                 continue;
             }
             if (rule.isRoot()) {
                 root = rule.destination();
+                rootPath = rule.destinationPath();
+                continue;
+            }
+            if (rule.isSpecial()) {
+                special = rule.enabled();
                 continue;
             }
             rules.add(new Rule(rule.id(), clientTemplate(rule.template()), rule.destination(),
-                    rule.priority(), rule.enabled()));
+                    rule.destinationPath(), rule.priority(), rule.enabled()));
         }
         this.automatic = automatic;
+        this.autoCreateFolders = autoCreateFolders;
+        this.specialEnabled = special;
         this.revision = Math.max(0, revision);
         this.rootDestination = normalizeDestination(root);
+        this.rootDestinationPath = rootPath == null ? List.of() : List.copyOf(rootPath);
         this.baseSignature = signature();
         undoStack.clear();
         redoStack.clear();
@@ -91,22 +118,32 @@ final class PathRuleDraftModel {
     /**
      * 接收服务端权威快照。
      *
-     * <p>三种情况：
+     * <p>四种情况：
      * <ul>
+     *   <li>chip id 变了：无条件重载，绝不把上一枚芯片的草稿带到新芯片；</li>
      *   <li>本地没有未保存修改：直接重载；</li>
      *   <li>本地修改恰好等于服务端刚接受的快照（保存回声）：重载以采用服务端分配的 id；</li>
      *   <li>本地有别的未保存修改且服务端版本变了：保留草稿，报告冲突，绝不静默覆盖。</li>
      * </ul>
      */
-    Sync serverState(boolean automatic, int revision, String rootDestination, List<PathRule> serverRules,
-                     boolean accepted) {
-        String incoming = signature(automatic, rootDestination, serverRules);
+    Sync serverState(UUID chipId, boolean initialized, String initMode, boolean automatic,
+                     boolean autoCreateFolders, int revision, String rootDestination,
+                     List<PathRule> serverRules, boolean accepted) {
+        if (!Objects.equals(chipId, this.chipId)) {
+            load(chipId, initialized, initMode, automatic, autoCreateFolders, revision,
+                    rootDestination, serverRules);
+            return Sync.RELOADED;
+        }
+        String incoming = signature(initialized, initMode, automatic, autoCreateFolders, rootDestination,
+                serverRules);
         if (accepted && incoming.equals(currentSignature())) {
-            load(automatic, revision, rootDestination, serverRules);
+            load(chipId, initialized, initMode, automatic, autoCreateFolders, revision,
+                    rootDestination, serverRules);
             return Sync.RELOADED;
         }
         if (!isDirty()) {
-            load(automatic, revision, rootDestination, serverRules);
+            load(chipId, initialized, initMode, automatic, autoCreateFolders, revision,
+                    rootDestination, serverRules);
             return Sync.RELOADED;
         }
         if (revision == this.revision) {
@@ -138,12 +175,36 @@ final class PathRuleDraftModel {
         return rules.size();
     }
 
+    UUID chipId() {
+        return chipId;
+    }
+
+    boolean initialized() {
+        return initialized;
+    }
+
+    String initMode() {
+        return initMode;
+    }
+
     String rootDestination() {
         return rootDestination;
     }
 
+    List<String> rootDestinationPath() {
+        return rootDestinationPath;
+    }
+
     boolean automatic() {
         return automatic;
+    }
+
+    boolean autoCreateFolders() {
+        return autoCreateFolders;
+    }
+
+    boolean specialEnabled() {
+        return specialEnabled;
     }
 
     int revision() {
@@ -197,7 +258,7 @@ final class PathRuleDraftModel {
             return false;
         }
         pushUndo();
-        rules.add(new Rule("", template, destination, clampPriority(priority), true));
+        rules.add(new Rule("", template, destination, List.of(), clampPriority(priority), true));
         return true;
     }
 
@@ -215,7 +276,7 @@ final class PathRuleDraftModel {
         ExplorerFilterTemplate empty = new ExplorerFilterTemplate(
                 name == null || name.isBlank() ? "Rule" : name, "", List.of(), List.of(), List.of(), List.of(),
                 false, false);
-        rules.add(new Rule("", empty, destination, clampPriority(priority), true));
+        rules.add(new Rule("", empty, destination, List.of(), clampPriority(priority), true));
         return true;
     }
 
@@ -229,7 +290,8 @@ final class PathRuleDraftModel {
                 source.template.tags, source.template.mods, source.template.tabs, source.template.keywords,
                 source.template.includeSubfolders, source.template.dedupe);
         pushUndo();
-        rules.add(index + 1, new Rule("", copy, source.destination, source.priority, source.enabled));
+        rules.add(index + 1, new Rule("", copy, source.destination, source.destinationPath,
+                source.priority, source.enabled));
         return true;
     }
 
@@ -249,6 +311,30 @@ final class PathRuleDraftModel {
         }
         pushUndo();
         rule.enabled = !rule.enabled;
+        return true;
+    }
+
+    boolean toggleSpecialEnabled() {
+        pushUndo();
+        specialEnabled = !specialEnabled;
+        return true;
+    }
+
+    boolean setSpecialEnabled(boolean enabled) {
+        if (specialEnabled == enabled) {
+            return true;
+        }
+        pushUndo();
+        specialEnabled = enabled;
+        return true;
+    }
+
+    boolean setAutoCreateFolders(boolean enabled) {
+        if (autoCreateFolders == enabled) {
+            return true;
+        }
+        pushUndo();
+        autoCreateFolders = enabled;
         return true;
     }
 
@@ -317,22 +403,34 @@ final class PathRuleDraftModel {
     }
 
     void setRootDestination(String destination) {
+        setRootDestination(destination, List.of());
+    }
+
+    void setRootDestination(String destination, List<String> path) {
         String next = normalizeDestination(destination);
-        if (next.equals(rootDestination)) {
+        List<String> nextPath = path == null ? List.of() : List.copyOf(path);
+        if (next.equals(rootDestination) && nextPath.equals(rootDestinationPath)) {
             return;
         }
         pushUndo();
         rootDestination = next;
+        rootDestinationPath = nextPath;
     }
 
     void setDestination(int index, String destination) {
+        setDestination(index, destination, List.of());
+    }
+
+    void setDestination(int index, String destination, List<String> path) {
         Rule rule = rule(index);
         String next = normalizeDestination(destination);
-        if (rule == null || next.equals(rule.destination)) {
+        List<String> nextPath = path == null ? List.of() : List.copyOf(path);
+        if (rule == null || (next.equals(rule.destination) && nextPath.equals(rule.destinationPath))) {
             return;
         }
         pushUndo();
         rule.destination = next;
+        rule.destinationPath = nextPath;
     }
 
     /** 更新一条规则的模板快照（编辑器实时改写）；不单独压撤销栈，由调用方在编辑开始时压。 */
@@ -376,12 +474,12 @@ final class PathRuleDraftModel {
         return false;
     }
 
-    /** 提交给服务端的用户规则（不含根目录兜底规则）。 */
+    /** 提交给服务端的用户规则（不含根目录兜底规则与特殊规则）。 */
     List<PathRule> toServerRules() {
         List<PathRule> out = new ArrayList<>(rules.size());
         for (Rule rule : rules) {
             out.add(new PathRule(rule.id, serverTemplate(rule.template), rule.destination,
-                    rule.priority, rule.enabled));
+                    rule.priority, rule.enabled, rule.destinationPath));
         }
         return out;
     }
@@ -392,24 +490,32 @@ final class PathRuleDraftModel {
     }
 
     /** 服务端快照的内容是否与本地草稿一致（忽略服务端分配的 id 与 revision）。 */
-    boolean matchesDraft(boolean automatic, String rootDestination, List<PathRule> serverRules) {
-        return signature(automatic, rootDestination, serverRules).equals(signature());
+    boolean matchesDraft(UUID chipId, boolean initialized, String initMode, boolean automatic,
+                         boolean autoCreateFolders, String rootDestination, List<PathRule> serverRules) {
+        return signature(initialized, initMode, automatic, autoCreateFolders, rootDestination, serverRules)
+                .equals(signature());
     }
 
     // ------------------------------------------------------------ 内部
 
     private String signature() {
-        return signature(automatic, rootDestination, toServerRules());
+        return signature(initialized, initMode, automatic, autoCreateFolders, rootDestination, toServerRules());
     }
 
-    private String signature(boolean automatic, String rootDestination, List<PathRule> serverRules) {
+    private String signature(boolean initialized, String initMode, boolean automatic, boolean autoCreateFolders,
+                             String rootDestination, List<PathRule> serverRules) {
         StringBuilder sb = new StringBuilder();
         // 服务端回包里的根 id 是 r_root，草稿统一存成 "/"；签名必须同一口径，否则刚载入或保存后
         // 重开窗口会被误判成"有未保存修改"，进而误报冲突。
-        sb.append(automatic ? '1' : '0').append('|').append(normalizeDestination(rootDestination)).append('|');
+        sb.append(initialized ? '1' : '0')
+          .append('|').append(PathRuleSpecial.normalize(initMode))
+          .append('|').append(automatic ? '1' : '0')
+          .append('|').append(autoCreateFolders ? '1' : '0')
+          .append('|').append(specialEnabled ? '1' : '0')
+          .append('|').append(normalizeDestination(rootDestination)).append('|');
         if (serverRules != null) {
             for (PathRule rule : serverRules) {
-                if (rule == null || rule.isRoot()) {
+                if (rule == null || rule.isRoot() || rule.isSpecial()) {
                     continue;
                 }
                 // id 由服务端分配，不参与内容签名：保存回声里新规则会带上 id，不能因此判成不同内容。
@@ -426,7 +532,8 @@ final class PathRuleDraftModel {
         for (Rule rule : rules) {
             copy.add(rule.copy());
         }
-        return new Snapshot(copy, rootDestination, automatic);
+        return new Snapshot(copy, rootDestination, rootDestinationPath, automatic, autoCreateFolders,
+                specialEnabled);
     }
 
     private void restore(Snapshot snapshot) {
@@ -435,10 +542,14 @@ final class PathRuleDraftModel {
             rules.add(rule.copy());
         }
         rootDestination = snapshot.rootDestination;
+        rootDestinationPath = snapshot.rootDestinationPath;
         automatic = snapshot.automatic;
+        autoCreateFolders = snapshot.autoCreateFolders;
+        specialEnabled = snapshot.specialEnabled;
     }
 
-    private record Snapshot(List<Rule> rules, String rootDestination, boolean automatic) { }
+    private record Snapshot(List<Rule> rules, String rootDestination, List<String> rootDestinationPath,
+                            boolean automatic, boolean autoCreateFolders, boolean specialEnabled) { }
 
     static ExplorerFilterTemplate clientTemplate(PathRuleTemplate template) {
         if (template == null) {

@@ -2,11 +2,7 @@ package cc.sighs.informationera.server;
 
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.PlayerDisk;
-import cc.sighs.informationera.item.ModItems;
-import cc.sighs.informationera.item.StorageCardItem;
-import cc.sighs.informationera.util.DeviceSlots;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
@@ -18,32 +14,45 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
 
 /**
- * 规则集与自动整理开关，服务端权威持久化。
+ * 路径规则集、自动整理开关与自动建目录设置，按**芯片 UUID** 分片的服务端权威持久化。
  *
- * <p>规则里保存的是筛选模板的快照，之后编辑模板不会反过来改已存的规则；只有芯片插在设备里
- * 时才能写入规则，规则目标必须是「当前磁盘里真实存在的普通文件夹」。
+ * <p>同一枚芯片在不同玩家/设备之间移动时看到同一套配置；换一枚芯片就是换一整套规则、
+ * 根目录兜底目标、自动整理开关和自动建目录设置。芯片身份只从设备里真实的
+ * {@code PathRuleChipItem} 组件读取，客户端提交的 chip id 必须与当前已装芯片一致，
+ * 因而不可能借请求覆盖别的芯片。
  *
- * <p>每个玩家永远有一条根目录兜底规则（{@link PathRule#ROOT_ID}）：它使用服务端固定的
- * 模板，优先级固定最低，只允许修改目标文件夹。其余规则最多 {@link #MAX_RULES} 条，按优先级
- * 从高到低执行；同一优先级保持客户端提交顺序（稳定排序）。
+ * <p>每枚已初始化芯片永远有两条不可删除的服务端规则：初始化时产生的动态分类特殊规则
+ * （{@link PathRule#SPECIAL_ID}，条件不可编辑，只能启用/停用）和最后评估的根目录兜底规则
+ * （{@link PathRule#ROOT_ID}，模板/优先级固定，只能改目标）。用户规则最多
+ * {@link #MAX_RULES} 条，按优先级从高到低执行；特殊规则固定优先级
+ * {@link #SPECIAL_PRIORITY}，因此用户规则总是先于它，根兜底最后。
  *
  * <p>客户端提交的是带 {@code revision} 的整份快照。服务端只接受基于当前 revision 的提交，
- * 对已有规则只认已知 id，新增规则由服务端分配 id——客户端既不能伪造别的玩家的规则，
- * 也不能靠猜 id 覆盖或重排服务端不认识的数据。
+ * 对已有规则只认已知 id，新增规则由服务端分配 id。规则目标同时保存文件夹 id 与恢复名称链：
+ * id 有效时优先使用；id 因删除失效且自动建目录开启时，才按名称链安全重建。
+ *
+ * <p>旧存档按玩家保存的规则会迁移到该玩家第一次使用的芯片上（只迁移一次），迁移规则保留
+ * 原始 id/优先级/目标，之后仍走同一套 revision 与校验。
  */
 public final class PathRuleStore extends SavedData {
     private static final String DATA_NAME = "informationera_path_rules";
-    /** 每个玩家除根目录兜底规则外的规则上限。 */
+    private static final String TAG_VERSION = "version";
+    private static final String TAG_CHIPS = "chips";
+    private static final String TAG_LEGACY_PLAYERS = "players";
+    private static final int FORMAT_VERSION = 2;
+
+    /** 每枚芯片除特殊规则与根兜底外的用户规则上限。 */
     public static final int MAX_RULES = 16;
     public static final int MAX_PRIORITY = 10000;
-    /** 根目录兜底规则的固定优先级：低于任何合法用户优先级，保证永远最后评估。 */
+    /** 特殊规则固定优先级：低于所有合法用户优先级，高于根兜底。 */
+    public static final int SPECIAL_PRIORITY = -MAX_PRIORITY;
+    /** 根目录兜底规则的固定优先级：低于任何合法用户优先级与特殊规则，保证永远最后评估。 */
     public static final int ROOT_PRIORITY = -MAX_PRIORITY - 1;
     /** 单条规则快照的编码长度上限，同时约束网络回包大小。 */
     public static final int MAX_ENCODED_TEMPLATE = 4096;
-    /** 一个玩家全部规则在存储/回包里的总字符预算；远低于网络单字符串 32767 上限。 */
+    /** 一枚芯片全部规则在存储/回包里的总字符预算；远低于网络单字符串 32767 上限。 */
     public static final int MAX_TOTAL_ENCODED_RULES = 24_000;
     /** 发给客户端的规则串硬上限；正常数据受上一项约束，不会触达。 */
     public static final int MAX_WIRE_RULES = 30_000;
@@ -60,10 +69,40 @@ public final class PathRuleStore extends SavedData {
     private static final PathRuleTemplate ROOT_TEMPLATE = new PathRuleTemplate(
             "root", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false);
 
-    private final Map<UUID, List<PathRule>> rules = new HashMap<>();
-    private final Map<UUID, Boolean> automatic = new HashMap<>();
-    private final Map<UUID, Integer> revisions = new HashMap<>();
-    private final Map<UUID, Integer> idSequences = new HashMap<>();
+    /** 特殊规则的固定模板；实际路由不使用模板条件，但线上/存档仍要求一个显式条件。 */
+    private static final PathRuleTemplate SPECIAL_TEMPLATE = new PathRuleTemplate(
+            "Auto categorization", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false);
+
+    /** 服务端下发给客户端的一枚芯片完整状态。 */
+    public record ChipState(UUID chipId, boolean initialized, String initMode, boolean automatic,
+                            boolean autoCreateFolders, int revision, List<PathRule> rules) {
+        public ChipState {
+            initMode = initMode == null ? "" : initMode;
+            rules = rules == null ? List.of() : List.copyOf(rules);
+        }
+    }
+
+    private static final class ChipRules {
+        private boolean initialized;
+        private String initMode = "";
+        private boolean automatic;
+        private boolean autoCreateFolders = true;
+        private int revision;
+        private int sequence;
+        private List<PathRule> rules = List.of();
+    }
+
+    /** 旧存档按玩家 uuid 保存的规则；只读，迁移到第一枚被该玩家使用的芯片。 */
+    private static final class LegacyRules {
+        private boolean automatic;
+        private String rootDestination = DiskFolder.ROOT_ID;
+        private List<String> rootPath = List.of();
+        private int sequence;
+        private List<PathRule> rules = List.of();
+    }
+
+    private final Map<UUID, ChipRules> chips = new HashMap<>();
+    private final Map<UUID, LegacyRules> legacy = new HashMap<>();
 
     public static PathRuleStore get(net.minecraft.server.MinecraftServer server) {
         if (server == null || server.overworld() == null) return null;
@@ -75,66 +114,209 @@ public final class PathRuleStore extends SavedData {
         return ROOT_TEMPLATE;
     }
 
-    /** 完整规则集：用户规则按优先级降序，根目录兜底规则永远在最后。 */
-    public List<PathRule> rules(UUID id) {
-        List<PathRule> stored = rules.get(id);
-        if (stored == null || stored.isEmpty()) {
-            // 从未保存过的玩家也永远有一条兜底规则：界面不需要为空列表编造“默认规则”，
-            // 自动归类也不会在没有任何规则时把物品留在物品栏之外。
-            return List.of(new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE, DiskFolder.ROOT_ID,
-                    ROOT_PRIORITY, true));
+    public static PathRuleTemplate specialTemplate() {
+        return SPECIAL_TEMPLATE;
+    }
+
+    public static PathRule rootRule(String destination, List<String> path) {
+        return new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE,
+                destination == null || destination.isBlank() ? DiskFolder.ROOT_ID : destination,
+                ROOT_PRIORITY, true, null, path);
+    }
+
+    public static PathRule specialRule(String mode, boolean enabled) {
+        return new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, DiskFolder.ROOT_ID,
+                SPECIAL_PRIORITY, enabled, new PathRuleSpecial(mode), List.of());
+    }
+
+    public static PathRule specialRule(PathRuleSpecial special, boolean enabled) {
+        return specialRule(special == null ? "" : special.mode(), enabled);
+    }
+
+    // ---------------------------------------------------------------- 查询
+
+    public boolean initialized(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        return rules != null && rules.initialized;
+    }
+
+    public String initMode(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        return rules == null ? "" : rules.initMode;
+    }
+
+    public boolean automatic(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        return rules != null && rules.automatic;
+    }
+
+    public boolean autoCreateFolders(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        return rules == null || rules.autoCreateFolders;
+    }
+
+    public int revision(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        return rules == null ? 0 : rules.revision;
+    }
+
+    /** 完整规则集：用户规则按优先级降序，特殊规则（若已初始化）随后，根兜底永远最后。 */
+    public List<PathRule> rules(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        return rules == null ? List.of(rootRule(DiskFolder.ROOT_ID, List.of())) : List.copyOf(rules.rules);
+    }
+
+    public ChipState state(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        if (rules == null) {
+            return new ChipState(chipId, false, "", false, true, 0,
+                    List.of(rootRule(DiskFolder.ROOT_ID, List.of())));
         }
-        return List.copyOf(stored);
+        return new ChipState(chipId, rules.initialized, rules.initMode, rules.automatic,
+                rules.autoCreateFolders, rules.revision, rules.rules);
     }
 
-    /** 当前服务端版本号；客户端保存时必须回传收到的版本，避免旧面板覆盖新状态。 */
-    public int revision(UUID id) {
-        return revisions.getOrDefault(id, 0);
+    /** 初始化特殊规则；同一芯片重复调用是幂等的，不会产生第二条特殊规则。 */
+    public boolean initializeChip(UUID chipId, String mode) {
+        if (chipId == null || !PathRuleSpecial.isValid(mode)) {
+            return false;
+        }
+        ChipRules chip = chips.computeIfAbsent(chipId, ignored -> new ChipRules());
+        if (chip.initialized) {
+            return true;
+        }
+        chip.initialized = true;
+        chip.initMode = PathRuleSpecial.normalize(mode);
+        chip.rules = budgeted(insertSpecial(rebuild(chip, userRules(chip.rules), rootOf(chip.rules)),
+                specialRule(chip.initMode, true)));
+        chip.revision = bump(chip.revision);
+        setDirty();
+        return true;
     }
 
-    public void setDirty() { super.setDirty(); }
-    void setAutomaticForTest(UUID id, boolean enabled) { automatic.put(id, enabled); }
-    void setRulesForTest(UUID id, List<PathRule> playerRules) { rules.put(id, List.copyOf(playerRules)); }
-    void setRevisionForTest(UUID id, int revision) { revisions.put(id, revision); }
-    static PathRuleStore loadForTest(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
-        return load(tag, registries);
+    /**
+     * 把旧存档中该玩家的规则迁到一枚还没有配置的芯片上；只迁移一次，之后其它芯片保持独立。
+     */
+    public void migrateLegacy(UUID chipId, UUID playerId) {
+        if (chipId == null || playerId == null || chips.containsKey(chipId)) {
+            return;
+        }
+        LegacyRules old = legacy.get(playerId);
+        if (old == null) {
+            return;
+        }
+        ChipRules chip = new ChipRules();
+        chip.initialized = false;
+        chip.automatic = old.automatic;
+        chip.autoCreateFolders = true;
+        chip.sequence = old.sequence;
+        chip.revision = 0;
+        PathRule oldRoot = old.rules.stream().filter(PathRule::isRoot).findFirst().orElse(null);
+        PathRule root = oldRoot == null
+                ? rootRule(old.rootDestination, old.rootPath)
+                : oldRoot.withDestination(old.rootDestination,
+                        oldRoot.destinationPath().isEmpty() ? old.rootPath : oldRoot.destinationPath());
+        chip.rules = budgeted(rebuild(chip, old.rules.stream()
+                .filter(rule -> !rule.isRoot() && !rule.isSpecial())
+                .toList(), root));
+        chips.put(chipId, chip);
+        legacy.remove(playerId);
+        setDirty();
     }
-    public boolean automatic(UUID id) { return automatic.getOrDefault(id, false); }
 
-    public boolean update(ServerPlayer player, boolean enabled, int baseRevision, String rootDestination,
-                          List<PathRule> incoming) {
-        if (player == null || incoming == null) return false;
-        UUID playerId = player.getUUID();
-        if (baseRevision != revision(playerId)) {
+    /** 磁盘可用时补齐旧规则缺失的恢复路径；id 仍有效的规则保持原 id。 */
+    public void fillPaths(UUID chipId, PlayerDisk disk) {
+        ChipRules chip = chips.get(chipId);
+        if (chip == null || disk == null) {
+            return;
+        }
+        List<PathRule> filled = new ArrayList<>(chip.rules.size());
+        boolean changed = false;
+        for (PathRule rule : chip.rules) {
+            if (rule.isSpecial()) {
+                filled.add(rule);
+                continue;
+            }
+            String destination = rule.destination();
+            if (!DiskFolder.ROOT_ID.equals(destination) && isUsableFolder(disk, destination)) {
+                List<String> path = PathRulePath.pathOf(disk, destination);
+                if (path != null && !path.equals(rule.destinationPath())) {
+                    filled.add(rule.withDestination(destination, path));
+                    changed = true;
+                    continue;
+                }
+            }
+            filled.add(rule);
+        }
+        if (changed) {
+            chip.rules = List.copyOf(filled);
+            setDirty();
+        }
+    }
+
+    // ---------------------------------------------------------------- 保存
+
+    /**
+     * 保存一枚芯片的整份快照。
+     *
+     * <p>目标文件夹仍存在时用磁盘现状校准 id/名称链；已经删除但名称链安全的目标也允许保存，
+     * 由执行阶段按自动建目录开关决定重建或让规则安全失败。
+     *
+     * @param disk              当前设备里储存卡对应的磁盘
+     * @param rootDestination   根兜底目标文件夹 id
+     * @param rootPath          根兜底目标的恢复名称链
+     * @param specialEnabled    特殊规则是否启用（条件/目标/优先级不可由客户端改）
+     */
+    public boolean update(UUID chipId, PlayerDisk disk, boolean enabled, boolean autoCreateFolders,
+                          int baseRevision, String rootDestination, List<String> rootPath,
+                          boolean specialEnabled, List<PathRule> incoming) {
+        if (chipId == null || disk == null || incoming == null) {
+            return false;
+        }
+        ChipRules chip = chips.get(chipId);
+        if (chip == null || !chip.initialized) {
+            return false;
+        }
+        if (baseRevision != chip.revision) {
             // 面板基于旧快照：整份拒绝，客户端保留草稿并提示重新载入，不做“猜意图”的合并。
             return false;
         }
-        PlayerDiskStore playerStore = PlayerDiskStore.get(player.getServer());
-        if (playerStore == null) return false;
-        DeviceSlots device = playerStore.deviceOf(playerId);
-        if (device.pathRuleChip().isEmpty() || !device.pathRuleChip().is(ModItems.PATH_RULE_CHIP.get())) {
-            return false;
-        }
-        PlayerDisk disk = resolveDisk(playerStore, device, playerId);
-        if (disk == null) return false;
-        List<PathRule> accepted = validateRules(incoming, knownIds(playerId), path -> isUsableFolder(disk, path));
+        List<PathRule> accepted = validateRules(incoming, knownIds(chip), (destination, path) ->
+                resolveTarget(disk, destination, path));
         if (accepted == null) {
             return false;
         }
-        List<PathRule> assigned = new ArrayList<>(accepted.size() + 1);
+        PathRulePath.Target rootTarget = resolveTarget(disk, rootDestination, rootPath);
+        if (rootTarget == null) {
+            rootTarget = new PathRulePath.Target(DiskFolder.ROOT_ID, List.of());
+        }
+        PathRule root = new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE, rootTarget.folderId(),
+                ROOT_PRIORITY, true, null, rootTarget.path());
+        List<PathRule> assigned = new ArrayList<>(accepted.size() + 2);
         for (PathRule rule : accepted) {
-            String id = rule.id().isBlank() ? nextRuleId(playerId) : rule.id();
-            assigned.add(new PathRule(id, rule.template(), rule.destination(), rule.priority(), rule.enabled()));
+            String id = rule.id().isBlank() ? nextRuleId(chip) : rule.id();
+            assigned.add(new PathRule(id, rule.template(), rule.destination(),
+                    rule.priority(), rule.enabled(), null, rule.destinationPath()));
         }
         assigned.sort(Comparator.comparingInt(PathRule::priority).reversed());
-        assigned.add(new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE,
-                usableRootDestination(disk, rootDestination), ROOT_PRIORITY, true));
-        if (!fitsBudget(assigned)) {
+        PathRule special = specialOf(chip.rules);
+        if (special == null) {
+            if (chip.initMode.isEmpty()) {
+                return false;
+            }
+            special = specialRule(chip.initMode, specialEnabled);
+        } else {
+            special = special.withEnabled(specialEnabled);
+        }
+        List<PathRule> rebuilt = rebuild(chip, assigned, root);
+        rebuilt = insertSpecial(rebuilt, special);
+        if (!fitsBudget(rebuilt)) {
             return false;
         }
-        rules.put(playerId, List.copyOf(assigned));
-        automatic.put(playerId, enabled);
-        revisions.put(playerId, bump(revision(playerId)));
+        chip.rules = List.copyOf(rebuilt);
+        chip.automatic = enabled;
+        chip.autoCreateFolders = autoCreateFolders;
+        chip.revision = bump(chip.revision);
         setDirty();
         return true;
     }
@@ -143,17 +325,16 @@ public final class PathRuleStore extends SavedData {
      * 校验并规范化一批用户规则；任一条不合法就整批拒绝，避免客户端看到「部分保存」的歧义。
      *
      * <p>只校验结构与语义，不分配 id：新增规则允许空 id，已有规则必须使用当前集合里的 id。
-     * 根目录兜底规则不允许出现在提交列表里（目标文件夹单独提交）。
+     * 根/特殊规则不允许出现在提交列表里（它们由服务端单独维护）。
      */
-    static List<PathRule> validateRules(List<PathRule> incoming, Set<String> knownIds,
-                                       Predicate<String> folderExists) {
-        if (incoming == null || incoming.size() > MAX_RULES || knownIds == null) {
+    static List<PathRule> validateRules(List<PathRule> incoming, Set<String> knownIds, TargetResolver resolver) {
+        if (incoming == null || incoming.size() > MAX_RULES || knownIds == null || resolver == null) {
             return null;
         }
         List<PathRule> accepted = new ArrayList<>(incoming.size());
         Set<String> seen = new LinkedHashSet<>();
         for (PathRule rule : incoming) {
-            if (rule == null || rule.template() == null) {
+            if (rule == null || rule.template() == null || rule.isSpecial()) {
                 return null;
             }
             if (rule.isRoot()) {
@@ -161,7 +342,8 @@ public final class PathRuleStore extends SavedData {
             }
             String id = rule.id();
             if (!id.isEmpty()) {
-                if (!id.matches(PathRule.ID_PATTERN) || !knownIds.contains(id) || !seen.add(id)) {
+                if (!id.matches(PathRule.ID_PATTERN) || PathRule.SPECIAL_ID.equals(id)
+                        || !knownIds.contains(id) || !seen.add(id)) {
                     return null;
                 }
             }
@@ -172,28 +354,134 @@ public final class PathRuleStore extends SavedData {
             if (template.encode().length() > MAX_ENCODED_TEMPLATE) {
                 return null;
             }
-            String path = sanitizePath(rule.destination());
-            if (path == null || DiskFolder.RECYCLE_ID.equals(path) || !folderExists.test(path)) {
-                return null;
-            }
             if (rule.priority() < -MAX_PRIORITY || rule.priority() > MAX_PRIORITY) {
                 return null;
             }
-            accepted.add(new PathRule(id, template, path, rule.priority(), rule.enabled()));
+            PathRulePath.Target target = resolver.resolve(rule.destination(), rule.destinationPath());
+            if (target == null || target.folderId().isEmpty()) {
+                return null;
+            }
+            accepted.add(new PathRule(id, template, target.folderId(), rule.priority(), rule.enabled(),
+                    null, target.path()));
         }
         return accepted;
     }
 
-    /** 兜底规则的目标：非法/回收站/已删除时回到磁盘根目录，绝不因为目标失效整体拒绝保存。 */
-    private static String usableRootDestination(PlayerDisk disk, String raw) {
-        String path = sanitizePath(raw);
-        return path != null && isUsableFolder(disk, path) ? path : DiskFolder.ROOT_ID;
+    @FunctionalInterface
+    interface TargetResolver {
+        PathRulePath.Target resolve(String destination, List<String> path);
     }
 
-    private Set<String> knownIds(UUID playerId) {
+    /**
+     * 目标决议：id 有效时以磁盘现状为准；id 缺失时保留安全的名称链，由执行阶段决定是否重建。
+     * 已存在但位于回收站树/是文件的目标直接拒绝。
+     */
+    static PathRulePath.Target resolveTarget(PlayerDisk disk, String destination, List<String> path) {
+        if (disk == null) {
+            return null;
+        }
+        String id = normalizeFolderId(destination);
+        if (id == null || id.isEmpty()) {
+            return null;
+        }
+        if (!id.isEmpty() && isUsableFolder(disk, id)) {
+            List<String> canonical = PathRulePath.pathOf(disk, id);
+            return canonical == null ? null : new PathRulePath.Target(id, canonical);
+        }
+        if (!id.isEmpty() && disk.isFolder(id)) {
+            // 目标确实存在但位于回收站树里：绝不再按名称链重建到别处。
+            return null;
+        }
+        if (!id.isEmpty() && disk.exists(id)) {
+            // 目标是文件而不是文件夹：不作为自动入库目标。
+            return null;
+        }
+        if (id.equals(DiskFolder.RECYCLE_ID) || id.equals(DiskFolder.HOST_ID)) {
+            return null;
+        }
+        // 目标当前不存在时仍接受安全的名称链：自动建目录只在执行时决定是否创建；
+        // 关闭时该规则会安全失败并保留物品，而不是阻止玩家保存其它规则。
+        List<String> safe = PathRulePath.sanitize(path);
+        if (safe == null || safe.isEmpty()) {
+            return null;
+        }
+        return new PathRulePath.Target(id, safe);
+    }
+
+    private static String normalizeFolderId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        return sanitizePath(raw);
+    }
+
+    // ---------------------------------------------------------------- 内部规则集合
+
+    private static List<PathRule> rebuild(ChipRules chip, List<PathRule> users, PathRule root) {
+        List<PathRule> out = new ArrayList<>(users.size() + 2);
+        out.addAll(users);
+        out.sort(Comparator.comparingInt(PathRule::priority).reversed());
+        PathRule special = specialOf(chip.rules);
+        if (special != null) {
+            out.add(special);
+        }
+        out.add(root == null ? rootRule(DiskFolder.ROOT_ID, List.of()) : root);
+        return out;
+    }
+
+    private static List<PathRule> insertSpecial(List<PathRule> rules, PathRule special) {
+        List<PathRule> out = new ArrayList<>(rules.size() + 1);
+        PathRule root = null;
+        for (PathRule rule : rules) {
+            if (rule.isRoot()) {
+                root = rule;
+            } else if (!rule.isSpecial()) {
+                out.add(rule);
+            }
+        }
+        out.add(special);
+        out.add(root == null ? rootRule(DiskFolder.ROOT_ID, List.of()) : root);
+        return out;
+    }
+
+    private static List<PathRule> userRules(List<PathRule> rules) {
+        List<PathRule> users = new ArrayList<>();
+        if (rules != null) {
+            for (PathRule rule : rules) {
+                if (rule != null && !rule.isRoot() && !rule.isSpecial()) {
+                    users.add(rule);
+                }
+            }
+        }
+        return users;
+    }
+
+    private static PathRule rootOf(List<PathRule> rules) {
+        if (rules != null) {
+            for (PathRule rule : rules) {
+                if (rule.isRoot()) {
+                    return rule;
+                }
+            }
+        }
+        return rootRule(DiskFolder.ROOT_ID, List.of());
+    }
+
+    private static PathRule specialOf(List<PathRule> rules) {
+        if (rules != null) {
+            for (PathRule rule : rules) {
+                if (rule.isSpecial()) {
+                    return rule;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Set<String> knownIds(ChipRules chip) {
         Set<String> ids = new HashSet<>();
-        for (PathRule rule : rules.getOrDefault(playerId, List.of())) {
-            if (!rule.isRoot() && !rule.id().isBlank()) {
+        for (PathRule rule : chip.rules) {
+            if (!rule.isRoot() && !rule.isSpecial() && !rule.id().isBlank()) {
                 ids.add(rule.id());
             }
         }
@@ -201,15 +489,15 @@ public final class PathRuleStore extends SavedData {
     }
 
     /** 顺序生成 {@code r1}、{@code r2}…；持久化序号，删除规则后也不会复用旧 id。 */
-    private String nextRuleId(UUID playerId) {
-        int sequence = idSequences.getOrDefault(playerId, 0);
+    private String nextRuleId(ChipRules chip) {
+        int sequence = chip.sequence;
         String id;
-        Set<String> taken = knownIds(playerId);
+        Set<String> taken = knownIds(chip);
         do {
             sequence++;
             id = "r" + sequence;
-        } while (taken.contains(id) && sequence < MAX_REVISION);
-        idSequences.put(playerId, sequence);
+        } while ((taken.contains(id) || PathRule.SPECIAL_ID.equals(id)) && sequence < MAX_REVISION);
+        chip.sequence = sequence;
         return id;
     }
 
@@ -217,7 +505,7 @@ public final class PathRuleStore extends SavedData {
         return revision >= MAX_REVISION ? 1 : revision + 1;
     }
 
-    static boolean fitsBudget(List<PathRule> rules) {
+    public static boolean fitsBudget(List<PathRule> rules) {
         int total = 0;
         for (PathRule rule : rules) {
             total += ruleLine(rule).length() + 1;
@@ -228,10 +516,40 @@ public final class PathRuleStore extends SavedData {
         return true;
     }
 
+    /** 保留固定的特殊/根规则，按原顺序尽量保留用户规则，保证回包永远不超预算。 */
+    static List<PathRule> budgeted(List<PathRule> rules) {
+        PathRule root = rootOf(rules);
+        PathRule special = specialOf(rules);
+        int total = ruleLine(root).length() + 1;
+        if (special != null) {
+            total += ruleLine(special).length() + 1;
+        }
+        List<PathRule> out = new ArrayList<>();
+        for (PathRule rule : rules) {
+            if (rule == null || rule.isRoot() || rule.isSpecial()) {
+                continue;
+            }
+            int length = ruleLine(rule).length() + 1;
+            if (total + length > MAX_TOTAL_ENCODED_RULES) {
+                break;
+            }
+            total += length;
+            out.add(rule);
+        }
+        if (special != null) {
+            out.add(special);
+        }
+        out.add(root);
+        return List.copyOf(out);
+    }
+
     /** 一条规则在 DiskStatePacket 里的单行文本；字段顺序与客户端解析保持一致。 */
     static String ruleLine(PathRule rule) {
         return rule.id() + '\t' + (rule.enabled() ? "1" : "0") + '\t' + rule.priority()
-                + '\t' + rule.destination() + '\t' + rule.template().encode();
+                + '\t' + rule.destination()
+                + '\t' + PathRulePath.encode(rule.destinationPath())
+                + '\t' + (rule.isSpecial() ? rule.special().encode() : "")
+                + '\t' + rule.template().encode();
     }
 
     /**
@@ -261,12 +579,7 @@ public final class PathRuleStore extends SavedData {
         return sb.toString();
     }
 
-    private static PlayerDisk resolveDisk(PlayerDiskStore store, DeviceSlots device, UUID playerId) {
-        if (device.card().isEmpty()) return null;
-        UUID cardId = StorageCardItem.ensureDiskId(device.card());
-        store.adoptLegacyDisk(playerId, cardId);
-        return store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
-    }
+    // ---------------------------------------------------------------- 目标校验
 
     /**
      * 目标必须是磁盘里真实存在、且不在回收站树里的文件夹。
@@ -274,7 +587,7 @@ public final class PathRuleStore extends SavedData {
      * <p>回收站内的文件夹仍在磁盘结构里（{@code isFolder} 为真），但往里入库的文件会随回收站
      * 一起被清掉，所以这里连同祖先链一起排除。
      */
-    static boolean isUsableFolder(PlayerDisk disk, String path) {
+    public static boolean isUsableFolder(PlayerDisk disk, String path) {
         if (disk == null || path == null || !disk.isFolder(path)) {
             return false;
         }
@@ -287,14 +600,17 @@ public final class PathRuleStore extends SavedData {
             if (folder == null) {
                 return false;
             }
+            if (DiskFolder.ROOT_ID.equals(cursor)) {
+                return true;
+            }
             cursor = folder.parentId();
         }
-        return true;
+        return false;
     }
 
     /**
-     * 规范化目标文件夹 id：{@code /} 与设备根 id 都表示根目录，其余只接受单段安全 id。
-     * 回收站不是合法目的地，会被下面显式拒绝。
+     * 规范化目标文件夹 id：{@code /} 与设备根 id 都表示根目录，其余只接受安全 id 段。
+     * 回收站/玩家名虚拟目录不是合法目的地，会被显式拒绝。
      */
     public static String sanitizePath(String raw) {
         if (raw == null || raw.isBlank() || raw.length() > MAX_PATH) return null;
@@ -313,105 +629,345 @@ public final class PathRuleStore extends SavedData {
         return canonical.length() == 0 ? DiskFolder.ROOT_ID : canonical.toString();
     }
 
-    @Override public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+    // ---------------------------------------------------------------- 持久化
+
+    @Override
+    public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+        tag.putInt(TAG_VERSION, FORMAT_VERSION);
         CompoundTag all = new CompoundTag();
-        Set<UUID> playerIds = new LinkedHashSet<>(rules.keySet());
-        playerIds.addAll(automatic.keySet());
-        playerIds.addAll(revisions.keySet());
-        playerIds.addAll(idSequences.keySet());
-        for (UUID playerId : playerIds) {
-            List<PathRule> playerRules = rules.getOrDefault(playerId, List.of());
-            CompoundTag player = new CompoundTag();
-            player.putBoolean("automatic", automatic(playerId));
-            player.putInt("revision", revision(playerId));
-            player.putInt("sequence", idSequences.getOrDefault(playerId, 0));
-            int count = Math.min(MAX_RULES + 1, playerRules.size());
-            player.putInt("count", count);
+        for (Map.Entry<UUID, ChipRules> entry : chips.entrySet()) {
+            UUID chipId = entry.getKey();
+            ChipRules chip = entry.getValue();
+            CompoundTag chipTag = new CompoundTag();
+            chipTag.putBoolean("initialized", chip.initialized);
+            chipTag.putString("initMode", chip.initMode);
+            chipTag.putBoolean("automatic", chip.automatic);
+            chipTag.putBoolean("autoCreate", chip.autoCreateFolders);
+            chipTag.putInt("revision", chip.revision);
+            chipTag.putInt("sequence", chip.sequence);
+            int count = Math.min(MAX_RULES + 2, chip.rules.size());
+            chipTag.putInt("count", count);
             for (int i = 0; i < count; i++) {
-                PathRule r = playerRules.get(i);
+                PathRule r = chip.rules.get(i);
                 CompoundTag item = new CompoundTag();
                 item.putString("id", r.id());
                 item.putBoolean("enabled", r.enabled());
                 item.putString("template", r.template().encode());
                 item.putString("destination", r.destination());
+                item.putString("path", PathRulePath.encode(r.destinationPath()));
+                if (r.isSpecial()) {
+                    item.putString("special", r.special().encode());
+                }
+                item.putInt("priority", r.priority());
+                chipTag.put("r" + i, item);
+            }
+            all.put(chipId.toString(), chipTag);
+        }
+        tag.put(TAG_CHIPS, all);
+        tag.put(TAG_LEGACY_PLAYERS, saveLegacy());
+        return tag;
+    }
+
+    private CompoundTag saveLegacy() {
+        CompoundTag all = new CompoundTag();
+        for (Map.Entry<UUID, LegacyRules> entry : legacy.entrySet()) {
+            UUID playerId = entry.getKey();
+            LegacyRules old = entry.getValue();
+            CompoundTag player = new CompoundTag();
+            player.putBoolean("automatic", old.automatic);
+            player.putInt("sequence", old.sequence);
+            int count = Math.min(MAX_RULES + 1, old.rules.size());
+            player.putInt("count", count);
+            for (int i = 0; i < count; i++) {
+                PathRule r = old.rules.get(i);
+                CompoundTag item = new CompoundTag();
+                item.putString("id", r.id());
+                item.putBoolean("enabled", r.enabled());
+                item.putString("template", r.template().encode());
+                item.putString("destination", r.destination());
+                item.putString("path", PathRulePath.encode(r.destinationPath()));
                 item.putInt("priority", r.priority());
                 player.put("r" + i, item);
             }
             all.put(playerId.toString(), player);
         }
-        tag.put("players", all);
-        return tag;
+        return all;
     }
 
     private static PathRuleStore load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         PathRuleStore store = new PathRuleStore();
-        CompoundTag all = tag.getCompound("players");
-        for (String key : all.getAllKeys()) try {
-            UUID id = UUID.fromString(key);
-            CompoundTag player = all.getCompound(key);
-            int count = Math.min(MAX_RULES + 1, Math.max(0, player.getInt("count")));
-            List<PathRule> list = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            String rootDestination = DiskFolder.ROOT_ID;
-            int sequence = Math.max(0, player.getInt("sequence"));
-            for (int i = 0; i < count; i++) {
-                CompoundTag item = player.getCompound("r" + i);
-                PathRuleTemplate template = PathRuleTemplate.decode(item.getString("template"));
-                String destination = sanitizePath(item.getString("destination"));
-                int priority = item.getInt("priority");
-                String ruleId = item.getString("id");
-                boolean enabled = !item.contains("enabled") || item.getBoolean("enabled");
-                if (PathRule.ROOT_ID.equals(ruleId)) {
-                    // 兜底规则的目标单独保存；模板/优先级/启用状态一律以服务端固定值为准。
-                    if (destination != null) {
-                        rootDestination = destination;
-                    }
-                    continue;
-                }
-                if (template == null || !template.hasCondition() || template.name.isBlank()
-                        || template.encode().length() > MAX_ENCODED_TEMPLATE) continue;
-                if (destination == null || DiskFolder.RECYCLE_ID.equals(destination)
-                        || priority < -MAX_PRIORITY || priority > MAX_PRIORITY) continue;
-                if (ruleId.isBlank()) {
-                    do {
-                        sequence++;
-                        ruleId = "r" + sequence;
-                    } while (seen.contains(ruleId));
-                } else if (!ruleId.matches(PathRule.ID_PATTERN) || !seen.add(ruleId)) {
-                    continue;
-                }
-                seen.add(ruleId);
-                if (ruleId.matches("r\\d+")) {
-                    try {
-                        sequence = Math.max(sequence, Integer.parseInt(ruleId.substring(1)));
-                    } catch (NumberFormatException ignored) {
-                        // 合法 id 才走到这里；超长数字就当没有序号，下一次分配从当前值继续。
-                    }
-                }
-                list.add(new PathRule(ruleId, template, destination, priority, enabled));
+        CompoundTag chipTags = tag.getCompound(TAG_CHIPS);
+        for (String key : chipTags.getAllKeys()) {
+            UUID chipId = parseUuid(key);
+            if (chipId == null) {
+                continue;
             }
-            list.sort(Comparator.comparingInt(PathRule::priority).reversed());
-            if (list.size() > MAX_RULES) {
-                list = new ArrayList<>(list.subList(0, MAX_RULES));
+            try {
+                store.chips.put(chipId, loadChip(chipTags.getCompound(key)));
+            } catch (RuntimeException ignored) {
+                // 单枚芯片坏数据只丢弃该芯片，不拖垮整个世界存档。
             }
-            PathRule root = new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE, rootDestination, ROOT_PRIORITY, true);
-            int rootLength = ruleLine(root).length() + 1;
-            int total = rootLength;
-            List<PathRule> withinBudget = new ArrayList<>();
-            for (PathRule rule : list) {
-                int length = ruleLine(rule).length() + 1;
-                if (total + length > MAX_TOTAL_ENCODED_RULES) {
-                    break;
-                }
-                total += length;
-                withinBudget.add(rule);
+        }
+        CompoundTag legacyTags = tag.getCompound(TAG_LEGACY_PLAYERS);
+        for (String key : legacyTags.getAllKeys()) {
+            UUID playerId = parseUuid(key);
+            if (playerId == null) {
+                continue;
             }
-            withinBudget.add(root);
-            store.rules.put(id, List.copyOf(withinBudget));
-            store.automatic.put(id, player.getBoolean("automatic"));
-            store.revisions.put(id, Math.max(0, Math.min(MAX_REVISION, player.getInt("revision"))));
-            store.idSequences.put(id, sequence);
-        } catch (IllegalArgumentException ignored) { }
+            try {
+                store.legacy.put(playerId, loadLegacy(legacyTags.getCompound(key)));
+            } catch (RuntimeException ignored) {
+                // 同上。
+            }
+        }
         return store;
+    }
+
+    private static ChipRules loadChip(CompoundTag tag) {
+        ChipRules chip = new ChipRules();
+        chip.initialized = tag.getBoolean("initialized");
+        chip.initMode = PathRuleSpecial.normalize(tag.getString("initMode"));
+        chip.automatic = tag.getBoolean("automatic");
+        chip.autoCreateFolders = !tag.contains("autoCreate") || tag.getBoolean("autoCreate");
+        chip.revision = clampRevision(tag.getInt("revision"));
+        chip.sequence = Math.max(0, tag.getInt("sequence"));
+        int count = Math.min(MAX_RULES + 2, Math.max(0, tag.getInt("count")));
+        List<PathRule> users = new ArrayList<>();
+        PathRule root = null;
+        PathRule special = null;
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < count; i++) {
+            CompoundTag item = tag.getCompound("r" + i);
+            String ruleId = item.getString("id");
+            String destination = normalizeFolderId(item.getString("destination"));
+            List<String> path = PathRulePath.decode(item.getString("path"));
+            int priority = item.getInt("priority");
+            boolean enabled = !item.contains("enabled") || item.getBoolean("enabled");
+            if (PathRule.ROOT_ID.equals(ruleId)) {
+                if (destination != null) {
+                    root = new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE, destination, ROOT_PRIORITY,
+                            true, null, path == null ? List.of() : path);
+                }
+                continue;
+            }
+            PathRuleSpecial specialMode = PathRuleSpecial.decode(item.getString("special"));
+            if (specialMode != null || PathRule.SPECIAL_ID.equals(ruleId)) {
+                if (specialMode != null) {
+                    special = new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, DiskFolder.ROOT_ID,
+                            SPECIAL_PRIORITY, enabled, specialMode, List.of());
+                }
+                continue;
+            }
+            PathRuleTemplate template = PathRuleTemplate.decode(item.getString("template"));
+            if (template == null || !template.hasCondition() || template.name.isBlank()
+                    || template.encode().length() > MAX_ENCODED_TEMPLATE) {
+                continue;
+            }
+            if (destination == null || destination.isEmpty() || DiskFolder.RECYCLE_ID.equals(destination)
+                    || priority < -MAX_PRIORITY || priority > MAX_PRIORITY) {
+                continue;
+            }
+            if (ruleId.isBlank()) {
+                int sequence = chip.sequence;
+                do {
+                    sequence++;
+                    ruleId = "r" + sequence;
+                } while (seen.contains(ruleId));
+                chip.sequence = sequence;
+            } else if (!ruleId.matches(PathRule.ID_PATTERN) || PathRule.SPECIAL_ID.equals(ruleId)
+                    || !seen.add(ruleId)) {
+                continue;
+            }
+            seen.add(ruleId);
+            if (ruleId.matches("r\\d+")) {
+                try {
+                    chip.sequence = Math.max(chip.sequence, Integer.parseInt(ruleId.substring(1)));
+                } catch (NumberFormatException ignored) {
+                    // 合法 id 才走到这里；超长数字就当没有序号，下一次分配从当前值继续。
+                }
+            }
+            users.add(new PathRule(ruleId, template, destination, priority, enabled, null,
+                    path == null ? List.of() : path));
+        }
+        users.sort(Comparator.comparingInt(PathRule::priority).reversed());
+        if (users.size() > MAX_RULES) {
+            users = new ArrayList<>(users.subList(0, MAX_RULES));
+        }
+        if (special == null && chip.initialized && !chip.initMode.isEmpty()) {
+            special = specialRule(chip.initMode, true);
+        }
+        if (special == null) {
+            // 没有可恢复的特殊规则时不要假装已初始化：规则保留，界面重新要求初始化。
+            chip.initialized = false;
+            chip.initMode = "";
+        } else {
+            chip.initialized = true;
+            if (chip.initMode.isEmpty() && special.special() != null) {
+                chip.initMode = special.special().mode();
+            }
+        }
+        PathRule fixedRoot = root == null ? rootRule(DiskFolder.ROOT_ID, List.of()) : root;
+        int total = ruleLine(fixedRoot).length() + 1;
+        if (special != null) {
+            total += ruleLine(special).length() + 1;
+        }
+        List<PathRule> withinBudget = new ArrayList<>();
+        for (PathRule rule : users) {
+            int length = ruleLine(rule).length() + 1;
+            if (total + length > MAX_TOTAL_ENCODED_RULES) {
+                break;
+            }
+            total += length;
+            withinBudget.add(rule);
+        }
+        if (special != null) {
+            withinBudget.add(special);
+        }
+        withinBudget.add(fixedRoot);
+        chip.rules = List.copyOf(withinBudget);
+        return chip;
+    }
+
+    private static LegacyRules loadLegacy(CompoundTag player) {
+        LegacyRules old = new LegacyRules();
+        old.automatic = player.getBoolean("automatic");
+        old.sequence = Math.max(0, player.getInt("sequence"));
+        int count = Math.min(MAX_RULES + 1, Math.max(0, player.getInt("count")));
+        List<PathRule> list = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String rootDestination = DiskFolder.ROOT_ID;
+        List<String> rootPath = List.of();
+        for (int i = 0; i < count; i++) {
+            CompoundTag item = player.getCompound("r" + i);
+            PathRuleTemplate template = PathRuleTemplate.decode(item.getString("template"));
+            String destination = normalizeFolderId(item.getString("destination"));
+            List<String> path = PathRulePath.decode(item.getString("path"));
+            int priority = item.getInt("priority");
+            String ruleId = item.getString("id");
+            boolean enabled = !item.contains("enabled") || item.getBoolean("enabled");
+            if (PathRule.ROOT_ID.equals(ruleId)) {
+                if (destination != null) {
+                    rootDestination = destination;
+                }
+                if (path != null) {
+                    rootPath = path;
+                }
+                continue;
+            }
+            if (template == null || !template.hasCondition() || template.name.isBlank()
+                    || template.encode().length() > MAX_ENCODED_TEMPLATE) {
+                continue;
+            }
+            if (destination == null || destination.isEmpty() || DiskFolder.RECYCLE_ID.equals(destination)
+                    || priority < -MAX_PRIORITY || priority > MAX_PRIORITY) {
+                continue;
+            }
+            if (ruleId.isBlank()) {
+                do {
+                    old.sequence++;
+                    ruleId = "r" + old.sequence;
+                } while (seen.contains(ruleId));
+            } else if (!ruleId.matches(PathRule.ID_PATTERN) || PathRule.SPECIAL_ID.equals(ruleId)
+                    || !seen.add(ruleId)) {
+                continue;
+            }
+            seen.add(ruleId);
+            if (ruleId.matches("r\\d+")) {
+                try {
+                    old.sequence = Math.max(old.sequence, Integer.parseInt(ruleId.substring(1)));
+                } catch (NumberFormatException ignored) {
+                    // 同上。
+                }
+            }
+            list.add(new PathRule(ruleId, template, destination, priority, enabled, null,
+                    path == null ? List.of() : path));
+        }
+        list.sort(Comparator.comparingInt(PathRule::priority).reversed());
+        if (list.size() > MAX_RULES) {
+            list = new ArrayList<>(list.subList(0, MAX_RULES));
+        }
+        list.add(rootRule(rootDestination, rootPath));
+        old.rootDestination = rootDestination;
+        old.rootPath = rootPath;
+        PathRule fixedRoot = list.get(list.size() - 1);
+        int total = ruleLine(fixedRoot).length() + 1;
+        List<PathRule> withinBudget = new ArrayList<>();
+        for (PathRule rule : list) {
+            if (rule.isRoot()) {
+                continue;
+            }
+            int length = ruleLine(rule).length() + 1;
+            if (total + length > MAX_TOTAL_ENCODED_RULES) {
+                break;
+            }
+            total += length;
+            withinBudget.add(rule);
+        }
+        withinBudget.add(fixedRoot);
+        old.rules = List.copyOf(withinBudget);
+        return old;
+    }
+
+    private static int clampRevision(int revision) {
+        return Math.max(0, Math.min(MAX_REVISION, revision));
+    }
+
+    private static UUID parseUuid(String raw) {
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException malformed) {
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- 测试入口
+
+    void setInitializedForTest(UUID chipId, boolean initialized, String mode) {
+        ChipRules chip = chips.computeIfAbsent(chipId, ignored -> new ChipRules());
+        chip.initialized = initialized;
+        chip.initMode = PathRuleSpecial.normalize(mode);
+    }
+
+    void setAutomaticForTest(UUID chipId, boolean enabled) {
+        chips.computeIfAbsent(chipId, ignored -> new ChipRules()).automatic = enabled;
+    }
+
+    void setAutoCreateForTest(UUID chipId, boolean enabled) {
+        chips.computeIfAbsent(chipId, ignored -> new ChipRules()).autoCreateFolders = enabled;
+    }
+
+    void setRulesForTest(UUID chipId, List<PathRule> playerRules) {
+        ChipRules chip = chips.computeIfAbsent(chipId, ignored -> new ChipRules());
+        List<PathRule> users = userRules(playerRules);
+        PathRule root = rootOf(playerRules);
+        chip.rules = rebuild(chip, users, root);
+        PathRule special = specialOf(playerRules);
+        if (special != null) {
+            chip.rules = insertSpecial(chip.rules, special);
+        }
+    }
+
+    void setRevisionForTest(UUID chipId, int revision) {
+        chips.computeIfAbsent(chipId, ignored -> new ChipRules()).revision = revision;
+    }
+
+    /** 测试旧存档迁移：直接灌入旧格式规则，模拟 loadLegacy 的结果。 */
+    void setLegacyForTest(UUID playerId, boolean automatic, List<PathRule> rules) {
+        LegacyRules old = new LegacyRules();
+        old.automatic = automatic;
+        List<PathRule> list = new ArrayList<>(userRules(rules));
+        list.add(rootOf(rules));
+        old.rules = List.copyOf(list);
+        old.rootDestination = rootOf(rules).destination();
+        old.rootPath = rootOf(rules).destinationPath();
+        legacy.put(playerId, old);
+    }
+
+    boolean hasLegacyForTest(UUID playerId) {
+        return legacy.containsKey(playerId);
+    }
+
+    static PathRuleStore loadForTest(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+        return load(tag, registries);
     }
 }

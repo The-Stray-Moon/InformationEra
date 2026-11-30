@@ -3,6 +3,8 @@ package cc.sighs.informationera.client;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.net.DiskStateHandler;
 import cc.sighs.informationera.server.PathRule;
+import cc.sighs.informationera.server.PathRulePath;
+import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PathRuleTemplate;
 import com.sighs.apricityui.ApricityUI;
@@ -11,16 +13,18 @@ import com.sighs.apricityui.init.Window;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * 路径规则窗口的生命周期与权威状态入口。
  *
  * <p>窗口和资源管理器同级：独立 Document、可拖动/缩放/最大化，不是覆盖在任务栏上的小面板。
- * 服务端每次状态包都会把规则快照送到这里；窗口打开时转交 {@link PathRulesWindowController}，
- * 未打开时也保留最后一份快照，重新开窗立即可用。
+ * 服务端每次状态包都会把当前芯片的规则快照送到这里；窗口打开时转交
+ * {@link PathRulesWindowController}，未打开时也保留最后一份快照，重新开窗立即可用。
  *
- * <p>只有装了 Path Rules Chip 才会打开：芯片是服务端校验规则写入的硬性前提，没有它连保存
- * 都会失败，提前拦住比让玩家白填一遍更好。
+ * <p>状态以芯片身份为核心：换芯片时 chip id 变化，窗口必须丢掉上一枚芯片的草稿和选择，
+ * 重新载入新芯片的规则；空白芯片则先显示初始化方式选择，不自动写入任何规则。
  */
 public final class PathRulesController {
 
@@ -29,7 +33,11 @@ public final class PathRulesController {
     private static PathRulesWindowController window;
     private static boolean viewportHookInstalled;
     private static List<PathRule> lastRules = List.of(defaultRoot());
+    private static UUID lastChipId;
+    private static boolean lastInitialized;
+    private static String lastInitMode = "";
     private static boolean lastAutomatic;
+    private static boolean lastAutoCreate = true;
     private static int lastRevision;
     private static boolean hasSnapshot;
 
@@ -56,7 +64,8 @@ public final class PathRulesController {
         PathRulesWindowController controller = new PathRulesWindowController();
         controller.mount(document);
         window = controller;
-        controller.onServerState(lastRules, lastAutomatic, lastRevision, true, "", "");
+        controller.onServerState(lastChipId, lastInitialized, lastInitMode, lastRules,
+                lastAutomatic, lastAutoCreate, lastRevision, true, "", "");
         // 规则窗口可能先于资源管理器打开：主动问一次权威状态，目录树/候选才有内容。
         DiskClient.requestStatus();
     }
@@ -83,15 +92,27 @@ public final class PathRulesController {
         return window != null;
     }
 
-    /** 服务端状态到达：规则快照 + 自动整理开关 + revision。 */
-    public static void apply(String encoded, boolean automatic, int revision, boolean accepted,
+    /** 服务端状态到达：当前芯片身份、初始化状态、规则快照、两个开关与 revision。 */
+    public static void apply(String encoded, String rawChipId, boolean initialized, String initMode,
+                             boolean automatic, boolean autoCreate, int revision, boolean accepted,
                              String messageKey, String messageArg) {
+        UUID chipId = parseUuid(rawChipId);
+        boolean chipChanged = !Objects.equals(lastChipId, chipId);
+        lastChipId = chipId;
+        lastInitialized = initialized && chipId != null;
+        lastInitMode = PathRuleSpecial.normalize(initMode);
         lastRules = parse(encoded);
         lastAutomatic = automatic;
+        lastAutoCreate = autoCreate;
         lastRevision = Math.max(0, revision);
         hasSnapshot = true;
         if (window != null) {
-            window.onServerState(lastRules, lastAutomatic, lastRevision, accepted, messageKey, messageArg);
+            if (chipChanged) {
+                // 换芯片：先丢弃上一枚芯片的草稿/选择/弹窗，再载入新芯片状态。
+                window.onChipChanged(chipId);
+            }
+            window.onServerState(chipId, lastInitialized, lastInitMode, lastRules, lastAutomatic,
+                    lastAutoCreate, lastRevision, accepted, messageKey, messageArg);
         }
     }
 
@@ -133,8 +154,24 @@ public final class PathRulesController {
         return lastRules;
     }
 
+    static UUID lastChipId() {
+        return lastChipId;
+    }
+
+    static boolean lastInitialized() {
+        return lastInitialized;
+    }
+
+    static String lastInitMode() {
+        return lastInitMode;
+    }
+
     static boolean lastAutomatic() {
         return lastAutomatic;
+    }
+
+    static boolean lastAutoCreate() {
+        return lastAutoCreate;
     }
 
     static int lastRevision() {
@@ -162,12 +199,8 @@ public final class PathRulesController {
         List<PathRule> rules = new ArrayList<>();
         if (encoded != null && !encoded.isEmpty()) {
             for (String line : encoded.split("\n")) {
-                String[] parts = line.split("\t", 5);
-                if (parts.length != 5) {
-                    continue;
-                }
-                PathRuleTemplate template = PathRuleTemplate.decode(parts[4]);
-                if (template == null) {
+                String[] parts = line.split("\t", 7);
+                if (parts.length != 7) {
                     continue;
                 }
                 String id = parts[0];
@@ -177,11 +210,20 @@ public final class PathRulesController {
                 try {
                     boolean enabled = "1".equals(parts[1]);
                     int priority = Integer.parseInt(parts[2]);
-                    String destination = PathRuleStore.sanitizePath(parts[3]);
-                    if (destination == null) {
+                    String destination = parts[3] == null ? "" : parts[3].trim();
+                    List<String> path = PathRulePath.decode(parts[4]);
+                    PathRuleSpecial special = PathRuleSpecial.decode(parts[5]);
+                    PathRuleTemplate template = PathRuleTemplate.decode(parts[6]);
+                    if (path == null || template == null) {
                         continue;
                     }
-                    rules.add(new PathRule(id, template, destination, priority, enabled));
+                    if (special == null && PathRule.SPECIAL_ID.equals(id)) {
+                        continue;
+                    }
+                    if (special != null && !PathRule.SPECIAL_ID.equals(id)) {
+                        continue;
+                    }
+                    rules.add(new PathRule(id, template, destination, priority, enabled, special, path));
                 } catch (NumberFormatException ignored) {
                     // 单条坏数据只丢弃这一条，不影响其它规则。
                 }
@@ -195,6 +237,17 @@ public final class PathRulesController {
             rules.add(defaultRoot());
         }
         return rules;
+    }
+
+    private static UUID parseUuid(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException malformed) {
+            return null;
+        }
     }
 
     private static PathRule defaultRoot() {

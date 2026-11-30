@@ -54,11 +54,13 @@ public final class FileExplorerTrigger {
             preview = document.getElementById("fe-taskbar-preview");
             capture = document.getElementById("fe-taskbar-capture");
             globalGhost = document.getElementById("fe-global-drag-ghost");
+            PathRuleChipInitPrompt.bind(document);
             bind();
             created = true;
         }
         requestStatusOnScreenChange();
         updateTaskbar();
+        PathRuleChipInitPrompt.tick();
         processPreviewHide();
     }
 
@@ -285,6 +287,9 @@ public final class FileExplorerTrigger {
             rulesButton.setAttribute("title", rulesLabel);
         }
         if (!hasChip && PathRulesController.isOpen()) PathRulesController.close();
+        if (!hasChip || !inGameScreen) {
+            PathRuleChipInitPrompt.reset();
+        }
         // 反应炉没了这台设备就不存在了，面板要收起来；卡在不在不影响面板本身——
         // 插卡区就在这个面板里，拿没插卡当关闭条件会把面板一开就关掉。
         if (!hasReactor && StartMenuController.isOpen()) {

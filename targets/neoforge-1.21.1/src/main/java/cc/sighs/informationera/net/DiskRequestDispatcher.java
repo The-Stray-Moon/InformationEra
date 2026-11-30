@@ -5,7 +5,9 @@ import cc.sighs.informationera.disk.DiskService;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
+import cc.sighs.informationera.item.PathRuleChipData;
 import cc.sighs.informationera.item.StorageCardItem;
+import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.util.DeviceSlots;
@@ -56,6 +58,7 @@ public final class DiskRequestDispatcher {
             return;
         }
         DeviceSlots device = store.deviceOf(player.getUUID());
+        ensureChipIdentity(player, store, device);
         OpResult result;
         try {
             result = dispatch(packet, player, store, device);
@@ -103,6 +106,7 @@ public final class DiskRequestDispatcher {
             return;
         }
         DeviceSlots device = store.deviceOf(player.getUUID());
+        ensureChipIdentity(player, store, device);
         PlayerDisk disk = null;
         if (!device.card().isEmpty()) {
             disk = resolveDisk(player, store, device);
@@ -123,7 +127,31 @@ public final class DiskRequestDispatcher {
         return store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
     }
 
-    /** 哪些请求属于「物品 ↔ 信息」的转换，需要量子坍缩反应炉。 */
+    /**
+     * 保证当前设备里的芯片有服务端分配的稳定身份，并把旧存档中该玩家的规则迁到它上面。
+     *
+     * <p>身份只在服务端生成：外部装入的新芯片即使客户端同时提交了任意 chip id，也会在这里
+     * 得到自己的 UUID；之后客户端提交的 chip id 必须与它一致才可能读写规则。
+     */
+    private static void ensureChipIdentity(ServerPlayer player, PlayerDiskStore store, DeviceSlots device) {
+        boolean assigned = !PathRuleChipData.hasUuid(device.pathRuleChip());
+        UUID chipId = PathRuleChipData.ensureUuid(device.pathRuleChip());
+        if (chipId == null) {
+            return;
+        }
+        if (assigned) {
+            store.markPlayerDirty(player.getUUID());
+        }
+        PathRuleStore rules = PathRuleStore.get(player.getServer());
+        if (rules != null) {
+            rules.migrateLegacy(chipId, player.getUUID());
+        }
+    }
+
+    private static UUID installedChipId(DeviceSlots device) {
+        return PathRuleChipData.uuid(device.pathRuleChip());
+    }
+
     private static boolean isConversion(int kind) {
         return kind == RequestType.DEPOSIT
                 || kind == RequestType.WITHDRAW
@@ -147,7 +175,10 @@ public final class DiskRequestDispatcher {
             return OpResult.ok("informationera.msg.opened");
         }
         if (packet.kind() == RequestType.PATH_RULES) {
-            return updatePathRules(player, args);
+            return updatePathRules(player, store, device, args);
+        }
+        if (packet.kind() == RequestType.PATH_RULE_INIT) {
+            return initializePathRules(player, store, device, args);
         }
         if (device.card().isEmpty()) {
             return OpResult.fail("informationera.msg.no_card");
@@ -190,23 +221,67 @@ public final class DiskRequestDispatcher {
     }
 
     /**
-     * 保存规则与自动整理开关。参数格式见 {@link PathRuleRequest}。
+     * 保存规则与自动整理/自动建目录开关。参数格式见 {@link PathRuleRequest}。
      *
-     * <p>结构解析、芯片校验与语义校验（模板、目标文件夹、优先级）都在服务端完成；
-     * 客户端发来的任何内容都不被直接信任。
+     * <p>结构解析、芯片身份校验与语义校验（模板、目标文件夹、优先级）都在服务端完成；
+     * 客户端发来的任何内容都不被直接信任。请求里的 chip id 必须等于设备里当前芯片的身份，
+     * 因此不能借一台设备改写另一枚芯片的规则。
      */
-    private static OpResult updatePathRules(ServerPlayer player, List<String> args) {
+    private static OpResult updatePathRules(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
+                                            List<String> args) {
         PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
         if (parsed == null) {
             return OpResult.fail("informationera.msg.rules_rejected");
+        }
+        UUID installed = installedChipId(device);
+        if (installed == null || !installed.equals(parsed.chipId())) {
+            return OpResult.fail("informationera.msg.rules_chip_mismatch");
         }
         PathRuleStore pathStore = PathRuleStore.get(player.getServer());
         if (pathStore == null) {
             return OpResult.fail("informationera.msg.no_disk");
         }
-        return pathStore.update(player, parsed.enabled(), parsed.revision(), parsed.rootDestination(),
+        pathStore.migrateLegacy(installed, player.getUUID());
+        PlayerDisk disk = resolveDisk(player, store, device);
+        if (disk == null) {
+            return OpResult.fail("informationera.msg.no_disk");
+        }
+        pathStore.fillPaths(installed, disk);
+        return pathStore.update(installed, disk, parsed.enabled(), parsed.autoCreateFolders(),
+                parsed.revision(), parsed.rootDestination(), parsed.rootPath(), parsed.specialEnabled(),
                 parsed.rules())
                 ? OpResult.ok("informationera.msg.rules_saved")
+                : OpResult.fail("informationera.msg.rules_rejected");
+    }
+
+    /**
+     * 初始化空白芯片：只能绑定当前设备里真实安装的芯片，且同一 UUID 重复调用幂等。
+     * 参数：{@code chipId}, {@code mode}（tag/mod/tab/initial）。
+     */
+    private static OpResult initializePathRules(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
+                                                List<String> args) {
+        String rawChipId = arg(args, 0, "");
+        String mode = arg(args, 1, "");
+        UUID requested;
+        try {
+            requested = UUID.fromString(rawChipId.trim());
+        } catch (IllegalArgumentException malformed) {
+            return OpResult.fail("informationera.msg.rules_chip_mismatch");
+        }
+        UUID installed = installedChipId(device);
+        if (installed == null || !installed.equals(requested)) {
+            return OpResult.fail("informationera.msg.rules_chip_mismatch");
+        }
+        if (!PathRuleSpecial.isValid(mode)) {
+            return OpResult.fail("informationera.msg.rules_init_mode");
+        }
+        PathRuleStore pathStore = PathRuleStore.get(player.getServer());
+        if (pathStore == null) {
+            return OpResult.fail("informationera.msg.no_disk");
+        }
+        pathStore.migrateLegacy(installed, player.getUUID());
+        return pathStore.initializeChip(installed, mode)
+                ? OpResult.ok("informationera.msg.rules_initialized")
                 : OpResult.fail("informationera.msg.rules_rejected");
     }
 
@@ -250,6 +325,10 @@ public final class DiskRequestDispatcher {
         else device.setModule(moduleIndex, incoming);
         inventory.setItem(inventoryIndex, current);
         inventory.setChanged();
+        if (pathSlot) {
+            // 新装入的芯片在服务端生成身份；换下来的芯片保留自己的 UUID。
+            ensureChipIdentity(player, store, device);
+        }
         AbstractContainerMenu menu = player.containerMenu;
         if (menu != null) {
             menu.broadcastChanges();
@@ -474,20 +553,27 @@ public final class DiskRequestDispatcher {
     private static void reply(ServerPlayer player, PlayerDisk disk, PlayerDiskStore store, OpResult result) {
         String payload = disk == null ? "" : DiskPayload.encode(DiskCodec.encode(disk));
         PathRuleStore pathStore = PathRuleStore.get(player.getServer());
-        String rules = pathStore == null ? "" : PathRuleStore.wireText(pathStore.rules(player.getUUID()));
-        boolean automatic = pathStore != null && pathStore.automatic(player.getUUID());
-        int revision = pathStore == null ? 0 : pathStore.revision(player.getUUID());
+        UUID chipId = store == null ? null : installedChipId(store.deviceOf(player.getUUID()));
+        PathRuleStore.ChipState chipState = pathStore == null || chipId == null
+                ? new PathRuleStore.ChipState(chipId, false, "", false, true, 0, List.of())
+                : pathStore.state(chipId);
+        String rules = pathStore == null || chipId == null ? "" : PathRuleStore.wireText(chipState.rules());
+        boolean automatic = pathStore != null && chipId != null && pathStore.automatic(chipId);
+        boolean autoCreate = pathStore == null || chipId == null || pathStore.autoCreateFolders(chipId);
+        int revision = pathStore == null || chipId == null ? 0 : pathStore.revision(chipId);
         // 设备插槽每次一并回推：客户端靠它渲染开始菜单、并决定资源管理器按钮是否出现。
         String device = store == null ? "" : store.deviceOf(player.getUUID()).encode(player.registryAccess());
         if (payload == null) {
             // 超过网络字符串预算时绝不发送半截/违规快照；空 payload 让客户端保留上一份镜像，
             // 规则状态仍然照常下发，不能因为磁盘太大就把规则面板清空。
-            NetworkManager.sendToPlayer(DiskStatePacket.of("", device, rules, automatic, revision, false,
+            NetworkManager.sendToPlayer(DiskStatePacket.of("", device, rules, chipId,
+                    chipState.initialized(), chipState.initMode(), automatic, autoCreate, revision, false,
                     "informationera.msg.disk_state_too_large", ""), player);
             return;
         }
-        NetworkManager.sendToPlayer(DiskStatePacket.of(payload, device, rules, automatic, revision, result.isOk(),
-                result.messageKey(), result.arg()), player);
+        NetworkManager.sendToPlayer(DiskStatePacket.of(payload, device, rules, chipId,
+                chipState.initialized(), chipState.initMode(), automatic, autoCreate, revision,
+                result.isOk(), result.messageKey(), result.arg()), player);
     }
 
     private static List<String> tail(List<String> args) {

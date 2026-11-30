@@ -14,12 +14,15 @@ import com.sighs.apricityui.layout.Position;
 import com.sighs.apricityui.layout.Size;
 import cc.sighs.informationera.disk.DiskFolder;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 import static cc.sighs.informationera.client.FileExplorerText.t;
 
@@ -5680,6 +5683,50 @@ public final class FileExplorerController {
         }
     }
 
+    private String enchantmentTextOverlay(VirtualFileSystem.Entry entry, int size) {
+        if (entry.folder || !("medium".equals(viewMode) || "large".equals(viewMode))
+                || entry.itemKey == null || fs == null) {
+            return "";
+        }
+        ItemStack stack = fs.iconStackOf(entry, DiskClient.registryProvider());
+        if (stack.isEmpty()) {
+            return "";
+        }
+        List<String> lines = new ArrayList<>();
+        appendEnchantmentNames(lines, stack.get(DataComponents.ENCHANTMENTS));
+        appendEnchantmentNames(lines, stack.get(DataComponents.STORED_ENCHANTMENTS));
+        if (lines.isEmpty()) {
+            return "";
+        }
+
+        Minecraft minecraft = Minecraft.getInstance();
+        double maxLineWidth = 0.0;
+        for (String line : lines) {
+            maxLineWidth = Math.max(maxLineWidth, minecraft.font.width(line));
+        }
+        double fontSize = EnchantmentOverlayLayout.fontSize(size, lines.size(), maxLineWidth);
+        String lineHeight = String.format(Locale.ROOT, "%.2fpx", fontSize * 1.08);
+        String font = String.format(Locale.ROOT, "%.2fpx", fontSize);
+        StringBuilder html = new StringBuilder("<span class=\"fe-enchantment-overlay\" style=\"font-size:")
+                .append(font).append(";line-height:").append(lineHeight).append("\">");
+        for (String line : lines) {
+            html.append("<span class=\"fe-enchantment-line\">").append(escape(line)).append("</span>");
+        }
+        return html.append("</span>").toString();
+    }
+
+    private static void appendEnchantmentNames(List<String> lines, ItemEnchantments enchantments) {
+        if (enchantments == null || enchantments.isEmpty()) {
+            return;
+        }
+        for (var entry : enchantments.entrySet()) {
+            Holder<net.minecraft.world.item.enchantment.Enchantment> enchantment = entry.getKey();
+            if (enchantment != null) {
+                lines.add(enchantment.value().getFullname(enchantment, entry.getIntValue()).getString());
+            }
+        }
+    }
+
     /** 图标视图单条目片段（供普通渲染与虚拟滚动复用）。 */
     private String gridItemHtml(VirtualFileSystem.Entry entry) {
         int index = renderedEntryList.indexOf(entry);
@@ -5691,7 +5738,8 @@ public final class FileExplorerController {
         if (checkboxes) {
             sb.append("<span class=\"fe-check checkbox\" data-id=\"e").append(index).append("\"></span>");
         }
-        sb.append("<div class=\"fe-icon\">").append(iconFor(entry, iconSize)).append("</div>");
+        sb.append("<div class=\"fe-icon\">").append(iconFor(entry, iconSize))
+          .append(enchantmentTextOverlay(entry, iconSize)).append("</div>");
         sb.append("<div class=\"fe-name\" data-name=\"1\">").append(escape(displayName(entry))).append("</div>");
 
         sb.append("</div>");

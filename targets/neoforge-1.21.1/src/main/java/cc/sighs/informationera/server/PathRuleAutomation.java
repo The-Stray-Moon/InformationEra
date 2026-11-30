@@ -3,7 +3,7 @@ package cc.sighs.informationera.server;
 import cc.sighs.informationera.disk.DiskService;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.PlayerDisk;
-import cc.sighs.informationera.item.ModItems;
+import cc.sighs.informationera.item.PathRuleChipData;
 import cc.sighs.informationera.item.StorageCardItem;
 import cc.sighs.informationera.net.DiskRequestDispatcher;
 import cc.sighs.informationera.util.DeviceSlots;
@@ -103,36 +103,41 @@ public final class PathRuleAutomation {
                 if (want <= 0L) {
                     continue;
                 }
-                ItemStack sample = scan.samples().get(key);
-                PathRule matched = firstMatch(context.rules(), sample, context.disk());
-                if (matched == null) {
-                    continue;
-                }
                 long room = capacity - context.disk().totalQuantity();
                 long amount = Math.min(want, room);
                 if (amount <= 0L) {
                     continue;
                 }
-                String displayName = sample.getHoverName().getString();
+                ItemStack sample = scan.samples().get(key);
                 PlayerDisk disk = context.disk();
+                // 目录解析/创建也必须落在同一份快照里：目标建到一半失败时连同已建目录一起回滚，
+                // 不能留下“规则目录建了但物品没进来”的中间状态。
                 PlayerDisk.Snapshot before = disk.snapshot();
-                long removed = 0L;
+                Match match = firstMatch(context.rules(), sample, disk, context.autoCreateFolders());
+                if (match == null || match.destination() == null) {
+                    // 路由可能已建了部分目录但最终失败：整份回滚，物品留在物品栏。
+                    disk.restore(before);
+                    continue;
+                }
+                String destination = match.destination();
+                String displayName = sample.getHoverName().getString();
+                long[] removed = new long[]{0L};
                 try {
-                    if (!DiskService.depositAll(disk, matched.destination(),
+                    if (!DiskService.depositAll(disk, destination,
                             List.of(new DiskService.Deposit(key, amount, displayName))).isOk()) {
                         disk.restore(before);
                         continue;
                     }
-                    removed = removeArrivals(player, key, amount, previous.slots());
-                    if (removed < amount) {
+                    removeArrivals(player, key, amount, previous.slots(), removed);
+                    if (removed[0] < amount) {
                         // 同一线程内不应发生；真发生就退回多入账的数量，绝不复制物品。
-                        disk.withdraw(key, amount - removed);
+                        disk.withdraw(key, amount - removed[0]);
                     }
-                    changed |= removed > 0L;
+                    changed |= removed[0] > 0L;
                 } catch (RuntimeException failure) {
-                    // 入账成功但还没扣物品栏时出错：用快照撤销入账，物品栏保持原样。
+                    // 入账成功但还没扣物品栏时出错：用快照撤销入账（含新建目录），物品栏保持原样。
                     // 已经扣过物品栏就不再回滚磁盘，避免一边丢物品一边丢库存。
-                    if (removed == 0L) {
+                    if (removed[0] == 0L) {
                         disk.restore(before);
                     }
                     logFailure(player, failure);
@@ -232,51 +237,82 @@ public final class PathRuleAutomation {
         return Math.max(0, currentCount - previousCount);
     }
 
-    private static PathRule firstMatch(List<PathRule> rules, ItemStack sample, PlayerDisk disk) {
+    /**
+     * 首条能安全落点的启用规则。
+     *
+     * <p>普通规则要求模板命中；特殊规则没有可编辑条件，按动态分类路由（没有分类值就落到
+     * 默认目标）；根兜底永远最后，目标失效时回落到磁盘根。自动建目录关闭时，任何不存在的
+     * 目录都让该规则失败并停止继续匹配，物品留在玩家物品栏——不会退化成“交给下一条/兜底规则”。
+     */
+    private static Match firstMatch(List<PathRule> rules, ItemStack sample, PlayerDisk disk,
+                                    boolean autoCreateFolders) {
         if (sample == null || sample.isEmpty()) {
-            return null;
+            return Match.none();
         }
+        PathRuleRouter.ItemFacts facts = null;
         for (PathRule rule : rules) {
             if (!rule.enabled()) {
                 continue;
             }
-            String destination = rule.destination();
-            if (rule.isRoot() && !PathRuleStore.isUsableFolder(disk, destination)) {
-                // 兜底目标被删除/移入回收站时仍然把物品收进磁盘根目录，而不是让规则静默失效。
-                destination = cc.sighs.informationera.disk.DiskFolder.ROOT_ID;
+            if (rule.isRoot()) {
+                String destination = PathRuleRouter.resolveBase(rule, disk, autoCreateFolders);
+                return new Match(destination == null
+                        ? cc.sighs.informationera.disk.DiskFolder.ROOT_ID : destination, false);
             }
-            if (PathRuleStore.isUsableFolder(disk, destination)
-                    && PathRuleMatcher.matches(rule.template(), sample)) {
-                return rule.isRoot() && !destination.equals(rule.destination())
-                        ? new PathRule(rule.id(), rule.template(), destination, rule.priority(), true)
-                        : rule;
+            if (rule.isSpecial()) {
+                if (facts == null) {
+                    facts = PathRuleRouter.factsOf(sample);
+                }
+                String destination = PathRuleRouter.route(rule, facts, disk, autoCreateFolders);
+                return destination == null ? Match.blockedMatch() : new Match(destination, false);
             }
+            if (!PathRuleMatcher.matches(rule.template(), sample)) {
+                continue;
+            }
+            String destination = PathRuleRouter.route(rule, null, disk, autoCreateFolders);
+            return destination == null ? Match.blockedMatch() : new Match(destination, false);
         }
-        return null;
+        return Match.none();
+    }
+
+    private record Match(String destination, boolean blocked) {
+        private static Match none() { return new Match(null, false); }
+        private static Match blockedMatch() { return new Match(null, true); }
     }
 
     private static Context context(ServerPlayer player) {
         UUID playerId = player.getUUID();
         PlayerDiskStore store = PlayerDiskStore.get(player.getServer());
         PathRuleStore ruleStore = PathRuleStore.get(player.getServer());
-        if (store == null || ruleStore == null || !ruleStore.automatic(playerId)
-                || !DiskAccess.canConvert(player)) {
+        if (store == null || ruleStore == null || !DiskAccess.canConvert(player)) {
             return null;
         }
         DeviceSlots device = store.deviceOf(playerId);
-        if (device.card().isEmpty() || device.pathRuleChip().isEmpty()
-                || !device.pathRuleChip().is(ModItems.PATH_RULE_CHIP.get())) {
+        if (device.card().isEmpty() || !PathRuleChipData.isChip(device.pathRuleChip())) {
             return null;
         }
-        List<PathRule> rules = ruleStore.rules(playerId);
-        if (rules.isEmpty()) {
+        boolean identityCreated = !PathRuleChipData.hasUuid(device.pathRuleChip());
+        UUID chipId = PathRuleChipData.ensureUuid(device.pathRuleChip());
+        if (chipId == null) {
+            return null;
+        }
+        if (identityCreated) {
+            store.markPlayerDirty(playerId);
+        }
+        ruleStore.migrateLegacy(chipId, playerId);
+        if (!ruleStore.automatic(chipId)) {
             return null;
         }
         PlayerDisk disk = resolveDisk(store, playerId, device);
         if (disk == null) {
             return null;
         }
-        return new Context(store, device, rules, disk);
+        ruleStore.fillPaths(chipId, disk);
+        List<PathRule> rules = ruleStore.rules(chipId);
+        if (rules.isEmpty()) {
+            return null;
+        }
+        return new Context(store, device, chipId, rules, ruleStore.autoCreateFolders(chipId), disk);
     }
 
     /** 与请求分发共用同一套卡的绑定逻辑；绑定发生时才标脏。 */
@@ -350,8 +386,8 @@ public final class PathRuleAutomation {
      *
      * <p>因此快捷栏到货、物品栏内部移动都不会消耗玩家已有的主物品栏存量。
      */
-    private static long removeArrivals(ServerPlayer player, ItemKey key, long amount,
-                                       Map<Integer, SlotState> previousSlots) {
+    private static void removeArrivals(ServerPlayer player, ItemKey key, long amount,
+                                       Map<Integer, SlotState> previousSlots, long[] removedOut) {
         Inventory inventory = player.getInventory();
         // 先只读地算好每格扣多少：keyOf 可能因为坏组件抛异常，必须在任何 shrink 之前完成。
         List<int[]> removals = new ArrayList<>();
@@ -377,12 +413,12 @@ public final class PathRuleAutomation {
         for (int[] removal : removals) {
             ItemStack stack = inventory.getItem(removal[0]);
             stack.shrink(removal[1]);
+            removedOut[0] += removal[1];
             if (stack.isEmpty()) {
                 inventory.setItem(removal[0], ItemStack.EMPTY);
             }
         }
         inventory.setChanged();
-        return amount - remaining;
     }
 
     private record SlotState(ItemKey key, int count) { }
@@ -396,6 +432,6 @@ public final class PathRuleAutomation {
         }
     }
 
-    private record Context(PlayerDiskStore store, DeviceSlots device,
-                           List<PathRule> rules, PlayerDisk disk) { }
+    private record Context(PlayerDiskStore store, DeviceSlots device, UUID chipId,
+                           List<PathRule> rules, boolean autoCreateFolders, PlayerDisk disk) { }
 }

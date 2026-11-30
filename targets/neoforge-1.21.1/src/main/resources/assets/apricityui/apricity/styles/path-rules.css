@@ -1,0 +1,137 @@
+.pr-chip-info {
+    margin-left: 12px;
+    font-size: 12px;
+    color: var(--fe-text-muted, #a7a9ad);
+    white-space: nowrap;
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pr-rule-special {
+    border-left: 2px solid #8a6bd6;
+}
+
+.pr-badge-special {
+    background: rgba(138, 107, 214, .18);
+    color: #c9b5ff;
+}
+
+.pr-special-mode {
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: rgba(138, 107, 214, .14);
+    color: #e4dbff;
+    font-weight: 600;
+}
+
+.pr-special-default {
+    padding: 6px 0;
+    color: #d8d9dc;
+    font-size: 13px;
+}
+
+.pr-init-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9000;
+}
+
+.pr-init-overlay.open {
+    display: flex;
+}
+
+.pr-init-dialog {
+    display: flex;
+    flex: 0 1 720px;
+    flex-direction: column;
+    width: min(720px, 100%);
+    max-width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.pr-init-body {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.pr-init-desc {
+    margin: 0 0 16px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.pr-init-options {
+    row-gap: 12px;
+}
+
+.pr-init-option {
+    display: block;
+    height: 100%;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.pr-init-option .card-header {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.pr-init-option .card-body {
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.pr-init-option .choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.pr-init-option .choice span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.pr-init-option.selected {
+    outline: 2px solid var(--purple, #8a6bd6);
+    outline-offset: -2px;
+}
+
+.pr-init-option:focus-visible {
+    outline: 2px solid var(--focus, #f0c674);
+    outline-offset: 2px;
+}
+
+.pr-init-mode-note:empty {
+    display: none;
+}
+
+.pr-init-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+    .pr-init-dialog {
+        flex-basis: 560px;
+    }
+}
+
+@media (max-width: 560px) {
+    .pr-init-dialog {
+        width: 100%;
+        flex-basis: 100%;
+    }
+
+    .pr-init-options .col-6 {
+        grid-column: span 12;
+    }
+}

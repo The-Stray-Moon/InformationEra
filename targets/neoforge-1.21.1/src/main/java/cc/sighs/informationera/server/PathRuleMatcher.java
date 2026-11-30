@@ -26,10 +26,27 @@ import java.util.concurrent.ConcurrentHashMap;
 final class PathRuleMatcher {
     private static final long TAB_INDEX_RETRY_MS = 10_000L;
     private static final Map<String, Set<String>> TABS_BY_ITEM = new ConcurrentHashMap<>();
+    private static final Map<String, String> TAB_NAMES = new ConcurrentHashMap<>();
     private static volatile MinecraftServer indexedServer;
     private static volatile long lastTabAttempt;
 
     private PathRuleMatcher() { }
+
+    /** 某个物品所属的创造标签页：tab id → 服务端语言下的显示名（可能为空）。 */
+    static Map<String, String> tabsOf(ResourceLocation itemId) {
+        if (itemId == null) {
+            return Map.of();
+        }
+        Set<String> ids = TABS_BY_ITEM.get(itemId.toString());
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String id : ids) {
+            out.put(id, TAB_NAMES.getOrDefault(id, ""));
+        }
+        return out;
+    }
 
     /**
      * 造一个物品 → 创造标签页的反向索引。
@@ -52,6 +69,7 @@ final class PathRuleMatcher {
             }
             lastTabAttempt = now;
             TABS_BY_ITEM.clear();
+            TAB_NAMES.clear();
             try {
                 CreativeModeTabs.tryRebuildTabContents(
                         player.serverLevel().enabledFeatures(), true, player.registryAccess());
@@ -64,6 +82,7 @@ final class PathRuleMatcher {
                 Collection<ItemStack> displayItems;
                 try {
                     displayItems = entry.getValue().getDisplayItems();
+                    TAB_NAMES.put(tabId, entry.getValue().getDisplayName().getString());
                 } catch (RuntimeException brokenTab) {
                     continue;
                 }

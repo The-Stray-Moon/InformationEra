@@ -7,12 +7,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 路径规则芯片：插进设备的规则槽后，服务端才会保存规则并执行自动归类。
  *
- * <p>芯片本身不存数据——规则放在服务端 SavedData 里，跟着玩家走。芯片只决定「这台设备
- * 是否启用规则」，拔下来就立即停止自动归类。
+ * <p>规则不在芯片物品的 NBT 里重复保存——芯片只携带稳定的身份 UUID，规则集在服务端
+ * SavedData 里按这个 UUID 分片。因此同一枚芯片换玩家/重进世界仍是同一套配置；拔下来后
+ * 自动归类立即停止，但配置不会丢。
  */
 public class PathRuleChipItem extends Item {
 
@@ -24,5 +26,18 @@ public class PathRuleChipItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("item.informationera.path_rule_chip.tooltip")
                 .withStyle(ChatFormatting.GRAY));
+        UUID id = PathRuleChipData.uuid(stack);
+        if (id != null) {
+            tooltip.add(Component.translatable("item.informationera.path_rule_chip.identity", shortId(id))
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        } else {
+            tooltip.add(Component.translatable("item.informationera.path_rule_chip.unbound")
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        }
+    }
+
+    /** 只显示前 8 位；完整 UUID 留在组件与规则状态里。 */
+    public static String shortId(UUID id) {
+        return id == null ? "" : id.toString().substring(0, 8);
     }
 }

@@ -15,6 +15,7 @@ import net.minecraft.core.HolderLookup;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 客户端与服务端之间的唯一通道。
@@ -164,13 +165,25 @@ public final class DiskClient {
     /**
      * 保存自动归类规则与开关；线上格式由 {@link PathRuleRequest} 统一生成。
      *
+     * @param chipId           当前设备里芯片的稳定身份；服务端要求它与真实芯片一致
      * @param revision         面板载入时的服务端版本；过期提交会被整份拒绝
      * @param rootDestination  根目录兜底规则的目标；其它字段由服务端固定
+     * @param rootPath         根目标的恢复名称链
      */
-    public static void updatePathRules(boolean enabled, int revision, String rootDestination,
-                                       List<PathRule> rules) {
+    public static void updatePathRules(UUID chipId, boolean enabled, boolean autoCreateFolders,
+                                       int revision, String rootDestination, List<String> rootPath,
+                                       boolean specialEnabled, List<PathRule> rules) {
         send(new DiskRequestPacket(RequestType.PATH_RULES,
-                PathRuleRequest.encode(enabled, revision, rootDestination, rules)));
+                PathRuleRequest.encode(enabled, autoCreateFolders, revision, chipId, rootDestination,
+                        rootPath, specialEnabled, rules)));
+    }
+
+    /** 初始化当前已装空白芯片；chip id 必须来自服务端下发的设备状态。 */
+    public static void initializePathRuleChip(UUID chipId, String mode) {
+        if (chipId == null || mode == null || mode.isBlank()) {
+            return;
+        }
+        send(new DiskRequestPacket(RequestType.PATH_RULE_INIT, chipId.toString(), mode));
     }
 
     /**
