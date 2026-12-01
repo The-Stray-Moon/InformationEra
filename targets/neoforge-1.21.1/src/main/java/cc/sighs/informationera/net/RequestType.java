@@ -42,6 +42,8 @@ public final class RequestType {
     public static final int PATH_RULES = 16;
     /** Initialize the currently installed blank chip with one dynamic categorization mode. */
     public static final int PATH_RULE_INIT = 17;
+    /** Confirm a pending "drain stock with multiple aliases" withdraw ticket. */
+    public static final int WITHDRAW_CONFIRM = 18;
 
     private RequestType() {
     }

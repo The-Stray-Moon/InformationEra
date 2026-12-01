@@ -31,6 +31,49 @@
     font-size: 13px;
 }
 
+.fe-ui .pr-special-mode-options.segmented {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+    margin: 4px 0 8px;
+}
+
+.fe-ui .pr-special-mode-option.segmented-item {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+    white-space: nowrap;
+}
+
+.pr-special-auto-row {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+}
+
+.pr-init-auto-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 0 2px;
+    cursor: pointer;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.pr-init-auto-row input {
+    margin-top: 2px;
+    flex: 0 0 auto;
+}
+
+.pr-init-auto-help {
+    padding: 0 0 12px;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
 .pr-init-overlay {
     display: none;
     position: fixed;
@@ -66,6 +109,7 @@
 
 .pr-init-options {
     row-gap: 12px;
+    padding-bottom: 24px;
 }
 
 .pr-init-option {
@@ -93,7 +137,8 @@
     cursor: pointer;
 }
 
-.pr-init-option .choice span {
+.pr-init-option .choice span,
+.pr-init-option-label {
     min-width: 0;
     overflow-wrap: anywhere;
 }
@@ -108,15 +153,22 @@
     outline-offset: 2px;
 }
 
-.pr-init-mode-note:empty {
-    display: none;
-}
-
 .pr-init-actions {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
     flex-wrap: wrap;
+}
+
+/* 页面全局的 * { user-select: none !important } 会挡住说明文字的选择；
+   初始化弹窗的标题、说明和选项文字需要可读且可选中。 */
+.pr-init-dialog .modal-title,
+.pr-init-desc,
+.pr-init-option-label,
+.pr-init-option .card-body p,
+.pr-init-option small,
+.pr-init-mode-note {
+    user-select: text !important;
 }
 
 @media (max-width: 900px) {
@@ -126,12 +178,50 @@
 }
 
 @media (max-width: 560px) {
+    /* 主题的 .t01-ore-theme .modal-backdrop 带 24px 内边距（0,2,0），
+       单类选择器压不住；body 同时带 t01-ore-theme/fe-ui，这里用复合类提到 0,3,0。 */
+    .t01-ore-theme.fe-ui .pr-init-overlay {
+        padding: 8px;
+    }
+
     .pr-init-dialog {
         width: 100%;
         flex-basis: 100%;
     }
 
+    /* 基础规则的 margin 简写会盖住低特异性的 margin-bottom 长写。 */
+    .t01-ore-theme.fe-ui .pr-init-desc {
+        margin: 0 0 8px;
+        font-size: 13px;
+    }
+
+    /* AUI 的最大滚动会多走一截；去掉 body 下内边距、收紧 footer 上下的这段空间，
+       末卡在滚动到底时才能整卡落在 body 可视区内。 */
+    .t01-ore-theme.fe-ui .pr-init-body {
+        padding: 8px 16px 0;
+    }
+
+    .t01-ore-theme.fe-ui .pr-init-actions {
+        padding: 8px 16px;
+    }
+
     .pr-init-options .col-6 {
         grid-column: span 12;
+    }
+
+    .pr-init-option .card-header {
+        min-height: 36px;
+        padding: 8px 12px;
+    }
+
+    .pr-init-option .card-body {
+        padding: 8px 12px;
+        font-size: 12px;
+        line-height: 1.25;
+    }
+
+    .pr-init-actions .button {
+        width: auto;
+        flex: 1 1 0;
     }
 }

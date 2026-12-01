@@ -219,6 +219,95 @@ class PathRuleRouterTest {
     }
 
     @Test
+    void specialCategoryTreeUsesTheSelectedBaseInsteadOfTheRootFallbackDestination() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        String customRoot = create(disk, DiskFolder.ROOT_ID, "Custom Root");
+        assertNotNull(customRoot);
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.MOD, true, true);
+
+        String destination = PathRuleRouter.route(special,
+                facts(Set.of(), "minecraft", Map.of(), "Stone"), disk, true);
+
+        assertNotNull(destination);
+        DiskFolder category = disk.folder(destination);
+        assertNotNull(category);
+        assertEquals("minecraft", category.name());
+        DiskFolder auto = disk.folder(category.parentId());
+        assertNotNull(auto);
+        assertEquals(PathRuleRouter.AUTO_CATEGORIZATION_FOLDER, auto.name());
+        assertEquals(DiskFolder.ROOT_ID, auto.parentId(),
+                "the special base is the disk root, not the root fallback destination");
+        assertTrue(disk.childrenOf(customRoot).isEmpty());
+    }
+
+    @Test
+    void specialBaseWithoutTheAutoFolderStaysDirectlyUnderTheDiskRoot() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.MOD, true, false);
+
+        String destination = PathRuleRouter.route(special,
+                facts(Set.of(), "minecraft", Map.of(), "Stone"), disk, true);
+
+        assertNotNull(destination);
+        DiskFolder folder = disk.folder(destination);
+        assertNotNull(folder);
+        assertEquals("minecraft", folder.name());
+        assertEquals(DiskFolder.ROOT_ID, folder.parentId());
+    }
+
+    @Test
+    void missingAutoFolderFailsSafelyWhenCreationIsOff() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.MOD, true, true);
+
+        assertNull(PathRuleRouter.route(special,
+                facts(Set.of(), "minecraft", Map.of(), "Stone"), disk, false));
+
+        String auto = create(disk, DiskFolder.ROOT_ID, PathRuleRouter.AUTO_CATEGORIZATION_FOLDER);
+        assertNotNull(auto);
+        PathRuleRouter.ItemFacts facts = facts(Set.of(), "minecraft", Map.of(), "Stone");
+        String destination = PathRuleRouter.route(special, facts, disk, false);
+        assertNull(destination, "the category folder itself still does not exist");
+
+        String minecraft = create(disk, auto, "minecraft");
+        assertNotNull(minecraft);
+        assertEquals(minecraft, PathRuleRouter.route(special, facts, disk, false));
+    }
+
+    @Test
+    void noCreativeTabFallbackFollowsTheSelectedSpecialBase() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.TAB, true, true);
+        PathRuleRouter.ItemFacts facts = tabFacts("minecraft:written_book",
+                Map.of("minecraft:search", "Search Items"), Set.of(), Map.of(), true);
+
+        String destination = PathRuleRouter.route(special, facts, disk, true);
+
+        assertNotNull(destination);
+        DiskFolder fallback = disk.folder(destination);
+        assertNotNull(fallback);
+        assertEquals(PathRuleRouter.NO_CREATIVE_TAB_FOLDER, fallback.name());
+        DiskFolder auto = disk.folder(fallback.parentId());
+        assertNotNull(auto);
+        assertEquals(PathRuleRouter.AUTO_CATEGORIZATION_FOLDER, auto.name());
+        assertEquals(DiskFolder.ROOT_ID, auto.parentId());
+    }
+
+    @Test
+    void routeWithoutACategoryValueUsesTheSelectedSpecialBase() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.INITIAL, true, true);
+
+        String destination = PathRuleRouter.route(special,
+                facts(Set.of(), "minecraft", Map.of(), "123"), disk, true);
+
+        assertNotNull(destination);
+        DiskFolder auto = disk.folder(destination);
+        assertNotNull(auto);
+        assertEquals(PathRuleRouter.AUTO_CATEGORIZATION_FOLDER, auto.name());
+    }
+
+    @Test
     void routeWithoutACategoryValueFallsBackToTheBaseDestination() {
         PlayerDisk disk = new PlayerDisk("Test Disk");
         PathRule special = PathRuleStore.specialRule(PathRuleSpecial.initial(), true);

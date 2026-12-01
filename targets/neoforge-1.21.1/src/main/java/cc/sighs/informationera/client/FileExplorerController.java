@@ -215,6 +215,10 @@ public final class FileExplorerController {
     private final Set<String> collapsedGroups = new HashSet<>();
     private boolean groupDialogOpen = false;
     private String groupDialogTyped = "";
+    /** 「取出并移出库存」确认框：同一时刻最多一个，票据由服务端一次性校验。 */
+    private boolean withdrawAliasOpen = false;
+    private String withdrawAliasTicket = "";
+    private String withdrawAliasKeepFileId = "";
     private boolean showExtensions = true;
     private String searchQuery = "";
     private int lastClickedIndex = -1;
@@ -338,6 +342,7 @@ public final class FileExplorerController {
         hideTooltip();
         closeContextMenu();
         closeColumnManager();
+        closeWithdrawAliasPrompt();
         filterPanel.closeDialogs();
         // 只有“最近一次被玩家亲手调整过几何”的窗口才有资格改写持久化记录：
         // 关掉一个没动过的旧窗口不能把玩家刚调好的位置覆盖回去。
@@ -787,6 +792,17 @@ public final class FileExplorerController {
             }
         });
 
+        // 取出确认框：点遮罩或按 Esc 等价于取消，立即关框并作废服务端票据。
+        Element withdrawOverlay = document.getElementById("fe-withdraw-alias-overlay");
+        if (withdrawOverlay != null) {
+            withdrawOverlay.addEventListener("click", e -> cancelWithdrawAliasPrompt());
+        }
+        document.addEventListener("keydown", e -> {
+            if (e instanceof KeyEvent ke && "Escape".equalsIgnoreCase(ke.key) && withdrawAliasOpen) {
+                cancelWithdrawAliasPrompt();
+            }
+        });
+
         // 筛选条件弹窗、模板选择弹窗与保存模板命名弹窗的关闭/遮罩/Esc 由可复用组件统一绑定。
         filterPanel.bindDialogs();
 
@@ -956,6 +972,8 @@ public final class FileExplorerController {
         return hit.closest(".fe") != null
                 || hit.closest(".fe-ctx-menu") != null
                 || hit.closest(".fe-conflict-dialog") != null
+                || hit.closest(".fe-withdraw-alias-dialog") != null
+                || hit.closest(".fe-withdraw-alias-overlay") != null
                 || hit.closest(".fe-properties-dialog") != null
                 || hit.closest(".fe-columns-dialog") != null
                 || hit.closest(".fe-columns-overlay") != null
@@ -977,8 +995,9 @@ public final class FileExplorerController {
             if (!(e instanceof KeyEvent ke)) {
                 return;
             }
-            // 列选择 / 筛选条件 / 模板命名 / 分组依据是模态对话框：键盘操作不能再落到背后的文件列表。
-            if (columnManagerOpen || filterPanel.isDialogOpen() || filterPanel.isSaveDialogOpen() || groupDialogOpen) {
+            // 列选择 / 筛选条件 / 模板命名 / 分组依据 / 取出确认是模态对话框：键盘操作不能再落到背后的文件列表。
+            if (withdrawAliasOpen || columnManagerOpen || filterPanel.isDialogOpen()
+                    || filterPanel.isSaveDialogOpen() || groupDialogOpen) {
                 return;
             }
             String key = ke.key;
@@ -2353,6 +2372,10 @@ public final class FileExplorerController {
         }
         if (diskChanged || folderChanged) {
             closeColumnManager();
+            if (diskChanged) {
+                // 换卡后旧票据一定失效；不必等玩家点确认才报错。
+                closeWithdrawAliasPrompt();
+            }
             applyViewState(ExplorerPreferences.viewState(currentKey), false);
         }
         selected.clear();
@@ -5614,6 +5637,105 @@ public final class FileExplorerController {
         }
     }
 
+    // ---------- 取出并移出库存确认 ----------
+
+    /**
+     * 服务端判定这次取出会清空多个文件别名时，弹出唯一一个确认框。
+     *
+     * <p>三个选择都提交给服务端：移除全部别名、保留点选文件（数量显示 0）或取消。
+     * 确认框使用与命名冲突框相同的 AUI 模态组件与按钮样式，不另造一套。
+     */
+    void showWithdrawAliasPrompt(String ticket, int aliasCount, WithdrawAliasPrompt.Pending context) {
+        if (document == null || ticket == null || ticket.isEmpty() || context == null) {
+            return;
+        }
+        if (withdrawAliasOpen) {
+            return;
+        }
+        // 另一个窗口可能还开着旧确认框；先全部收起，保证屏幕上只有一个。
+        FileExplorerWindow.discardWithdrawAliasPrompts();
+        Element dialog = document.getElementById("fe-withdraw-alias-dialog");
+        Element overlay = document.getElementById("fe-withdraw-alias-overlay");
+        Element title = document.getElementById("fe-withdraw-alias-title");
+        Element body = document.getElementById("fe-withdraw-alias-body");
+        Element actions = document.getElementById("fe-withdraw-alias-actions");
+        if (dialog == null || overlay == null || actions == null) {
+            return;
+        }
+        withdrawAliasOpen = true;
+        withdrawAliasTicket = ticket;
+        withdrawAliasKeepFileId = context.fileId;
+        if (title != null) {
+            title.setTextContent(t("informationera.fe.withdraw_alias_title"));
+        }
+        if (body != null) {
+            body.setTextContent(t("informationera.fe.withdraw_alias_message",
+                    context.name, String.valueOf(context.count), String.valueOf(aliasCount)));
+        }
+        actions.setInnerHTML("");
+        appendWithdrawAliasButton(actions, t("informationera.fe.withdraw_alias_cancel"),
+                () -> confirmWithdrawAlias("cancel"));
+        appendWithdrawAliasButton(actions, t("informationera.fe.withdraw_alias_keep", context.name),
+                () -> confirmWithdrawAlias("keep"));
+        appendWithdrawAliasButton(actions,
+                t("informationera.fe.withdraw_alias_remove_all", String.valueOf(aliasCount)),
+                () -> confirmWithdrawAlias("remove"));
+        Size viewport = document.getViewportSize();
+        double width = 520;
+        double left = Math.max(8, (viewport.width() - width) / 2);
+        double top = Math.max(8, (viewport.height() - 300) / 2);
+        dialog.setInlineStyleProperty("left", px(left));
+        dialog.setInlineStyleProperty("top", px(top));
+        dialog.setInlineStyleProperty("display", "flex");
+        overlay.setInlineStyleProperty("display", "block");
+    }
+
+    private void appendWithdrawAliasButton(Element actions, String label, Runnable action) {
+        Element btn = document.createElement("button");
+        btn.setAttribute("class", "fe-conflict-btn button button-normal button-small");
+        btn.setTextContent(label);
+        btn.addEventListener("click", e -> action.run());
+        actions.appendChild(btn);
+    }
+
+    /** 提交确认；关框与发送是同一个动作，双击不会再发第二次。 */
+    private void confirmWithdrawAlias(String choice) {
+        if (!withdrawAliasOpen) {
+            return;
+        }
+        String ticket = withdrawAliasTicket;
+        String keepFileId = withdrawAliasKeepFileId;
+        closeWithdrawAliasPrompt();
+        DiskClient.confirmWithdrawAlias(ticket, choice,
+                "keep".equals(choice) ? keepFileId : "");
+    }
+
+    /** 取消/遮罩/Esc 等价于取消：服务端丢弃票据，磁盘不发生任何变化。 */
+    private void cancelWithdrawAliasPrompt() {
+        confirmWithdrawAlias("cancel");
+    }
+
+    /** 收起确认框但不发送确认；关闭窗口、换盘时用。 */
+    void discardWithdrawAliasPrompt() {
+        closeWithdrawAliasPrompt();
+    }
+
+    private void closeWithdrawAliasPrompt() {
+        if (document != null) {
+            Element dialog = document.getElementById("fe-withdraw-alias-dialog");
+            Element overlay = document.getElementById("fe-withdraw-alias-overlay");
+            if (dialog != null) {
+                dialog.setInlineStyleProperty("display", "none");
+            }
+            if (overlay != null) {
+                overlay.setInlineStyleProperty("display", "none");
+            }
+        }
+        withdrawAliasOpen = false;
+        withdrawAliasTicket = "";
+        withdrawAliasKeepFileId = "";
+    }
+
     /** 替换：只替换当前列出的冲突项，其余无冲突项照常执行。 */
     private void resolveConflictReplace() {
         List<String> replaceNames = new ArrayList<>(conflictNames);
@@ -6143,7 +6265,7 @@ public final class FileExplorerController {
             setStatus(t("informationera.msg.not_enough", entry.name));
             return;
         }
-        DiskClient.withdrawToInventory(entry.itemKey, 0L);
+        DiskClient.withdrawToInventory(entry.itemKey, 0L, entry.id);
     }
 
     private void hideTooltip() {
@@ -6428,7 +6550,7 @@ public final class FileExplorerController {
         }
         // <item> 自己永远只按 16px 画（内建的 iconScale 只认真槽，这里不用槽），所以直接对元素做
         // CSS 缩放：AUI 支持 transform / transform-origin，以盒子中心为原点放大，图标正好居中。
-        String label = entry.count > 1L ? ItemStacks.overlayText(entry.count) : null;
+        String label = entry.count == 1L ? null : ItemStacks.overlayText(entry.count);
         StringBuilder sb = new StringBuilder();
         sb.append("<span class=\"fe-item-icon\" data-icon-for=\"").append(escapeAttr(entry.id))
           .append("\" style=\"width:").append(size).append("px;height:").append(size).append("px\">");

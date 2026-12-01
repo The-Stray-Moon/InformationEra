@@ -28,7 +28,10 @@ public final class PathRuleChipInitPrompt {
     private static Element confirm;
     private static Element cancel;
     private static Element note;
+    private static Element autoFolder;
+    private static Element autoFolderRow;
 
+    private static boolean useAutoCategorizationFolder = true;
     private static boolean bound;
     private static boolean open;
     private static boolean saving;
@@ -56,6 +59,8 @@ public final class PathRuleChipInitPrompt {
         confirm = doc.getElementById("fe-chip-init-confirm");
         cancel = doc.getElementById("fe-chip-init-cancel");
         note = doc.getElementById("fe-chip-init-mode-note");
+        autoFolder = doc.getElementById("fe-chip-init-auto-folder");
+        autoFolderRow = doc.getElementById("fe-chip-init-auto-row");
         if (overlay != null) {
             overlay.setTopLayer(true);
             consumeNative(overlay);
@@ -83,6 +88,18 @@ public final class PathRuleChipInitPrompt {
             option.addEventListener("click", e -> {
                 e.stopPropagation();
                 selectMode(option.getAttribute("data-mode"));
+            });
+        }
+        if (autoFolderRow != null) {
+            consumeNative(autoFolderRow);
+        }
+        if (autoFolder != null) {
+            consumeNative(autoFolder);
+            // 整行是 <label>，点行会经默认行为再点一次内部 checkbox；只跟 change，
+            // 避免同时处理行点击导致同一枚芯片的基准被切换两次。
+            autoFolder.addEventListener("change", e -> {
+                e.stopPropagation();
+                useAutoCategorizationFolder = autoFolder.isChecked();
             });
         }
         localize();
@@ -205,6 +222,7 @@ public final class PathRuleChipInitPrompt {
         StartMenuController.close();
         localize();
         selectMode(PathRuleSpecial.TAG);
+        setUseAutoCategorizationFolder(true);
         setNote("");
         setConfirmEnabled(true);
         if (overlay != null) {
@@ -254,7 +272,7 @@ public final class PathRuleChipInitPrompt {
         savingSince = System.currentTimeMillis();
         setConfirmEnabled(false);
         setNote(FileExplorerText.t("informationera.rules.init_saving"));
-        DiskClient.initializePathRuleChip(chipId, mode);
+        DiskClient.initializePathRuleChip(chipId, mode, useAutoCategorizationFolder);
     }
 
     private static void selectMode(String mode) {
@@ -271,8 +289,15 @@ public final class PathRuleChipInitPrompt {
                 option.getClassList().add("selected");
             }
         }
-        PathRuleSpecial special = PathRuleSpecial.decode(normalized);
-        setNote(special == null ? "" : FileExplorerText.t(special.helpKey()));
+        // Each option already keeps its explanation inside its card; reserve the status alert for errors/save feedback.
+        setNote("");
+    }
+
+    private static void setUseAutoCategorizationFolder(boolean enabled) {
+        useAutoCategorizationFolder = enabled;
+        if (autoFolder != null) {
+            autoFolder.setChecked(enabled);
+        }
     }
 
     private static String selectedMode() {
@@ -305,6 +330,10 @@ public final class PathRuleChipInitPrompt {
                 FileExplorerText.t("informationera.rules.special.tab_help"));
         setText(document.getElementById("fe-chip-init-help-initial"),
                 FileExplorerText.t("informationera.rules.special.initial_help"));
+        setText(document.getElementById("fe-chip-init-auto-label"),
+                FileExplorerText.t("informationera.rules.special.auto_folder_label"));
+        setText(document.getElementById("fe-chip-init-auto-help"),
+                FileExplorerText.t("informationera.rules.special.auto_folder_help"));
     }
 
     private static void setConfirmEnabled(boolean enabled) {
@@ -331,7 +360,9 @@ public final class PathRuleChipInitPrompt {
 
     private static void setNote(String text) {
         if (note != null) {
-            note.setTextContent(text == null ? "" : text);
+            String value = text == null ? "" : text;
+            note.setTextContent(value);
+            note.setInlineStyleProperty("display", value.isBlank() ? "none" : "block");
         }
     }
 

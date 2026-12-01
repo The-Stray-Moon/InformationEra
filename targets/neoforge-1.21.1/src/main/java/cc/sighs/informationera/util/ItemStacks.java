@@ -110,14 +110,20 @@ public final class ItemStacks {
     /**
      * 构造用于界面展示的物品栈：数量夹到堆叠上限，真实数量通过返回值之外的
      * 覆盖文本单独呈现（见 {@link #overlayText(long)}）。
+     *
+     * <p>库存为 0 的文件仍然保留在磁盘里，必须能画出物品图标；因此展示栈至少给 1 个，
+     * 由角标显示真实的 0。
      */
     public static ItemStack displayStackOf(ItemKey key, long count, HolderLookup.Provider registries) {
-        return stackOf(key, count, registries);
+        return stackOf(key, Math.max(1L, count), registries);
     }
 
-    /** 数量角标文本：1 个时不显示，超过一万用「万」缩写，避免角标撑破图标。 */
+    /** 数量角标文本：0 个也显示，1 个不显示，超过一万用「万」缩写，避免角标撑破图标。 */
     public static String overlayText(long count) {
-        if (count <= 1L) {
+        if (count <= 0L) {
+            return "0";
+        }
+        if (count == 1L) {
             return null;
         }
         if (count < 10_000L) {

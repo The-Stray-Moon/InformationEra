@@ -21,8 +21,8 @@ import java.util.UUID;
  * 模型不碰 DOM，便于直接测试增删/复制/移动/撤销/脏状态、换芯片清状态与服务端快照合并策略。
  *
  * <p>根目录兜底规则不在 {@link #rules()} 里：它永远存在、永远最后，目标单独保存。
- * 初始化产生的特殊规则也不在用户规则列表里，只保留 {@link #specialEnabled()}；
- * 它的条件/目标/优先级由服务端固定，客户端不能编辑。
+ * 初始化产生的特殊规则也不在用户规则列表里，只保留分类方式、分类树基准与启用状态；
+ * 它的条件/目标/优先级由服务端固定，分类方式与基准可由玩家修改。
  */
 final class PathRuleDraftModel {
 
@@ -72,6 +72,7 @@ final class PathRuleDraftModel {
     private boolean automatic;
     private boolean autoCreateFolders = true;
     private boolean specialEnabled = true;
+    private boolean specialUseAutoCategorizationFolder;
     private int revision;
     private String baseSignature = "";
     private final Deque<Snapshot> undoStack = new ArrayDeque<>();
@@ -84,10 +85,11 @@ final class PathRuleDraftModel {
         rules.clear();
         this.chipId = chipId;
         this.initialized = initialized;
-        this.initMode = PathRuleSpecial.normalize(initMode);
+        String mode = PathRuleSpecial.normalize(initMode);
         String root = rootDestination;
         List<String> rootPath = List.of();
         boolean special = true;
+        boolean specialAutoFolder = false;
         for (PathRule rule : serverRules == null ? List.<PathRule>of() : serverRules) {
             if (rule == null) {
                 continue;
@@ -99,14 +101,21 @@ final class PathRuleDraftModel {
             }
             if (rule.isSpecial()) {
                 special = rule.enabled();
+                if (rule.special() != null) {
+                    // 特殊规则自身携带的分类方式/基准优先于状态包里的初始化摘要。
+                    mode = rule.special().mode();
+                    specialAutoFolder = rule.special().useAutoCategorizationFolder();
+                }
                 continue;
             }
             rules.add(new Rule(rule.id(), clientTemplate(rule.template()), rule.destination(),
                     rule.destinationPath(), rule.priority(), rule.enabled()));
         }
+        this.initMode = mode;
         this.automatic = automatic;
         this.autoCreateFolders = autoCreateFolders;
         this.specialEnabled = special;
+        this.specialUseAutoCategorizationFolder = specialAutoFolder;
         this.revision = Math.max(0, revision);
         this.rootDestination = normalizeDestination(root);
         this.rootDestinationPath = rootPath == null ? List.of() : List.copyOf(rootPath);
@@ -135,7 +144,7 @@ final class PathRuleDraftModel {
             return Sync.RELOADED;
         }
         String incoming = signature(initialized, initMode, automatic, autoCreateFolders, rootDestination,
-                serverRules);
+                specialUseAutoCategorizationFolder(serverRules), serverRules);
         if (accepted && incoming.equals(currentSignature())) {
             load(chipId, initialized, initMode, automatic, autoCreateFolders, revision,
                     rootDestination, serverRules);
@@ -205,6 +214,10 @@ final class PathRuleDraftModel {
 
     boolean specialEnabled() {
         return specialEnabled;
+    }
+
+    boolean specialUseAutoCategorizationFolder() {
+        return specialUseAutoCategorizationFolder;
     }
 
     int revision() {
@@ -326,6 +339,27 @@ final class PathRuleDraftModel {
         }
         pushUndo();
         specialEnabled = enabled;
+        return true;
+    }
+
+    /** 切换特殊规则的动态分类方式；条件仍由服务端固定。 */
+    boolean setSpecialMode(String mode) {
+        String normalized = PathRuleSpecial.normalize(mode);
+        if (normalized.isEmpty() || initMode.equals(normalized)) {
+            return !normalized.isEmpty();
+        }
+        pushUndo();
+        initMode = normalized;
+        return true;
+    }
+
+    /** 切换分类树基准：磁盘根，或磁盘根下的自动归类文件夹。 */
+    boolean setSpecialUseAutoCategorizationFolder(boolean enabled) {
+        if (specialUseAutoCategorizationFolder == enabled) {
+            return true;
+        }
+        pushUndo();
+        specialUseAutoCategorizationFolder = enabled;
         return true;
     }
 
@@ -492,18 +526,20 @@ final class PathRuleDraftModel {
     /** 服务端快照的内容是否与本地草稿一致（忽略服务端分配的 id 与 revision）。 */
     boolean matchesDraft(UUID chipId, boolean initialized, String initMode, boolean automatic,
                          boolean autoCreateFolders, String rootDestination, List<PathRule> serverRules) {
-        return signature(initialized, initMode, automatic, autoCreateFolders, rootDestination, serverRules)
+        return signature(initialized, initMode, automatic, autoCreateFolders, rootDestination,
+                specialUseAutoCategorizationFolder(serverRules), serverRules)
                 .equals(signature());
     }
 
     // ------------------------------------------------------------ 内部
 
     private String signature() {
-        return signature(initialized, initMode, automatic, autoCreateFolders, rootDestination, toServerRules());
+        return signature(initialized, initMode, automatic, autoCreateFolders, rootDestination,
+                specialUseAutoCategorizationFolder, toServerRules());
     }
 
     private String signature(boolean initialized, String initMode, boolean automatic, boolean autoCreateFolders,
-                             String rootDestination, List<PathRule> serverRules) {
+                             String rootDestination, boolean specialAutoFolder, List<PathRule> serverRules) {
         StringBuilder sb = new StringBuilder();
         // 服务端回包里的根 id 是 r_root，草稿统一存成 "/"；签名必须同一口径，否则刚载入或保存后
         // 重开窗口会被误判成"有未保存修改"，进而误报冲突。
@@ -512,6 +548,7 @@ final class PathRuleDraftModel {
           .append('|').append(automatic ? '1' : '0')
           .append('|').append(autoCreateFolders ? '1' : '0')
           .append('|').append(specialEnabled ? '1' : '0')
+          .append('|').append(specialAutoFolder ? '1' : '0')
           .append('|').append(normalizeDestination(rootDestination)).append('|');
         if (serverRules != null) {
             for (PathRule rule : serverRules) {
@@ -532,8 +569,8 @@ final class PathRuleDraftModel {
         for (Rule rule : rules) {
             copy.add(rule.copy());
         }
-        return new Snapshot(copy, rootDestination, rootDestinationPath, automatic, autoCreateFolders,
-                specialEnabled);
+        return new Snapshot(copy, initMode, rootDestination, rootDestinationPath, automatic,
+                autoCreateFolders, specialEnabled, specialUseAutoCategorizationFolder);
     }
 
     private void restore(Snapshot snapshot) {
@@ -541,15 +578,30 @@ final class PathRuleDraftModel {
         for (Rule rule : snapshot.rules) {
             rules.add(rule.copy());
         }
+        initMode = snapshot.initMode;
         rootDestination = snapshot.rootDestination;
         rootDestinationPath = snapshot.rootDestinationPath;
         automatic = snapshot.automatic;
         autoCreateFolders = snapshot.autoCreateFolders;
         specialEnabled = snapshot.specialEnabled;
+        specialUseAutoCategorizationFolder = snapshot.specialUseAutoCategorizationFolder;
     }
 
-    private record Snapshot(List<Rule> rules, String rootDestination, List<String> rootDestinationPath,
-                            boolean automatic, boolean autoCreateFolders, boolean specialEnabled) { }
+    private record Snapshot(List<Rule> rules, String initMode, String rootDestination,
+                            List<String> rootDestinationPath, boolean automatic, boolean autoCreateFolders,
+                            boolean specialEnabled, boolean specialUseAutoCategorizationFolder) { }
+
+    /** 服务端快照里特殊规则的分类树基准；没有特殊规则时按 false（旧行为）。 */
+    private static boolean specialUseAutoCategorizationFolder(List<PathRule> serverRules) {
+        if (serverRules != null) {
+            for (PathRule rule : serverRules) {
+                if (rule != null && rule.isSpecial() && rule.special() != null) {
+                    return rule.special().useAutoCategorizationFolder();
+                }
+            }
+        }
+        return false;
+    }
 
     static ExplorerFilterTemplate clientTemplate(PathRuleTemplate template) {
         if (template == null) {

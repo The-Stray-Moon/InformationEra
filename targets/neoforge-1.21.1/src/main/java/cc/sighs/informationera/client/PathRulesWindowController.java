@@ -39,7 +39,7 @@ final class PathRulesWindowController {
     private static final int NONE = -2;
     /** 选中永久存在的根目录兜底规则。 */
     private static final int ROOT = -1;
-    /** 选中服务端固定、只能启用/停用的动态分类特殊规则。 */
+    /** 选中动态分类特殊规则：条件固定，但分类方式/分类树基准/启用状态可编辑。 */
     private static final int SPECIAL = -3;
 
     private static final double TITLEBAR_HEIGHT = 40;
@@ -107,6 +107,7 @@ final class PathRulesWindowController {
     private boolean pendingPriorityUndo = true;
     private boolean initDialogOpen;
     private boolean initSaving;
+    private boolean initUseAutoCategorizationFolder = true;
     private String currentChipId = "";
     private boolean chipInitialized;
     private String chipInitMode = "";
@@ -408,6 +409,8 @@ final class PathRulesWindowController {
         setText("pr-init-help-mod", t("informationera.rules.special.mod_help"));
         setText("pr-init-help-tab", t("informationera.rules.special.tab_help"));
         setText("pr-init-help-initial", t("informationera.rules.special.initial_help"));
+        setText("pr-init-auto-label", t("informationera.rules.special.auto_folder_label"));
+        setText("pr-init-auto-help", t("informationera.rules.special.auto_folder_help"));
         Element min = document.getElementById("pr-min");
         if (min != null) {
             min.setAttribute("aria-label", t("informationera.fe.min"));
@@ -558,7 +561,7 @@ final class PathRulesWindowController {
                 confirm.setAttribute("aria-disabled", "true");
                 confirm.getClassList().add("disabled");
                 setStatus(t("informationera.rules.init_saving"), Status.NORMAL);
-                DiskClient.initializePathRuleChip(chip, mode);
+                DiskClient.initializePathRuleChip(chip, mode, initUseAutoCategorizationFolder);
             });
         }
         Element cancel = document.getElementById("pr-init-cancel");
@@ -574,6 +577,25 @@ final class PathRulesWindowController {
                 e.stopPropagation();
                 selectInitMode(option.getAttribute("data-mode"));
             });
+        }
+        Element autoFolder = document.getElementById("pr-init-auto-folder");
+        if (autoFolder != null) {
+            autoFolder.addEventListener("change", e -> {
+                e.stopPropagation();
+                initUseAutoCategorizationFolder = autoFolder.isChecked();
+            });
+        }
+        Element autoFolderRow = document.getElementById("pr-init-auto-row");
+        if (autoFolderRow != null) {
+            autoFolderRow.addEventListener("click", e -> e.stopPropagation());
+        }
+    }
+
+    private void setInitUseAutoCategorizationFolder(boolean enabled) {
+        initUseAutoCategorizationFolder = enabled;
+        Element checkbox = document.getElementById("pr-init-auto-folder");
+        if (checkbox != null) {
+            checkbox.setChecked(enabled);
         }
     }
 
@@ -618,6 +640,7 @@ final class PathRulesWindowController {
         setInitDialogDisplay(!minimized);
         if (first) {
             selectInitMode(PathRuleSpecial.TAG);
+            setInitUseAutoCategorizationFolder(true);
         }
         Element confirm = document.getElementById("pr-init-confirm");
         if (confirm != null) {
@@ -902,7 +925,7 @@ final class PathRulesWindowController {
     }
 
     /**
-     * 特殊动态分类规则：条件/目标/优先级都由服务端固定，列表里只显示模式和启用开关。
+     * 特殊动态分类规则：条件/目标/优先级由服务端固定，分类方式与分类树基准可编辑。
      * 它的优先级低于所有用户规则、高于根兜底，因此用户规则可以覆盖特定物品。
      */
     private void appendSpecialRow(StringBuilder sb) {
@@ -918,7 +941,9 @@ final class PathRulesWindowController {
         sb.append("<div class=\"pr-rule-body\">");
         sb.append("<div class=\"pr-rule-name\">").append(escape(t("informationera.rules.special.name"))).append("</div>");
         sb.append("<div class=\"pr-rule-meta\"><span class=\"pr-rule-dest\">")
-          .append(escape(specialModeLabel(chipInitMode))).append("</span>")
+          .append(escape(specialModeLabel(model.initMode()))).append("</span>")
+          .append("<span class=\"pr-rule-base\">")
+          .append(escape(specialBaseLabel(model.specialUseAutoCategorizationFolder()))).append("</span>")
           .append("<span class=\"pr-rule-priority\">")
           .append(escape(t("informationera.rules.priority_value", PathRuleStore.SPECIAL_PRIORITY)))
           .append("</span></div>");
@@ -1174,21 +1199,41 @@ final class PathRulesWindowController {
         sb.append("<div class=\"pr-editor-head\">");
         sb.append("<span class=\"pr-editor-title\">").append(escape(t("informationera.rules.special.name"))).append("</span>");
         sb.append("<span class=\"pr-editor-id\">#").append(escape(PathRule.SPECIAL_ID)).append("</span>");
-        sb.append("<span class=\"pr-editor-enabled\" id=\"pr-special-enabled\" role=\"switch\" aria-checked=\"")
-          .append(model.specialEnabled() ? "true" : "false").append("\" title=\"")
+        sb.append("<span class=\"pr-editor-enabled switch").append(model.specialEnabled() ? " on" : "")
+          .append("\" id=\"pr-special-enabled\" role=\"switch\" aria-checked=\"")
+          .append(model.specialEnabled() ? "true" : "false").append("\" tabindex=\"0\" title=\"")
           .append(escape(t("informationera.rules.enable_tooltip"))).append("\">")
-          .append("<span class=\"pr-editor-switch switch").append(model.specialEnabled() ? " on" : "").append("\"></span>")
-          .append("<span>").append(escape(t("informationera.rules.enabled"))).append("</span></span>");
+          .append(escape(t("informationera.rules.enabled"))).append("</span>");
         sb.append("</div>");
         sb.append("<div class=\"pr-root-note\">").append(escape(t("informationera.rules.special.help"))).append("</div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
           .append(escape(t("informationera.rules.special.mode_title"))).append("</div>")
-          .append("<div class=\"pr-special-mode\">").append(escape(specialModeLabel(chipInitMode))).append("</div>")
-          .append("<div class=\"pr-card-help\">").append(escape(t(specialModeHelp(chipInitMode)))).append("</div></div>");
+          .append("<div class=\"segmented pr-special-mode-options\" role=\"radiogroup\" aria-label=\"")
+          .append(escape(t("informationera.rules.special.mode_title"))).append("\">");
+        appendSpecialModeOption(sb, PathRuleSpecial.TAG);
+        appendSpecialModeOption(sb, PathRuleSpecial.MOD);
+        appendSpecialModeOption(sb, PathRuleSpecial.TAB);
+        appendSpecialModeOption(sb, PathRuleSpecial.INITIAL);
+        sb.append("</div><div class=\"pr-card-help\">")
+          .append(escape(t(specialModeHelp(model.initMode())))).append("</div></div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
-          .append(escape(t("informationera.rules.destination_title"))).append("</div>")
+          .append(escape(t("informationera.rules.special.base_title"))).append("</div>")
+          .append("<div class=\"pr-special-auto-row\"><span class=\"switch pr-special-auto-switch")
+          .append(model.specialUseAutoCategorizationFolder() ? " on" : "")
+          .append("\" id=\"pr-special-auto-folder\" role=\"switch\" aria-checked=\"")
+          .append(model.specialUseAutoCategorizationFolder() ? "true" : "false").append("\" tabindex=\"0\">")
+          .append(escape(t("informationera.rules.special.auto_folder_label"))).append("</span></div>")
           .append("<div class=\"pr-special-default\">")
-          .append(escape(t("informationera.rules.special.default_destination", destinationText("/"))))
+          .append(escape(specialBaseDetail(model.specialUseAutoCategorizationFolder())))
+          .append("</div><div class=\"pr-card-help\">")
+          .append(escape(t("informationera.rules.special.auto_folder_help"))).append("</div></div>");
+        sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
+          .append(escape(t("informationera.rules.special.fallback_title"))).append("</div>")
+          .append("<div class=\"pr-special-default\">")
+          .append(escape(t("informationera.rules.special.default_destination",
+                  model.specialUseAutoCategorizationFolder()
+                          ? t("informationera.rules.special.auto_folder")
+                          : destinationText("/"))))
           .append("</div><div class=\"pr-card-help\">")
           .append(escape(t("informationera.rules.special.no_preview"))).append("</div></div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
@@ -1199,14 +1244,65 @@ final class PathRulesWindowController {
         return sb.toString();
     }
 
+    private void appendSpecialModeOption(StringBuilder sb, String mode) {
+        boolean selected = mode.equals(model.initMode());
+        sb.append("<button class=\"segmented-item pr-special-mode-option")
+          .append(selected ? " active" : "").append("\" type=\"button\" data-special-mode=\"")
+          .append(escape(mode)).append("\" role=\"radio\" aria-checked=\"")
+          .append(selected ? "true" : "false").append("\" aria-selected=\"")
+          .append(selected ? "true" : "false").append("\" aria-pressed=\"")
+          .append(selected ? "true" : "false").append("\">")
+          .append(escape(t(PathRuleSpecial.decode(mode).labelKey()))).append("</button>");
+    }
+
     private void bindSpecialEditor() {
         Element enabled = document.getElementById("pr-special-enabled");
         if (enabled != null) {
-            enabled.addEventListener("click", e -> {
-                e.stopPropagation();
+            Runnable toggleEnabled = () -> {
                 if (model.toggleSpecialEnabled()) {
                     closeArmed = false;
                     renderAll();
+                }
+            };
+            enabled.addEventListener("click", e -> {
+                e.stopPropagation();
+                toggleEnabled.run();
+            });
+            enabled.addEventListener("keydown", e -> {
+                if (e instanceof KeyEvent ke && ("Enter".equals(ke.key) || " ".equals(ke.key))) {
+                    e.stopPropagation();
+                    toggleEnabled.run();
+                }
+            });
+        }
+        for (Element option : document.querySelectorAll(".pr-special-mode-option")) {
+            option.addEventListener("click", e -> {
+                e.stopPropagation();
+                if (model.setSpecialMode(option.getAttribute("data-special-mode"))) {
+                    closeArmed = false;
+                    pendingTextUndo = true;
+                    renderAll();
+                }
+            });
+        }
+        Element autoFolder = document.getElementById("pr-special-auto-folder");
+        if (autoFolder != null) {
+            Runnable toggleAutoFolder = () -> {
+                if (model.setSpecialUseAutoCategorizationFolder(
+                        !model.specialUseAutoCategorizationFolder())) {
+                    closeArmed = false;
+                    pendingTextUndo = true;
+                    renderAll();
+                }
+            };
+            autoFolder.addEventListener("click", e -> {
+                e.stopPropagation();
+                toggleAutoFolder.run();
+            });
+            autoFolder.addEventListener("keydown", e -> {
+                if (e instanceof KeyEvent ke && ("Enter".equals(ke.key) || " ".equals(ke.key))) {
+                    e.stopPropagation();
+                    toggleAutoFolder.run();
                 }
             });
         }
@@ -1553,7 +1649,7 @@ final class PathRulesWindowController {
     }
 
     private String previewIconHtml(VirtualFileSystem.Entry entry) {
-        String label = entry.count > 1L ? ItemStacks.overlayText(entry.count) : null;
+        String label = entry.count == 1L ? null : ItemStacks.overlayText(entry.count);
         StringBuilder sb = new StringBuilder();
         sb.append("<span class=\"pr-preview-icon\" data-icon-for=\"").append(escape(entry.id))
           .append("\" style=\"width:22px;height:22px\">");
@@ -1905,7 +2001,8 @@ final class PathRulesWindowController {
         }
         List<PathRule> serverRules = model.toServerRules();
         List<PathRule> budgetRules = new ArrayList<>(serverRules);
-        budgetRules.add(PathRuleStore.specialRule(model.initMode(), model.specialEnabled()));
+        budgetRules.add(PathRuleStore.specialRule(model.initMode(), model.specialEnabled(),
+                model.specialUseAutoCategorizationFolder()));
         budgetRules.add(PathRuleStore.rootRule(model.rootDestination(), model.rootDestinationPath()));
         if (!PathRuleStore.fitsBudget(budgetRules)) {
             // 服务端也会拒绝；这里先拦住，避免把超预算的模板塞进单个请求包。
@@ -1922,7 +2019,8 @@ final class PathRulesWindowController {
         renderToolbar();
         DiskClient.updatePathRules(model.chipId(), model.automatic(), model.autoCreateFolders(),
                 model.revision(), model.rootDestination(), model.rootDestinationPath(),
-                model.specialEnabled(), model.toServerRules());
+                model.specialEnabled(), model.initMode(), model.specialUseAutoCategorizationFolder(),
+                model.toServerRules());
     }
 
     private void discard() {
@@ -2360,6 +2458,19 @@ final class PathRulesWindowController {
         return special == null
                 ? "informationera.rules.special.unknown_help"
                 : special.helpKey();
+    }
+
+    private static String specialBaseLabel(boolean useAutoFolder) {
+        return t(useAutoFolder
+                ? "informationera.rules.special.base_auto_short"
+                : "informationera.rules.special.base_root_short");
+    }
+
+    private static String specialBaseDetail(boolean useAutoFolder) {
+        return useAutoFolder
+                ? t("informationera.rules.special.base_auto",
+                        t("informationera.rules.special.auto_folder"))
+                : t("informationera.rules.special.base_root");
     }
 
     private static UUID parseUuid(String raw) {

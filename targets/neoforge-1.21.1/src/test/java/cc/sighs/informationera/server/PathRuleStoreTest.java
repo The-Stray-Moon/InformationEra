@@ -381,7 +381,7 @@ class PathRuleStoreTest {
             rules.add(new PathRule("r" + i, largeTemplate("Wire" + i), "blocks", i, i % 2 == 1,
                     List.of("Blocks", "Sub")));
         }
-        rules.add(PathRuleStore.specialRule(PathRuleSpecial.TAB, true));
+        rules.add(PathRuleStore.specialRule(PathRuleSpecial.TAB, true, true));
         rules.add(PathRuleStore.rootRule("blocks", List.of("Blocks")));
         String wire = PathRuleStore.wireText(rules);
         assertTrue(wire.length() <= PathRuleStore.MAX_WIRE_RULES);
@@ -395,7 +395,8 @@ class PathRuleStoreTest {
         assertEquals("", first[5]);
         String[] special = lines[lines.length - 2].split("\t", 7);
         assertEquals(PathRule.SPECIAL_ID, special[0]);
-        assertEquals(PathRuleSpecial.TAB, special[5]);
+        assertEquals(PathRuleSpecial.TAB, PathRuleSpecial.decode(special[5]).mode());
+        assertTrue(PathRuleSpecial.decode(special[5]).useAutoCategorizationFolder());
         String[] root = lines[lines.length - 1].split("\t", 7);
         assertEquals(PathRule.ROOT_ID, root[0]);
         assertEquals(List.of("Blocks"), PathRulePath.decode(root[4]));
@@ -493,6 +494,106 @@ class PathRuleStoreTest {
                 assertTrue(ids.add(rule.id()));
             }
         }
+    }
+
+    @Test
+    void initializationStoresTheSpecialCategoryBaseAndRetriesKeepIt() {
+        PathRuleStore store = new PathRuleStore();
+        UUID chip = UUID.randomUUID();
+
+        assertTrue(store.initializeChip(chip, PathRuleSpecial.TAG, true));
+        PathRuleStore.ChipState state = store.state(chip);
+        assertTrue(state.specialUseAutoCategorizationFolder());
+        PathRule special = rulesOf(state).stream().filter(PathRule::isSpecial).findFirst().orElseThrow();
+        assertEquals(PathRuleSpecial.TAG, special.special().mode());
+        assertTrue(special.special().useAutoCategorizationFolder());
+        assertEquals("tag:auto", special.special().encode());
+        assertTrue(PathRuleSpecial.decode("tag:auto").useAutoCategorizationFolder());
+
+        int revision = store.revision(chip);
+        assertTrue(store.initializeChip(chip, PathRuleSpecial.MOD, false),
+                "same-chip retry remains idempotent");
+        assertEquals(revision, store.revision(chip));
+        assertTrue(store.state(chip).specialUseAutoCategorizationFolder(),
+                "a retry cannot rewrite the confirmed base");
+        assertEquals(PathRuleSpecial.TAG, store.initMode(chip));
+    }
+
+    @Test
+    void updateCanSwitchSpecialModeAndBaseAndSurvivesReload() {
+        PathRuleStore store = new PathRuleStore();
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        UUID chip = UUID.randomUUID();
+        store.initializeChip(chip, PathRuleSpecial.TAG, false);
+        int before = store.revision(chip);
+
+        assertTrue(store.update(chip, disk, true, true, before, DiskFolder.ROOT_ID, List.of(),
+                true, PathRuleSpecial.INITIAL, true, List.of()));
+        assertTrue(store.revision(chip) > before);
+        PathRuleStore.ChipState state = store.state(chip);
+        assertEquals(PathRuleSpecial.INITIAL, state.initMode());
+        assertTrue(state.specialUseAutoCategorizationFolder());
+        PathRule special = rulesOf(state).stream().filter(PathRule::isSpecial).findFirst().orElseThrow();
+        assertEquals(PathRuleSpecial.INITIAL, special.special().mode());
+        assertTrue(special.special().useAutoCategorizationFolder());
+        assertEquals(DiskFolder.ROOT_ID, special.destination(),
+                "the special base is always the disk root, never rootDestination");
+
+        PathRuleStore loaded = PathRuleStore.loadForTest(store.save(new CompoundTag(), null), null);
+        PathRuleStore.ChipState reloaded = loaded.state(chip);
+        assertEquals(PathRuleSpecial.INITIAL, reloaded.initMode());
+        assertTrue(reloaded.specialUseAutoCategorizationFolder());
+        assertTrue(loaded.specialUseAutoCategorizationFolder(chip));
+    }
+
+    @Test
+    void legacySpecialEncodingKeepsTheOriginalRootBase() {
+        UUID chip = UUID.randomUUID();
+        CompoundTag chipTag = new CompoundTag();
+        chipTag.putBoolean("initialized", true);
+        chipTag.putString("initMode", PathRuleSpecial.TAB);
+        chipTag.putInt("count", 2);
+        CompoundTag special = new CompoundTag();
+        special.putString("id", PathRule.SPECIAL_ID);
+        special.putString("special", PathRuleSpecial.TAB);
+        special.putBoolean("enabled", true);
+        chipTag.put("r0", special);
+        CompoundTag root = new CompoundTag();
+        root.putString("id", PathRule.ROOT_ID);
+        root.putString("destination", "food");
+        chipTag.put("r1", root);
+        CompoundTag chips = new CompoundTag();
+        chips.put(chip.toString(), chipTag);
+        CompoundTag saved = new CompoundTag();
+        saved.putInt("version", 2);
+        saved.put("chips", chips);
+
+        PathRuleStore loaded = PathRuleStore.loadForTest(saved, null);
+
+        assertFalse(loaded.specialUseAutoCategorizationFolder(chip),
+                "old chips keep categories directly under the disk root");
+        PathRule specialRule = loaded.rules(chip).stream()
+                .filter(PathRule::isSpecial).findFirst().orElseThrow();
+        assertFalse(specialRule.special().useAutoCategorizationFolder());
+        assertEquals(DiskFolder.ROOT_ID, specialRule.destination());
+    }
+
+    @Test
+    void updateRejectsAnUnknownSpecialModeWithoutChangingTheChip() {
+        PathRuleStore store = new PathRuleStore();
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        UUID chip = UUID.randomUUID();
+        store.initializeChip(chip, PathRuleSpecial.TAG, true);
+        int revision = store.revision(chip);
+
+        assertFalse(store.update(chip, disk, true, true, revision, DiskFolder.ROOT_ID, List.of(),
+                true, "unknown", false, List.of()));
+        assertEquals(revision, store.revision(chip));
+        assertTrue(store.specialUseAutoCategorizationFolder(chip));
+    }
+
+    private static List<PathRule> rulesOf(PathRuleStore.ChipState state) {
+        return state.rules();
     }
 
     private static PathRuleStore.TargetResolver passthrough() {

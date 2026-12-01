@@ -35,36 +35,41 @@
     <div class="pr-init-overlay modal-backdrop" id="fe-chip-init-overlay">
         <section class="pr-init-dialog modal" id="fe-chip-init-dialog" role="dialog" aria-modal="true" aria-labelledby="fe-chip-init-title">
             <header class="modal-header">
-                <span class="modal-title" id="fe-chip-init-title"></span>
+                <div class="modal-title" id="fe-chip-init-title"></div>
             </header>
             <div class="modal-body pr-init-body">
                 <p class="pr-init-desc text-muted" id="fe-chip-init-desc"></p>
                 <div class="grid pr-init-options" role="radiogroup" aria-labelledby="fe-chip-init-title">
                     <div class="col-6">
                         <label class="card pr-init-option fe-chip-init-option" data-mode="tag" role="radio" aria-checked="false" tabindex="0">
-                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-tag" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-tag"></span></span></div>
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-tag" type="radio" name="fe-chip-init-mode"><div class="pr-init-option-label" id="fe-chip-init-option-tag"></div></span></div>
                             <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-tag"></p></div>
                         </label>
                     </div>
                     <div class="col-6">
                         <label class="card pr-init-option fe-chip-init-option" data-mode="mod" role="radio" aria-checked="false" tabindex="0">
-                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-mod" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-mod"></span></span></div>
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-mod" type="radio" name="fe-chip-init-mode"><div class="pr-init-option-label" id="fe-chip-init-option-mod"></div></span></div>
                             <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-mod"></p></div>
                         </label>
                     </div>
                     <div class="col-6">
                         <label class="card pr-init-option fe-chip-init-option" data-mode="tab" role="radio" aria-checked="false" tabindex="0">
-                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-tab" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-tab"></span></span></div>
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-tab" type="radio" name="fe-chip-init-mode"><div class="pr-init-option-label" id="fe-chip-init-option-tab"></div></span></div>
                             <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-tab"></p></div>
                         </label>
                     </div>
                     <div class="col-6">
                         <label class="card pr-init-option fe-chip-init-option" data-mode="initial" role="radio" aria-checked="false" tabindex="0">
-                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-initial" type="radio" name="fe-chip-init-mode"><span id="fe-chip-init-option-initial"></span></span></div>
+                            <div class="card-header"><span class="choice"><input id="fe-chip-init-radio-initial" type="radio" name="fe-chip-init-mode"><div class="pr-init-option-label" id="fe-chip-init-option-initial"></div></span></div>
                             <div class="card-body"><p class="text-muted m-0" id="fe-chip-init-help-initial"></p></div>
                         </label>
                     </div>
                 </div>
+                <label class="pr-init-auto-row" id="fe-chip-init-auto-row" for="fe-chip-init-auto-folder">
+                    <input id="fe-chip-init-auto-folder" type="checkbox" checked>
+                    <span id="fe-chip-init-auto-label"></span>
+                </label>
+                <div class="pr-init-auto-help text-muted" id="fe-chip-init-auto-help"></div>
                 <div class="alert alert-warning pr-init-mode-note" id="fe-chip-init-mode-note" role="status" aria-live="polite"></div>
             </div>
             <footer class="modal-footer pr-init-actions">

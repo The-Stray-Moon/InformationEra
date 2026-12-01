@@ -2508,6 +2508,7 @@
 .fe-ui .fe-template-save-dialog,
 .fe-ui .fe-group-dialog,
 .fe-ui .fe-conflict-dialog,
+.fe-ui .fe-withdraw-alias-dialog,
 .fe-ui .pr-folder-dialog {
     z-index: 910;
 }
@@ -2705,6 +2706,11 @@
     max-width: calc(100vw - 24px);
 }
 
+.fe-ui .fe-withdraw-alias-dialog.modal {
+    width: 520px;
+    max-width: calc(100vw - 24px);
+}
+
 .fe-ui .fe-properties-titlebar.modal-header,
 .fe-ui .fe-columns-titlebar.modal-header,
 .fe-ui .fe-filter-dialog-titlebar.modal-header,
@@ -2718,6 +2724,11 @@
 .fe-ui .fe-conflict-title.modal-header {
     min-height: 32px;
     padding: 10px 12px;
+}
+
+/* 取出确认框标题的字母上缘比内容盒高约 6px；沿用 10px 上内边距会被对话框上边框裁掉。 */
+.fe-ui #fe-withdraw-alias-title.modal-header {
+    padding-top: 16px;
 }
 
 .fe-ui .fe-properties-content.modal-body {
@@ -3822,6 +3833,8 @@
 /* 这些遮罩/弹窗挂在铺满屏幕、默认点击穿透的页面上，必须显式接收指针事件。 */
 .fe-filter-dialog-overlay,
 .fe-template-save-overlay,
+.fe-withdraw-alias-overlay,
+.fe-withdraw-alias-dialog,
 .pr-folder-overlay,
 .pr-folder-dialog,
 .fe-filter-dialog,

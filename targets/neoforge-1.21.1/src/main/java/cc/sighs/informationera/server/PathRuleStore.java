@@ -24,8 +24,10 @@ import java.util.UUID;
  * 因而不可能借请求覆盖别的芯片。
  *
  * <p>每枚已初始化芯片永远有两条不可删除的服务端规则：初始化时产生的动态分类特殊规则
- * （{@link PathRule#SPECIAL_ID}，条件不可编辑，只能启用/停用）和最后评估的根目录兜底规则
- * （{@link PathRule#ROOT_ID}，模板/优先级固定，只能改目标）。用户规则最多
+ * （{@link PathRule#SPECIAL_ID}，条件不可编辑，但分类方式、是否使用自动归类文件夹与启用
+ * 状态可随时修改）和最后评估的根目录兜底规则（{@link PathRule#ROOT_ID}，模板/优先级固定，
+ * 只能改目标）。特殊规则的分类树基准固定为磁盘根，可选追加
+ * {@link PathRuleRouter#AUTO_CATEGORIZATION_FOLDER}，从不读取根兜底目标。用户规则最多
  * {@link #MAX_RULES} 条，按优先级从高到低执行；特殊规则固定优先级
  * {@link #SPECIAL_PRIORITY}，因此用户规则总是先于它，根兜底最后。
  *
@@ -41,7 +43,8 @@ public final class PathRuleStore extends SavedData {
     private static final String TAG_VERSION = "version";
     private static final String TAG_CHIPS = "chips";
     private static final String TAG_LEGACY_PLAYERS = "players";
-    private static final int FORMAT_VERSION = 2;
+    /** 3 新增特殊规则分类树基准；旧 2 存档缺少该键时按 false（磁盘根）恢复。 */
+    private static final int FORMAT_VERSION = 3;
 
     /** 每枚芯片除特殊规则与根兜底外的用户规则上限。 */
     public static final int MAX_RULES = 16;
@@ -74,8 +77,9 @@ public final class PathRuleStore extends SavedData {
             "Auto categorization", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false);
 
     /** 服务端下发给客户端的一枚芯片完整状态。 */
-    public record ChipState(UUID chipId, boolean initialized, String initMode, boolean automatic,
-                            boolean autoCreateFolders, int revision, List<PathRule> rules) {
+    public record ChipState(UUID chipId, boolean initialized, String initMode,
+                            boolean specialUseAutoCategorizationFolder,
+                            boolean automatic, boolean autoCreateFolders, int revision, List<PathRule> rules) {
         public ChipState {
             initMode = initMode == null ? "" : initMode;
             rules = rules == null ? List.of() : List.copyOf(rules);
@@ -85,6 +89,7 @@ public final class PathRuleStore extends SavedData {
     private static final class ChipRules {
         private boolean initialized;
         private String initMode = "";
+        private boolean specialUseAutoCategorizationFolder;
         private boolean automatic;
         private boolean autoCreateFolders = true;
         private int revision;
@@ -125,12 +130,18 @@ public final class PathRuleStore extends SavedData {
     }
 
     public static PathRule specialRule(String mode, boolean enabled) {
+        return specialRule(mode, enabled, false);
+    }
+
+    public static PathRule specialRule(String mode, boolean enabled, boolean useAutoCategorizationFolder) {
         return new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, DiskFolder.ROOT_ID,
-                SPECIAL_PRIORITY, enabled, new PathRuleSpecial(mode), List.of());
+                SPECIAL_PRIORITY, enabled, new PathRuleSpecial(mode, useAutoCategorizationFolder), List.of());
     }
 
     public static PathRule specialRule(PathRuleSpecial special, boolean enabled) {
-        return specialRule(special == null ? "" : special.mode(), enabled);
+        return special == null
+                ? specialRule("", enabled, false)
+                : specialRule(special.mode(), enabled, special.useAutoCategorizationFolder());
     }
 
     // ---------------------------------------------------------------- 查询
@@ -143,6 +154,11 @@ public final class PathRuleStore extends SavedData {
     public String initMode(UUID chipId) {
         ChipRules rules = chips.get(chipId);
         return rules == null ? "" : rules.initMode;
+    }
+
+    public boolean specialUseAutoCategorizationFolder(UUID chipId) {
+        ChipRules rules = chips.get(chipId);
+        return rules != null && rules.specialUseAutoCategorizationFolder;
     }
 
     public boolean automatic(UUID chipId) {
@@ -169,15 +185,24 @@ public final class PathRuleStore extends SavedData {
     public ChipState state(UUID chipId) {
         ChipRules rules = chips.get(chipId);
         if (rules == null) {
-            return new ChipState(chipId, false, "", false, true, 0,
+            return new ChipState(chipId, false, "", false, false, true, 0,
                     List.of(rootRule(DiskFolder.ROOT_ID, List.of())));
         }
-        return new ChipState(chipId, rules.initialized, rules.initMode, rules.automatic,
+        return new ChipState(chipId, rules.initialized, rules.initMode,
+                rules.specialUseAutoCategorizationFolder, rules.automatic,
                 rules.autoCreateFolders, rules.revision, rules.rules);
     }
 
-    /** 初始化特殊规则；同一芯片重复调用是幂等的，不会产生第二条特殊规则。 */
+    /** 兼容旧调用：初始化时分类树直接位于磁盘根。 */
     public boolean initializeChip(UUID chipId, String mode) {
+        return initializeChip(chipId, mode, false);
+    }
+
+    /**
+     * 初始化特殊规则；同一芯片重复调用是幂等的，不会产生第二条特殊规则，也不会用重试参数
+     * 改写已经确认过的分类方式或分类树基准。
+     */
+    public boolean initializeChip(UUID chipId, String mode, boolean useAutoCategorizationFolder) {
         if (chipId == null || !PathRuleSpecial.isValid(mode)) {
             return false;
         }
@@ -187,8 +212,9 @@ public final class PathRuleStore extends SavedData {
         }
         chip.initialized = true;
         chip.initMode = PathRuleSpecial.normalize(mode);
+        chip.specialUseAutoCategorizationFolder = useAutoCategorizationFolder;
         chip.rules = budgeted(insertSpecial(rebuild(chip, userRules(chip.rules), rootOf(chip.rules)),
-                specialRule(chip.initMode, true)));
+                specialRule(chip.initMode, true, chip.specialUseAutoCategorizationFolder)));
         chip.revision = bump(chip.revision);
         setDirty();
         return true;
@@ -270,7 +296,25 @@ public final class PathRuleStore extends SavedData {
     public boolean update(UUID chipId, PlayerDisk disk, boolean enabled, boolean autoCreateFolders,
                           int baseRevision, String rootDestination, List<String> rootPath,
                           boolean specialEnabled, List<PathRule> incoming) {
+        return update(chipId, disk, enabled, autoCreateFolders, baseRevision, rootDestination, rootPath,
+                specialEnabled, null, null, incoming);
+    }
+
+    /**
+     * 保存整份快照，并同步特殊规则的分类方式与分类树基准。
+     *
+     * @param specialMode                   新的分类方式；null 表示保留服务端当前值（兼容旧协议）
+     * @param specialUseAutoCategorization 新的分类树基准；null 表示保留服务端当前值
+     */
+    public boolean update(UUID chipId, PlayerDisk disk, boolean enabled, boolean autoCreateFolders,
+                          int baseRevision, String rootDestination, List<String> rootPath,
+                          boolean specialEnabled, String specialMode,
+                          Boolean specialUseAutoCategorization, List<PathRule> incoming) {
         if (chipId == null || disk == null || incoming == null) {
+            return false;
+        }
+        String requestedMode = specialMode == null ? "" : PathRuleSpecial.normalize(specialMode);
+        if (specialMode != null && requestedMode.isEmpty()) {
             return false;
         }
         ChipRules chip = chips.get(chipId);
@@ -299,21 +343,27 @@ public final class PathRuleStore extends SavedData {
                     rule.priority(), rule.enabled(), null, rule.destinationPath()));
         }
         assigned.sort(Comparator.comparingInt(PathRule::priority).reversed());
-        PathRule special = specialOf(chip.rules);
-        if (special == null) {
-            if (chip.initMode.isEmpty()) {
-                return false;
-            }
-            special = specialRule(chip.initMode, specialEnabled);
-        } else {
-            special = special.withEnabled(specialEnabled);
+        PathRule existingSpecial = specialOf(chip.rules);
+        boolean nextAutoFolder = specialUseAutoCategorization != null
+                ? specialUseAutoCategorization
+                : existingSpecial != null
+                        ? existingSpecial.special().useAutoCategorizationFolder()
+                        : chip.specialUseAutoCategorizationFolder;
+        String nextMode = requestedMode.isEmpty()
+                ? existingSpecial != null ? existingSpecial.special().mode() : chip.initMode
+                : requestedMode;
+        if (nextMode.isEmpty()) {
+            return false;
         }
+        PathRule special = specialRule(nextMode, specialEnabled, nextAutoFolder);
         List<PathRule> rebuilt = rebuild(chip, assigned, root);
         rebuilt = insertSpecial(rebuilt, special);
         if (!fitsBudget(rebuilt)) {
             return false;
         }
         chip.rules = List.copyOf(rebuilt);
+        chip.initMode = nextMode;
+        chip.specialUseAutoCategorizationFolder = nextAutoFolder;
         chip.automatic = enabled;
         chip.autoCreateFolders = autoCreateFolders;
         chip.revision = bump(chip.revision);
@@ -641,6 +691,7 @@ public final class PathRuleStore extends SavedData {
             CompoundTag chipTag = new CompoundTag();
             chipTag.putBoolean("initialized", chip.initialized);
             chipTag.putString("initMode", chip.initMode);
+            chipTag.putBoolean("specialAutoCategorization", chip.specialUseAutoCategorizationFolder);
             chipTag.putBoolean("automatic", chip.automatic);
             chipTag.putBoolean("autoCreate", chip.autoCreateFolders);
             chipTag.putInt("revision", chip.revision);
@@ -727,6 +778,8 @@ public final class PathRuleStore extends SavedData {
         ChipRules chip = new ChipRules();
         chip.initialized = tag.getBoolean("initialized");
         chip.initMode = PathRuleSpecial.normalize(tag.getString("initMode"));
+        // 旧存档没有这个键：默认 false，保持“分类树直接在磁盘根”的既有行为。
+        chip.specialUseAutoCategorizationFolder = tag.getBoolean("specialAutoCategorization");
         chip.automatic = tag.getBoolean("automatic");
         chip.autoCreateFolders = !tag.contains("autoCreate") || tag.getBoolean("autoCreate");
         chip.revision = clampRevision(tag.getInt("revision"));
@@ -750,11 +803,15 @@ public final class PathRuleStore extends SavedData {
                 }
                 continue;
             }
-            PathRuleSpecial specialMode = PathRuleSpecial.decode(item.getString("special"));
-            if (specialMode != null || PathRule.SPECIAL_ID.equals(ruleId)) {
-                if (specialMode != null) {
+            PathRuleSpecial specialConfig = PathRuleSpecial.decode(item.getString("special"));
+            if (specialConfig != null || PathRule.SPECIAL_ID.equals(ruleId)) {
+                if (specialConfig != null) {
                     special = new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, DiskFolder.ROOT_ID,
-                            SPECIAL_PRIORITY, enabled, specialMode, List.of());
+                            SPECIAL_PRIORITY, enabled, specialConfig, List.of());
+                    // 分类方式与分类树基准以特殊规则自身编码为准；旧编码（无 :auto）自动为 false。
+                    chip.initMode = specialConfig.mode();
+                    chip.specialUseAutoCategorizationFolder =
+                            specialConfig.useAutoCategorizationFolder();
                 }
                 continue;
             }
@@ -794,16 +851,19 @@ public final class PathRuleStore extends SavedData {
             users = new ArrayList<>(users.subList(0, MAX_RULES));
         }
         if (special == null && chip.initialized && !chip.initMode.isEmpty()) {
-            special = specialRule(chip.initMode, true);
+            special = specialRule(chip.initMode, true, chip.specialUseAutoCategorizationFolder);
         }
         if (special == null) {
             // 没有可恢复的特殊规则时不要假装已初始化：规则保留，界面重新要求初始化。
             chip.initialized = false;
             chip.initMode = "";
+            chip.specialUseAutoCategorizationFolder = false;
         } else {
             chip.initialized = true;
-            if (chip.initMode.isEmpty() && special.special() != null) {
+            if (special.special() != null) {
                 chip.initMode = special.special().mode();
+                chip.specialUseAutoCategorizationFolder =
+                        special.special().useAutoCategorizationFolder();
             }
         }
         PathRule fixedRoot = root == null ? rootRule(DiskFolder.ROOT_ID, List.of()) : root;
@@ -944,6 +1004,11 @@ public final class PathRuleStore extends SavedData {
         PathRule special = specialOf(playerRules);
         if (special != null) {
             chip.rules = insertSpecial(chip.rules, special);
+            if (special.special() != null) {
+                chip.initMode = special.special().mode();
+                chip.specialUseAutoCategorizationFolder =
+                        special.special().useAutoCategorizationFolder();
+            }
         }
     }
 

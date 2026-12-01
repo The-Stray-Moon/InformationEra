@@ -115,11 +115,23 @@ public final class DiskClient {
 
     /** 把磁盘里的一种物品取出到某个槽位；数量由服务端按槽位上限决定。 */
     public static void withdraw(ItemKey key, int slotIndex, long wanted) {
+        withdraw(key, slotIndex, wanted, null);
+    }
+
+    /**
+     * 把磁盘里的一种物品取出到某个槽位，并带上玩家点选的文件 id。
+     *
+     * <p>文件 id 只用于让服务端判断「这次取出会不会清空多个别名」以及确认时保留哪一个；
+     * 服务端会重新验证归属，客户端伪造没有意义。
+     */
+    public static void withdraw(ItemKey key, int slotIndex, long wanted, String fileId) {
         if (key == null || slotIndex < 0) {
             return;
         }
+        String requestId = WithdrawAliasPrompt.expect(fileId);
         send(new DiskRequestPacket(RequestType.WITHDRAW,
-                key.itemId(), key.nbt(), String.valueOf(slotIndex), String.valueOf(Math.max(1L, wanted))));
+                key.itemId(), key.nbt(), String.valueOf(slotIndex), String.valueOf(Math.max(1L, wanted)),
+                nz(fileId, ""), requestId));
     }
 
     /**
@@ -128,11 +140,35 @@ public final class DiskClient {
      * @param wanted 想取出的数量；传 0 表示由服务端按该物品的一个堆叠上限决定
      */
     public static void withdrawToInventory(ItemKey key, long wanted) {
+        withdrawToInventory(key, wanted, null);
+    }
+
+    /**
+     * 把磁盘里的一种物品取出到玩家物品栏，并带上玩家点选的文件 id。
+     *
+     * <p>如果这次取出会清空库存且存在多个文件别名，服务端不移动物品，而是返回确认票据；
+     * 客户端随后弹出一个确认框，由 {@link #confirmWithdrawAlias} 提交选择。
+     */
+    public static void withdrawToInventory(ItemKey key, long wanted, String fileId) {
         if (key == null) {
             return;
         }
+        String requestId = WithdrawAliasPrompt.expect(fileId);
         send(new DiskRequestPacket(RequestType.WITHDRAW_TO_INVENTORY,
-                key.itemId(), key.nbt(), String.valueOf(Math.max(0L, wanted))));
+                key.itemId(), key.nbt(), String.valueOf(Math.max(0L, wanted)), nz(fileId, ""), requestId));
+    }
+
+    /**
+     * 提交确认：{@code choice} 为 {@code remove} / {@code keep} / {@code cancel}。
+     *
+     * <p>票据由服务端一次性校验；双击确认时只有第一次会生效。
+     */
+    public static void confirmWithdrawAlias(String ticket, String choice, String keepFileId) {
+        if (ticket == null || ticket.isEmpty() || choice == null || choice.isEmpty()) {
+            return;
+        }
+        send(new DiskRequestPacket(RequestType.WITHDRAW_CONFIRM,
+                ticket, choice, nz(keepFileId, "")));
     }
 
     // ---------------------------------------------------------------- 设备插槽
@@ -172,18 +208,22 @@ public final class DiskClient {
      */
     public static void updatePathRules(UUID chipId, boolean enabled, boolean autoCreateFolders,
                                        int revision, String rootDestination, List<String> rootPath,
-                                       boolean specialEnabled, List<PathRule> rules) {
+                                       boolean specialEnabled, String specialMode,
+                                       boolean specialUseAutoCategorizationFolder,
+                                       List<PathRule> rules) {
         send(new DiskRequestPacket(RequestType.PATH_RULES,
                 PathRuleRequest.encode(enabled, autoCreateFolders, revision, chipId, rootDestination,
-                        rootPath, specialEnabled, rules)));
+                        rootPath, specialEnabled, specialMode, specialUseAutoCategorizationFolder, rules)));
     }
 
     /** 初始化当前已装空白芯片；chip id 必须来自服务端下发的设备状态。 */
-    public static void initializePathRuleChip(UUID chipId, String mode) {
+    public static void initializePathRuleChip(UUID chipId, String mode,
+                                              boolean useAutoCategorizationFolder) {
         if (chipId == null || mode == null || mode.isBlank()) {
             return;
         }
-        send(new DiskRequestPacket(RequestType.PATH_RULE_INIT, chipId.toString(), mode));
+        send(new DiskRequestPacket(RequestType.PATH_RULE_INIT, chipId.toString(), mode,
+                useAutoCategorizationFolder ? "1" : "0"));
     }
 
     /**
@@ -240,6 +280,16 @@ public final class DiskClient {
         if (!ok && messageKey != null && !messageKey.isEmpty()) {
             showMessage(messageKey, messageArg);
         }
+    }
+
+    /** 状态包里的确认票据：只有请求标识匹配当前取出操作时才弹确认框。 */
+    public static void onWithdrawPromptState(String requestId, String ticket, int aliasCount) {
+        WithdrawAliasPrompt.onServerState(requestId, ticket, aliasCount);
+    }
+
+    /** 离开世界/拔卡时丢弃尚未完成的确认上下文。 */
+    public static void forgetWithdrawPrompt() {
+        WithdrawAliasPrompt.forget();
     }
 
     /** 提示消息：优先走 AUI 的 Toast，避免依赖界面是否打开。 */

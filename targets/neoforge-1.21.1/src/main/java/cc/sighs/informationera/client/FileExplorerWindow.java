@@ -321,6 +321,13 @@ public final class FileExplorerWindow {
         }
     }
 
+    /** 收起所有窗口里的「取出并移出库存」确认框，保证同一时刻只显示一个。 */
+    static void discardWithdrawAliasPrompts() {
+        for (FileExplorerController controller : new ArrayList<>(windows)) {
+            controller.discardWithdrawAliasPrompt();
+        }
+    }
+
     public static int windowCount() {
         return windows.size();
     }
@@ -771,7 +778,7 @@ public final class FileExplorerWindow {
             if (entry == null || entry.folder || entry.itemKey == null) {
                 continue;
             }
-            DiskClient.withdraw(entry.itemKey, slot.index, slot.getMaxStackSize());
+            DiskClient.withdraw(entry.itemKey, slot.index, slot.getMaxStackSize(), entry.id);
             return;
         }
     }

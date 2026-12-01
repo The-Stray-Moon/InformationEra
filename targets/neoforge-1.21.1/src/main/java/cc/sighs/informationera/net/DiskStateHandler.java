@@ -56,6 +56,11 @@ public final class DiskStateHandler {
             }
             // 插着卡但 payload 为空 = 这只是一次设备状态查询，磁盘镜像保持不动。
             DiskClient.onStateUpdated(mirror, packet.ok(), packet.messageKey(), packet.messageArg());
+            DiskClient.onWithdrawPromptState(packet.withdrawRequestId(),
+                    packet.withdrawTicket(), packet.withdrawAliasCount());
+            if (device.card().isEmpty()) {
+                DiskClient.forgetWithdrawPrompt();
+            }
         });
     }
 

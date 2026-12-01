@@ -111,13 +111,9 @@ public final class StartMenuController {
             sb.append("<div class=\"fe-start-label\">")
               .append(FileExplorerText.t("informationera.start.path_rule_slot")).append("</div>")
               .append("<div class=\"fe-start-slots\">").append(slotHtml("path", device.pathRuleChip())).append("</div>");
-            if (!device.pathRuleChip().isEmpty()) {
-                sb.append("<button class=\"fe-start-rules-btn button button-normal button-small\" type=\"button\" style=\"margin:6px 0 10px;\">")
-                  .append(FileExplorerText.t("informationera.rules.open_from_device")).append("</button>");
-                if (!PathRulesController.lastInitialized()) {
-                    sb.append("<button class=\"fe-start-chip-init button button-normal button-small\" type=\"button\" style=\"margin:0 0 10px 8px;\">")
-                      .append(FileExplorerText.t("informationera.rules.init_title")).append("</button>");
-                }
+            if (!device.pathRuleChip().isEmpty() && !PathRulesController.lastInitialized()) {
+                sb.append("<button class=\"fe-start-chip-init button button-normal button-small\" type=\"button\" style=\"margin:6px 0 10px;\">")
+                  .append(FileExplorerText.t("informationera.rules.init_title")).append("</button>");
             }
             sb.append("<div class=\"fe-start-label\">")
               .append(FileExplorerText.t("informationera.start.module_slots")).append("</div>");
@@ -167,14 +163,6 @@ public final class StartMenuController {
             closeButton.addEventListener("click", e -> {
                 consume(e);
                 close();
-            });
-        }
-        Element rulesButton = panel.querySelector(".fe-start-rules-btn");
-        if (rulesButton != null) {
-            rulesButton.addEventListener("click", e -> {
-                consume(e);
-                close();
-                PathRulesController.toggle();
             });
         }
         Element initButton = panel.querySelector(".fe-start-chip-init");

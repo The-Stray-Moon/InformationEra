@@ -246,7 +246,8 @@ public final class VirtualFileSystem {
         if (entry == null || entry.folder || entry.itemKey == null) {
             return ItemStack.EMPTY;
         }
-        return ItemStacks.stackOf(entry.itemKey, entry.count, registries);
+        // 0 库存的保留文件也要有图标，真实数量由角标显示为 0。
+        return ItemStacks.displayStackOf(entry.itemKey, entry.count, registries);
     }
 
     /** 数量角标文本；少于 2 个返回 null（不需要角标）。 */

@@ -46,16 +46,19 @@ public final class InformationEraNeoForge121 {
     private void onPlayerLoggedOut(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             cc.sighs.informationera.server.PathRuleAutomation.forget(player);
+            cc.sighs.informationera.net.DiskRequestDispatcher.forgetWithdrawTickets(player);
         }
     }
 
     /**
      * 死亡重生/换维度会重建玩家实体：旧的物品栏快照不再可信，直接丢掉基线，
      * 让下一次扫描把当前物品栏（含 keepInventory、墓碑模组恢复的物品）当作已有物品。
+     * 未确认的取出票据同样作废，避免重生后误用旧库存快照。
      */
     private void onPlayerClone(net.neoforged.neoforge.event.entity.player.PlayerEvent.Clone event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             cc.sighs.informationera.server.PathRuleAutomation.forget(player);
+            cc.sighs.informationera.net.DiskRequestDispatcher.forgetWithdrawTickets(player);
         }
     }
 
@@ -74,6 +77,7 @@ public final class InformationEraNeoForge121 {
     /** 服务器停止前强制刷一次，避免丢失最后一段时间的变更。 */
     private void onServerStopping(ServerStoppingEvent event) {
         cc.sighs.informationera.server.PathRuleAutomation.clear();
+        cc.sighs.informationera.net.DiskRequestDispatcher.clearWithdrawTickets();
         MinecraftServer server = event.getServer();
         PlayerDiskStore store = PlayerDiskStore.get(server);
         if (store != null) {

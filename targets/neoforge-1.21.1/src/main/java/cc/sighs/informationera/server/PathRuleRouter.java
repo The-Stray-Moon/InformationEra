@@ -32,9 +32,14 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>{@code initial}：名称首字母，CJK 名称按 ICU 拼音首字母；没有字母时回落到默认目标。</li>
  * </ul>
  *
+ * <p>特殊规则的分类树基准固定为磁盘根；{@link PathRuleSpecial#useAutoCategorizationFolder()}
+ * 为 true 时先解析/创建 {@value #AUTO_CATEGORIZATION_FOLDER} 文件夹，再在其下生成类别树。
+ * 根兜底规则的 {@code destination} 不参与特殊规则，避免两种目标语义混淆。
+ *
  * <p>创造标签页数据可能拿不到（索引还没建好、物品确实不在任何分类页）。这两种情况都不再
  * 静默落进根目录：索引未就绪时让物品留在物品栏并记录诊断；物品不在任何分类页时进入
- * {@value #NO_CREATIVE_TAB_FOLDER} 专用文件夹（自动建目录关闭时同样留在物品栏）。
+ * 当前特殊基准下的 {@value #NO_CREATIVE_TAB_FOLDER} 专用文件夹（自动建目录关闭时同样
+ * 留在物品栏）。
  *
  * <p>自动建目录关闭时只接受已经存在的同名文件夹；任何一段缺失都让规则不命中，物品留在
  * 玩家物品栏。自动建目录开启时逐层创建/复用同名文件夹，单个创建失败（文件同名、超过深度）
@@ -44,6 +49,11 @@ public final class PathRuleRouter {
 
     /** 没有任何创造分类页归属的物品的专用文件夹名；固定英文，避免随服务端语言改名。 */
     public static final String NO_CREATIVE_TAB_FOLDER = "No Creative Tab";
+    /**
+     * 特殊规则可选的分类树根文件夹名；固定英文，避免语言切换后旧目录读不出来。
+     * 无论玩家如何设置根兜底规则的目标，分类树都只从磁盘根开始计算。
+     */
+    public static final String AUTO_CATEGORIZATION_FOLDER = "Auto Categorization";
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long TAB_DIAGNOSTIC_INTERVAL_MS = 10_000L;
@@ -235,21 +245,37 @@ public final class PathRuleRouter {
         if (rule == null || disk == null) {
             return null;
         }
-        String base = resolveBase(rule, disk, autoCreate);
-        if (base == null) {
+        if (rule.isSpecial()) {
+            // 特殊规则的分类树基准永远是磁盘根（可再追加自动归类文件夹），绝不使用根兜底的
+            // rootDestination：两者语义不同，混用会让玩家改兜底目标时意外搬动整棵分类树。
+            String base = specialBase(rule.special(), disk, autoCreate);
+            if (base == null) {
+                return null;
+            }
+            List<String> category = categorySegments(rule.special(), facts);
+            if (category == null || category.isEmpty()) {
+                if (PathRuleSpecial.TAB.equals(rule.special().mode())) {
+                    return tabFallback(facts, disk, base, autoCreate);
+                }
+                return base;
+            }
+            return ensurePath(disk, base, category, autoCreate);
+        }
+        return resolveBase(rule, disk, autoCreate);
+    }
+
+    /**
+     * 特殊规则的分类树基准：固定磁盘根；勾选自动归类文件夹时追加该层。
+     * 自动建目录关闭且该层不存在时返回 null，让物品留在物品栏，而不是退回磁盘根。
+     */
+    public static String specialBase(PathRuleSpecial special, PlayerDisk disk, boolean autoCreate) {
+        if (disk == null) {
             return null;
         }
-        if (!rule.isSpecial()) {
-            return base;
+        if (special == null || !special.useAutoCategorizationFolder()) {
+            return DiskFolder.ROOT_ID;
         }
-        List<String> category = categorySegments(rule.special(), facts);
-        if (category == null || category.isEmpty()) {
-            if (PathRuleSpecial.TAB.equals(rule.special().mode())) {
-                return tabFallback(facts, disk, base, autoCreate);
-            }
-            return base;
-        }
-        return ensurePath(disk, base, category, autoCreate);
+        return ensurePath(disk, DiskFolder.ROOT_ID, List.of(AUTO_CATEGORIZATION_FOLDER), autoCreate);
     }
 
     /**

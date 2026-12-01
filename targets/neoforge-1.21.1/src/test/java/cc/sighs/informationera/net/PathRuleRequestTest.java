@@ -74,6 +74,53 @@ class PathRuleRequestTest {
     }
 
     @Test
+    void version3CarriesTheEditableSpecialModeAndCategoryBase() {
+        List<String> args = PathRuleRequest.encode(true, true, 1, CHIP, "/", List.of(), true,
+                PathRuleSpecial.INITIAL, true, List.of());
+        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
+
+        assertTrue(parsed.specialEnabled());
+        assertEquals(PathRuleSpecial.INITIAL, parsed.specialMode());
+        assertEquals(Boolean.TRUE, parsed.specialUseAutoCategorizationFolder());
+    }
+
+    @Test
+    void version2StillDecodesAndLeavesSpecialConfigurationToTheServer() {
+        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(List.of("2", "1", "1", "0",
+                CHIP.toString(), "/", "", "1", "0"));
+
+        assertTrue(parsed.specialEnabled());
+        assertNull(parsed.specialMode());
+        assertNull(parsed.specialUseAutoCategorizationFolder());
+    }
+
+    @Test
+    void version3RejectsAnUnknownSpecialModeOrMalformedBaseFlag() {
+        List<String> args = new ArrayList<>(PathRuleRequest.encode(true, true, 0, CHIP, "/", List.of(),
+                true, PathRuleSpecial.TAG, true, List.of()));
+        args.set(8, "not-a-mode");
+        assertNull(PathRuleRequest.decode(args));
+
+        List<String> badFlag = new ArrayList<>(PathRuleRequest.encode(true, true, 0, CHIP, "/",
+                List.of(), true, PathRuleSpecial.TAG, true, List.of()));
+        badFlag.set(9, "yes");
+        assertNull(PathRuleRequest.decode(badFlag));
+    }
+
+    @Test
+    void version2CompatibilityRoundTripUsesTheStoredSpecialRule() {
+        PathRule special = new PathRule(PathRule.SPECIAL_ID,
+                new PathRuleTemplate("Auto", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false),
+                "/", -10000, true, new PathRuleSpecial(PathRuleSpecial.MOD, true), List.of());
+        List<String> args = encode(false, true, 0, "/", List.of(), true, List.of(special));
+        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
+
+        assertEquals(PathRuleSpecial.MOD, parsed.specialMode());
+        assertEquals(Boolean.TRUE, parsed.specialUseAutoCategorizationFolder());
+        assertEquals(0, parsed.rules().size());
+    }
+
+    @Test
     void rejectsMalformedVersionCountsRevisionChipAndRootDestination() {
         List<String> args = new ArrayList<>(encode(false, true, 1, "/", List.of(), true, List.of(
                 rule("", "Blocks", "blocks", 0, true))));
@@ -100,11 +147,13 @@ class PathRuleRequestTest {
     void rejectsRecycleBinDestinationAndTraversalPaths() {
         List<String> recycle = new ArrayList<>(encode(true, true, 0, "/", List.of(), true, List.of()));
         recycle.addAll(List.of("", "1", "0", "recyclebin", "", "", template("Blocks").encode()));
-        recycle.set(8, "1");
+        recycle.set(10, "1");
         assertNull(PathRuleRequest.decode(recycle));
 
         // 原始编码里带 .. 的恢复路径必须被拒绝，不能交给服务端当目录名。
         assertNull(PathRuleRequest.decode(List.of("2", "1", "1", "0", CHIP.toString(), "/", "Li4", "1", "0")));
+        assertNull(PathRuleRequest.decode(List.of("3", "1", "1", "0", CHIP.toString(), "/", "Li4",
+                "1", "tag", "1", "0")));
     }
 
     @Test
@@ -112,7 +161,7 @@ class PathRuleRequestTest {
         String template = template("Blocks").encode();
         List<String> rootRule = new ArrayList<>(encode(true, true, 0, "/", List.of(), true, List.of()));
         rootRule.addAll(List.of(PathRule.ROOT_ID, "1", "0", "blocks", "", "", template));
-        rootRule.set(8, "1");
+        rootRule.set(10, "1");
         assertNull(PathRuleRequest.decode(rootRule));
         assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true, List.of(
                 new PathRule(PathRule.SPECIAL_ID, template("special"), "blocks", 0, true)))));

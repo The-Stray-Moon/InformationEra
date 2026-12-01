@@ -16,18 +16,34 @@ import java.util.UUID;
  * <p>规则状态按当前已装芯片下发：{@code chipId} 为空表示没装芯片，{@code chipInitialized}
  * 为 false 表示需要先由玩家选择初始化方式。{@code pathRules} 是规则行文本，包含特殊规则与
  * 根兜底；{@code automaticRules}/{@code autoCreateFolders} 分别是自动整理与自动建目录开关。
+ *
+ * <p>{@code withdrawTicket} 是服务端为「取出会清空多个别名的库存」签发的短时确认票据；
+ * {@code withdrawAliasCount} 是受影响（会被移除或保留为 0）的别名引用数；
+ * {@code withdrawRequestId} 是客户端预检请求的随机标识，用来把票据对应回发起它的窗口，
+ * 避免状态包乱序时把旧票据弹到新的操作上。
  */
 @NetworkPacket(modId = "informationera", id = "disk_state", side = Side.CLIENT, chunkThreshold = 24000)
 public record DiskStatePacket(String payload, String device, String pathRules, String chipId,
                               boolean chipInitialized, String chipInitMode, boolean automaticRules,
                               boolean autoCreateFolders, int rulesRevision, boolean ok,
-                              String messageKey, String messageArg)
+                              String messageKey, String messageArg,
+                              String withdrawTicket, int withdrawAliasCount, String withdrawRequestId)
         implements INetworkPacket<DiskStatePacket> {
 
     public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
                                      boolean chipInitialized, String chipInitMode,
                                      boolean automaticRules, boolean autoCreateFolders,
                                      int rulesRevision, boolean ok, String messageKey, String messageArg) {
+        return of(payload, device, pathRules, chipId, chipInitialized, chipInitMode, automaticRules,
+                autoCreateFolders, rulesRevision, ok, messageKey, messageArg, "", 0, "");
+    }
+
+    public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
+                                     boolean chipInitialized, String chipInitMode,
+                                     boolean automaticRules, boolean autoCreateFolders,
+                                     int rulesRevision, boolean ok, String messageKey, String messageArg,
+                                     String withdrawTicket, int withdrawAliasCount,
+                                     String withdrawRequestId) {
         return new DiskStatePacket(payload == null ? "" : payload,
                 device == null ? "" : device,
                 pathRules == null ? "" : pathRules,
@@ -39,7 +55,10 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                 rulesRevision,
                 ok,
                 messageKey == null ? "" : messageKey,
-                messageArg == null ? "" : messageArg);
+                messageArg == null ? "" : messageArg,
+                withdrawTicket == null ? "" : withdrawTicket,
+                withdrawAliasCount,
+                withdrawRequestId == null ? "" : withdrawRequestId);
     }
 
     @Override

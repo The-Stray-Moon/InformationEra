@@ -8,7 +8,8 @@ import java.util.List;
  * <p>{@code id} 由服务端分配并持久化，客户端只引用既有 id；新增规则提交空 id，由服务端在
  * 接受时生成。{@link #ROOT_ID} 是唯一的根目录兜底规则：永远存在、永远排在最后、模板固定，
  * 客户端只能改它的目标文件夹。{@link #SPECIAL_ID} 是初始化芯片时产生的特殊规则：没有可编辑
- * 条件，按 {@link PathRuleSpecial} 动态分类，只允许启用/停用。
+ * 条件，按 {@link PathRuleSpecial} 动态分类；分类方式与分类树基准可随时切换，目标固定为
+ * 磁盘根（分类树基准不等于根兜底规则的 destination）。
  *
  * <p>{@code destination} 是文件夹 id；{@code destinationPath} 是从根到目标的显示名链，只在
  * id 因删除失效、且自动建目录开启时用于逐层重建。两者都由服务端在保存时按磁盘现状校准。

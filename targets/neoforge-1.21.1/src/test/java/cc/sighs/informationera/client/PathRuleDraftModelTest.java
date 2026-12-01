@@ -35,6 +35,10 @@ class PathRuleDraftModelTest {
         return PathRuleStore.specialRule(mode, enabled);
     }
 
+    private static PathRule special(String mode, boolean enabled, boolean autoFolder) {
+        return PathRuleStore.specialRule(mode, enabled, autoFolder);
+    }
+
     private static void load(PathRuleDraftModel model, UUID chip, boolean initialized, boolean automatic,
                              boolean autoCreate, int revision, String root, List<PathRule> rules) {
         model.load(chip, initialized, initialized ? PathRuleSpecial.TAG : "", automatic, autoCreate,
@@ -150,6 +154,80 @@ class PathRuleDraftModelTest {
         assertTrue(model.redo());
         assertFalse(model.autoCreateFolders());
         assertTrue(model.specialEnabled());
+    }
+
+    @Test
+    void specialModeAndBaseAreLoadedFromTheServerSpecialRule() {
+        UUID chip = UUID.randomUUID();
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, chip, true, false, true, 0, "/",
+                List.of(special(PathRuleSpecial.INITIAL, true, true), root("/")));
+
+        assertEquals(PathRuleSpecial.INITIAL, model.initMode());
+        assertTrue(model.specialUseAutoCategorizationFolder());
+        assertFalse(model.isDirty());
+    }
+
+    @Test
+    void allFourSpecialModesCanBeSelectedInTheDraft() {
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, UUID.randomUUID(), true, false, true, 0, "/",
+                List.of(special(PathRuleSpecial.TAG, true, false), root("/")));
+
+        for (String mode : List.of(PathRuleSpecial.MOD, PathRuleSpecial.TAB,
+                PathRuleSpecial.INITIAL, PathRuleSpecial.TAG)) {
+            assertTrue(model.setSpecialMode(mode));
+            assertEquals(mode, model.initMode());
+        }
+        assertFalse(model.setSpecialMode("not-a-mode"), "unknown modes are rejected");
+        assertEquals(PathRuleSpecial.TAG, model.initMode());
+    }
+
+    @Test
+    void specialModeAndBaseChangesSupportUndoRedoAndDirtySignature() {
+        UUID chip = UUID.randomUUID();
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, chip, true, false, true, 0, "/",
+                List.of(special(PathRuleSpecial.TAG, true, false), root("/")));
+        String before = model.currentSignature();
+
+        assertTrue(model.setSpecialMode(PathRuleSpecial.MOD));
+        assertTrue(model.setSpecialUseAutoCategorizationFolder(true));
+        assertEquals(PathRuleSpecial.MOD, model.initMode());
+        assertTrue(model.specialUseAutoCategorizationFolder());
+        assertNotEquals(before, model.currentSignature());
+        assertTrue(model.isDirty());
+
+        assertTrue(model.undo());
+        assertFalse(model.specialUseAutoCategorizationFolder());
+        assertTrue(model.redo());
+        assertTrue(model.specialUseAutoCategorizationFolder());
+
+        assertTrue(model.undo());
+        assertTrue(model.undo());
+        assertEquals(PathRuleSpecial.TAG, model.initMode());
+        assertFalse(model.specialUseAutoCategorizationFolder());
+        assertFalse(model.isDirty());
+        assertTrue(model.canRedo());
+    }
+
+    @Test
+    void acceptedEchoWithANewSpecialModeReloadsInsteadOfConflicting() {
+        UUID chip = UUID.randomUUID();
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        load(model, chip, true, false, true, 1, "/",
+                List.of(special(PathRuleSpecial.TAG, true, false), root("/")));
+        model.setSpecialMode(PathRuleSpecial.MOD);
+        model.setSpecialUseAutoCategorizationFolder(true);
+
+        PathRuleDraftModel.Sync sync = model.serverState(chip, true, PathRuleSpecial.MOD,
+                false, true, 2, "/",
+                List.of(special(PathRuleSpecial.MOD, true, true), root("/")), true);
+
+        assertEquals(PathRuleDraftModel.Sync.RELOADED, sync);
+        assertFalse(model.isDirty());
+        assertEquals(PathRuleSpecial.MOD, model.initMode());
+        assertTrue(model.specialUseAutoCategorizationFolder());
     }
 
     @Test

@@ -200,6 +200,37 @@ public final class PlayerDisk {
         return Collections.unmodifiableMap(inventory);
     }
 
+    /** 引用某种物品的文件数量（含回收站里的别名）。 */
+    public int aliasCount(ItemKey key) {
+        return aliasFileIds(key).size();
+    }
+
+    /** 引用某种物品的全部文件 id（含回收站里的别名），顺序与文件表一致。 */
+    public List<String> aliasFileIds(ItemKey key) {
+        List<String> ids = new ArrayList<>();
+        if (key == null) {
+            return ids;
+        }
+        for (DiskFile file : fileMap.values()) {
+            if (file.key().equals(key)) {
+                ids.add(file.id());
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * 别名集合的稳定指纹，用于确认请求的原子校验。
+     *
+     * <p>只包含文件 id：移动、改名、换文件夹都不影响它，但任何增加/删除别名都会让它变化。
+     * 因此一个确认票据在库存数量之外，还能证明「玩家看到的别名集合」没有变。
+     */
+    public String aliasFingerprint(ItemKey key) {
+        List<String> ids = aliasFileIds(key);
+        Collections.sort(ids);
+        return String.join("\u001f", ids);
+    }
+
     /** 所有文件引用到的物品种类数。 */
     public int stockKinds() {
         return inventory.size();
@@ -584,9 +615,49 @@ public final class PlayerDisk {
 
     /** 移除所有引用该物品的文件（含回收站里的），用于库存取空后的清理。 */
     private void removeFilesOfKind(ItemKey key) {
+        removeFilesOfKindExcept(key, null);
+    }
+
+    /**
+     * 取出全部库存，但保留玩家点选的那个文件（数量变为 0），移除该物品的其它全部别名。
+     *
+     * <p>这是「保留当前文件」确认分支的落地：库存条目被删除，文件仍然存在并显示 0；
+     * 其它文件夹和回收站里的同物品别名一并移除。先验证保留文件确实属于该物品，
+     * 验证失败时磁盘不发生任何变化。
+     *
+     * @return 被移除的其它别名数量；保留文件无效或库存为空时返回 {@code -1}
+     */
+    public int withdrawAllKeepingFile(ItemKey key, String keepFileId) {
+        if (key == null) {
+            return -1;
+        }
+        DiskFile keep = fileMap.get(keepFileId);
+        if (keep == null || !keep.key().equals(key) || quantityOf(key) <= 0L) {
+            return -1;
+        }
+        inventory.remove(key);
+        return removeFilesOfKindExcept(key, keepFileId);
+    }
+
+    /**
+     * 只取出一部分库存，并保证不会把库存取空。
+     *
+     * <p>用于「实际放进物品栏的数量少于库存」的兜底：此时库存必须保留至少 1 个，
+     * 因而所有别名文件都继续存在，不会被当成一次完整的移出操作清理掉。
+     */
+    public long withdrawKeepingAliases(ItemKey key, long amount) {
+        long available = quantityOf(key);
+        long take = Math.min(Math.max(0L, amount), Math.max(0L, available - 1L));
+        if (take <= 0L) {
+            return 0L;
+        }
+        return withdraw(key, take);
+    }
+
+    private int removeFilesOfKindExcept(ItemKey key, String keepFileId) {
         List<String> doomed = new ArrayList<>();
         for (DiskFile file : fileMap.values()) {
-            if (file.key().equals(key)) {
+            if (file.key().equals(key) && !file.id().equals(keepFileId)) {
                 doomed.add(file.id());
             }
         }
@@ -602,6 +673,7 @@ public final class PlayerDisk {
             recycleOrigin.remove(id);
             recycleDeletedAt.remove(id);
         }
+        return doomed.size();
     }
 
     // ---------------------------------------------------------------- 快照（撤销/持久化）
