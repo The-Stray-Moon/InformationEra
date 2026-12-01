@@ -5,7 +5,9 @@ A Minecraft mod about the Information Era.
 - mod id：informationera
 - Java 包名 / Gradle group：cc.sighs.informationera
 - 作者：Tower of Sighs
-- 声明的许可证：All Rights Reserved
+- 许可证：GNU General Public License v3.0
+
+前置：https://www.mcmod.cn/class/25355.html
 
 ## 项目状态
 
@@ -82,6 +84,8 @@ NeoForge 1.21.1 支持可安装到开始菜单的 Path Rules Chip。任务栏中
 配置位于游戏目录 `config/autojs.json`；多实例用 `AUTOJS_PORT` 分配不同端口。端点默认可执行任意 Java，只用于本机开发，不得暴露公网或玩家生产环境。共享机器配置 token，请求带 `Authorization: Bearer <token>`，不提交凭据。完整操作手册可从 AutoJS 发布 jar 提取 `SKILL.md`。仓库或端点不可用时明确记录阻塞，不用本地替代 jar 冒充远端验证。
 
 ## 发布与维护
+
+向 `main` 推送提交后，GitHub Actions 会使用 JDK 21 在 `targets/neoforge-1.21.1/` 运行 `clean build`，测试通过后将 NeoForge 1.21.1 jar 上传到该提交对应的 GitHub Release。Release 标签格式为 `v<mod_version>-<短提交号>`；附件名在模组版本后追加 UTC `HHMMSS` 六位时间，例如 `InformationEra-neoforge-1.21.1-1.0.2-142530.jar`。重新运行同一提交的工作流会更新同一 Release 的 jar，并清理该版本较旧的时间戳附件。此工作流只发布 GitHub Release，不会发布到 CurseForge、Modrinth 或 Maven；本地 commit 必须 push 后才会触发。
 
 - curseforge: project ID not configured in root gradle.properties; environment overrides and credentials remain unverified.
 - modrinth: project ID not configured in root gradle.properties; environment overrides and credentials remain unverified.

@@ -3,9 +3,11 @@ package cc.sighs.informationera.server;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
+import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 特殊规则的实际路由：把物品事实映射成确定性的类别路径，并在目标磁盘上安全解析/创建目录。
@@ -22,9 +25,16 @@ import java.util.Set;
  *   <li>{@code tag}：在物品的全部标签中选「层级最深、再按字典序」的一个作为主标签，
  *       例如 {@code c:ores/iron} → {@code c/ores/iron}；</li>
  *   <li>{@code mod}：物品注册 id 的命名空间；</li>
- *   <li>{@code tab}：创造标签页的显示名（没有显示名时退回标签页 id 路径）；</li>
+ *   <li>{@code tab}：物品所属的**创造分类页**中「收录物品最少、再按稳定 tab id 排序」的一个，
+ *       例如铁锭 → {@code Ingredients}。搜索页/快捷栏等非分类页永远不参与，避免把物品
+ *       倒进「搜索物品」这种伪类别；同一物品出现在多个分类页时取最具体的那一页，
+ *       结果与索引遍历顺序无关；</li>
  *   <li>{@code initial}：名称首字母，CJK 名称按 ICU 拼音首字母；没有字母时回落到默认目标。</li>
  * </ul>
+ *
+ * <p>创造标签页数据可能拿不到（索引还没建好、物品确实不在任何分类页）。这两种情况都不再
+ * 静默落进根目录：索引未就绪时让物品留在物品栏并记录诊断；物品不在任何分类页时进入
+ * {@value #NO_CREATIVE_TAB_FOLDER} 专用文件夹（自动建目录关闭时同样留在物品栏）。
  *
  * <p>自动建目录关闭时只接受已经存在的同名文件夹；任何一段缺失都让规则不命中，物品留在
  * 玩家物品栏。自动建目录开启时逐层创建/复用同名文件夹，单个创建失败（文件同名、超过深度）
@@ -32,14 +42,38 @@ import java.util.Set;
  */
 public final class PathRuleRouter {
 
+    /** 没有任何创造分类页归属的物品的专用文件夹名；固定英文，避免随服务端语言改名。 */
+    public static final String NO_CREATIVE_TAB_FOLDER = "No Creative Tab";
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final long TAB_DIAGNOSTIC_INTERVAL_MS = 10_000L;
+    private static final int MAX_LOGGED_UNTABBED_ITEMS = 512;
+    private static final Set<String> LOGGED_UNTABBED_ITEMS = ConcurrentHashMap.newKeySet();
+    private static volatile long lastTabMissingLogAt;
+
     /** 从物品提取的稳定事实；纯函数分类只依赖这些值，便于单元测试。 */
-    public record ItemFacts(Set<String> tags, String namespace, Map<String, String> creativeTabs,
+    public record ItemFacts(String itemId, Set<String> tags, String namespace,
+                            Map<String, String> creativeTabs, Set<String> creativeCategoryTabs,
+                            Map<String, Integer> creativeTabSizes, boolean creativeTabIndexReady,
                             String displayName) {
         public ItemFacts {
+            itemId = itemId == null ? "" : itemId;
             tags = tags == null ? Set.of() : Set.copyOf(tags);
             namespace = namespace == null ? "" : namespace;
             creativeTabs = creativeTabs == null ? Map.of() : Map.copyOf(creativeTabs);
+            creativeCategoryTabs = creativeCategoryTabs == null ? Set.of() : Set.copyOf(creativeCategoryTabs);
+            creativeTabSizes = creativeTabSizes == null ? Map.of() : Map.copyOf(creativeTabSizes);
             displayName = displayName == null ? "" : displayName;
+        }
+
+        /**
+         * 不带分类页/索引大小信息的旧构造：把全部标签页当作分类页、索引视为可用。
+         * 只用于不经过服务端索引的调用方与测试。
+         */
+        public ItemFacts(Set<String> tags, String namespace, Map<String, String> creativeTabs,
+                         String displayName) {
+            this("", tags, namespace, creativeTabs, creativeTabs == null ? Set.of() : creativeTabs.keySet(),
+                    Map.of(), true, displayName);
         }
     }
 
@@ -54,7 +88,7 @@ public final class PathRuleRouter {
         return switch (special.mode()) {
             case PathRuleSpecial.TAG -> tagSegments(facts.tags());
             case PathRuleSpecial.MOD -> modSegments(facts.namespace());
-            case PathRuleSpecial.TAB -> tabSegments(facts.creativeTabs());
+            case PathRuleSpecial.TAB -> tabSegments(facts);
             case PathRuleSpecial.INITIAL -> initialSegments(facts.displayName());
             default -> List.of();
         };
@@ -114,12 +148,31 @@ public final class PathRuleRouter {
         return segment == null ? List.of() : List.of(segment);
     }
 
-    private static List<String> tabSegments(Map<String, String> tabs) {
+    private static List<String> tabSegments(ItemFacts facts) {
+        Map<String, String> tabs = facts.creativeTabs();
         if (tabs == null || tabs.isEmpty()) {
             return List.of();
         }
-        List<String> ids = new ArrayList<>(tabs.keySet());
-        ids.sort(String::compareTo);
+        Set<String> categoryTabs = facts.creativeCategoryTabs();
+        List<String> ids = new ArrayList<>();
+        for (String id : tabs.keySet()) {
+            if (categoryTabs.contains(id)) {
+                ids.add(id);
+            }
+        }
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        // 多标签页时取「收录物品最少」的分类页：它最能描述这个物品本身，而不是把所有物品
+        // 都塞进同一个宽泛页；数量相同时按稳定 tab id 排序，保证跨会话、跨遍历顺序一致。
+        ids.sort((left, right) -> {
+            int leftSize = facts.creativeTabSizes().getOrDefault(left, Integer.MAX_VALUE);
+            int rightSize = facts.creativeTabSizes().getOrDefault(right, Integer.MAX_VALUE);
+            if (leftSize != rightSize) {
+                return Integer.compare(leftSize, rightSize);
+            }
+            return left.compareTo(right);
+        });
         for (String id : ids) {
             String name = PathRulePath.sanitizeSegment(tabs.get(id));
             if (name != null) {
@@ -191,9 +244,52 @@ public final class PathRuleRouter {
         }
         List<String> category = categorySegments(rule.special(), facts);
         if (category == null || category.isEmpty()) {
+            if (PathRuleSpecial.TAB.equals(rule.special().mode())) {
+                return tabFallback(facts, disk, base, autoCreate);
+            }
             return base;
         }
         return ensurePath(disk, base, category, autoCreate);
+    }
+
+    /**
+     * 创造标签页分类拿不到类别值时的兜底：
+     * <ul>
+     *   <li>索引还没建好：返回 null 让物品留在物品栏，并记录诊断——不把数据缺失当成根目录；</li>
+     *   <li>物品确实不属于任何分类页：放进 {@value #NO_CREATIVE_TAB_FOLDER} 专用文件夹；
+     *       自动建目录关闭时同样返回 null，物品留在物品栏。</li>
+     * </ul>
+     */
+    private static String tabFallback(ItemFacts facts, PlayerDisk disk, String base, boolean autoCreate) {
+        String itemId = facts == null ? "" : facts.itemId();
+        if (facts == null || !facts.creativeTabIndexReady()) {
+            logTabIndexMissing(itemId);
+            return null;
+        }
+        logUntabbed(itemId);
+        return ensurePath(disk, base, List.of(NO_CREATIVE_TAB_FOLDER), autoCreate);
+    }
+
+    /** 索引未就绪的诊断按固定间隔节流，避免每个到货物品刷一行。 */
+    private static void logTabIndexMissing(String itemId) {
+        long now = System.currentTimeMillis();
+        if (now - lastTabMissingLogAt < TAB_DIAGNOSTIC_INTERVAL_MS) {
+            return;
+        }
+        lastTabMissingLogAt = now;
+        LOGGER.warn("Creative tab index is not ready; keeping item {} in the inventory instead of routing it to root",
+                itemId.isBlank() ? "?" : itemId);
+    }
+
+    /** 每个没有分类页的物品只记一次（有上限），既不静默也不刷屏。 */
+    private static void logUntabbed(String itemId) {
+        if (itemId.isBlank() || LOGGED_UNTABBED_ITEMS.size() >= MAX_LOGGED_UNTABBED_ITEMS) {
+            return;
+        }
+        if (LOGGED_UNTABBED_ITEMS.add(itemId)) {
+            LOGGER.info("Item {} is not in any creative category tab; routing it to folder '{}'",
+                    itemId, NO_CREATIVE_TAB_FOLDER);
+        }
     }
 
     /** 从某个已存在的基准文件夹开始逐层解析/创建；关闭创建时任何缺失都返回 null。 */
@@ -266,6 +362,12 @@ public final class PathRuleRouter {
             // 坏组件/未绑定标签：当作没有标签，安全落到默认目标。
         }
         Map<String, String> tabs = new LinkedHashMap<>(PathRuleMatcher.tabsOf(itemId));
-        return new ItemFacts(tags, itemId.getNamespace(), tabs, stack.getHoverName().getString());
+        Map<String, Integer> sizes = new LinkedHashMap<>();
+        for (String tabId : tabs.keySet()) {
+            sizes.put(tabId, PathRuleMatcher.tabItemCount(tabId));
+        }
+        return new ItemFacts(itemId.toString(), tags, itemId.getNamespace(), tabs,
+                PathRuleMatcher.categoryTabIds(), sizes, PathRuleMatcher.indexReady(),
+                stack.getHoverName().getString());
     }
 }

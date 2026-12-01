@@ -1,0 +1,106 @@
+name: Release NeoForge 1.21.1
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-neoforge-1.21.1-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build and publish GitHub Release
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build NeoForge 1.21.1 and run tests
+        shell: pwsh
+        working-directory: targets/neoforge-1.21.1
+        run: .\gradlew.bat clean build --no-daemon --console plain
+
+      - name: Prepare versioned release asset
+        id: asset
+        shell: pwsh
+        run: |
+          $properties = Get-Content gradle.properties -Raw
+          $match = [regex]::Match($properties, '(?m)^mod_version=(.+)$')
+          if (-not $match.Success) { throw 'mod_version is missing from root gradle.properties.' }
+          $version = $match.Groups[1].Value.Trim()
+          if ($version -notmatch '^[A-Za-z0-9.+_-]+$') { throw "Unsafe mod_version: $version" }
+
+          $timestamp = [DateTime]::UtcNow.ToString('HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+          $source = Get-ChildItem 'targets/neoforge-1.21.1/build/libs/*.jar' |
+              Where-Object { $_.Name -notmatch '-(sources|javadoc)\.jar$' }
+          if (@($source).Count -ne 1) { throw "Expected one production jar, found $(@($source).Count)." }
+
+          $assetName = "InformationEra-neoforge-1.21.1-$version-$timestamp.jar"
+          $assetPath = Join-Path $env:RUNNER_TEMP $assetName
+          Copy-Item $source.FullName $assetPath
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "timestamp=$timestamp" >> $env:GITHUB_OUTPUT
+          "asset_name=$assetName" >> $env:GITHUB_OUTPUT
+          "asset_path=$assetPath" >> $env:GITHUB_OUTPUT
+
+          $jarEntries = & jar tf $assetPath
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the release jar.' }
+          if ($jarEntries -notcontains 'META-INF/neoforge.mods.toml') { throw 'Release jar has no NeoForge metadata.' }
+          if ($jarEntries -notcontains 'assets/informationera/textures/item/path_rule_chip.png') { throw 'Release jar has no Path Rules Chip texture.' }
+
+      - name: Create release and upload jar
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.asset.outputs.version }}
+          TIMESTAMP: ${{ steps.asset.outputs.timestamp }}
+          ASSET_NAME: ${{ steps.asset.outputs.asset_name }}
+          ASSET_PATH: ${{ steps.asset.outputs.asset_path }}
+        run: |
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $tag = "v$($env:VERSION)-$shortSha"
+          $title = "Information Era $($env:VERSION) ($($env:TIMESTAMP) UTC)"
+          $release = gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            $notes = @(
+              "Automated NeoForge 1.21.1 build from commit $env:GITHUB_SHA.",
+              "",
+              "Asset: $env:ASSET_NAME",
+              "Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            ) -join "`n"
+            $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.txt'
+            Set-Content -Path $notesPath -Value $notes -Encoding utf8
+            gh release create $tag $env:ASSET_PATH --target $env:GITHUB_SHA --title $title --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to create the GitHub Release.' }
+          } else {
+            gh release upload $tag $env:ASSET_PATH --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to upload the release jar.' }
+          }
+
+          $assetNames = gh release view $tag --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot list release assets.' }
+          foreach ($oldAsset in $assetNames) {
+            if ($oldAsset -like "InformationEra-neoforge-1.21.1-$($env:VERSION)-*.jar" -and $oldAsset -ne $env:ASSET_NAME) {
+              gh release delete-asset $tag $oldAsset --yes
+              if ($LASTEXITCODE -ne 0) { throw "Failed to remove stale release asset $oldAsset." }
+            }
+          }
+          "Published $tag with $($env:ASSET_NAME)" | Write-Output

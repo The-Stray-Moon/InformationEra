@@ -4,6 +4,7 @@ import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.PlayerDisk;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +43,123 @@ class PathRuleRouterTest {
         List<String> unnamed = PathRuleRouter.categorySegments(PathRuleSpecial.tab(),
                 facts(Set.of(), "minecraft", Map.of("mymod:machines/power", ""), "Generator"));
         assertEquals(List.of("mymod", "machines", "power"), unnamed);
+    }
+
+    @Test
+    void tabModePicksTheMostSpecificCategoryTabRegardlessOfMapOrder() {
+        Map<String, String> ascending = new LinkedHashMap<>();
+        ascending.put("minecraft:building_blocks", "Building Blocks");
+        ascending.put("minecraft:natural_blocks", "Natural Blocks");
+        Map<String, String> descending = new LinkedHashMap<>();
+        descending.put("minecraft:natural_blocks", "Natural Blocks");
+        descending.put("minecraft:building_blocks", "Building Blocks");
+        Map<String, Integer> sizes = Map.of("minecraft:building_blocks", 300,
+                "minecraft:natural_blocks", 200);
+        Set<String> categories = Set.of("minecraft:building_blocks", "minecraft:natural_blocks");
+
+        assertEquals(List.of("Natural Blocks"),
+                PathRuleRouter.categorySegments(PathRuleSpecial.tab(),
+                        tabFacts("minecraft:stone", ascending, categories, sizes, true)));
+        assertEquals(List.of("Natural Blocks"),
+                PathRuleRouter.categorySegments(PathRuleSpecial.tab(),
+                        tabFacts("minecraft:stone", descending, categories, sizes, true)));
+    }
+
+    @Test
+    void tabModeBreaksSizeTiesByStableTabId() {
+        Map<String, String> tabs = new LinkedHashMap<>();
+        tabs.put("mymod:z_tab", "Zed");
+        tabs.put("mymod:a_tab", "Alpha");
+        Map<String, Integer> sizes = Map.of("mymod:z_tab", 10, "mymod:a_tab", 10);
+
+        assertEquals(List.of("Alpha"),
+                PathRuleRouter.categorySegments(PathRuleSpecial.tab(),
+                        tabFacts("mymod:thing", tabs, tabs.keySet(), sizes, true)));
+    }
+
+    @Test
+    void tabModeIgnoresTheSearchTabAndOtherNonCategoryTabs() {
+        Map<String, String> tabs = new LinkedHashMap<>();
+        tabs.put("minecraft:search", "Search Items");
+        tabs.put("minecraft:spawn_eggs", "Spawn Eggs");
+        Map<String, Integer> sizes = Map.of("minecraft:search", 1300, "minecraft:spawn_eggs", 70);
+
+        assertEquals(List.of("Spawn Eggs"),
+                PathRuleRouter.categorySegments(PathRuleSpecial.tab(),
+                        tabFacts("minecraft:husk_spawn_egg", tabs, Set.of("minecraft:spawn_eggs"),
+                                sizes, true)));
+        assertEquals(List.of(),
+                PathRuleRouter.categorySegments(PathRuleSpecial.tab(),
+                        tabFacts("minecraft:husk_spawn_egg", tabs, Set.of(), sizes, true)));
+    }
+
+    @Test
+    void tabModeWithoutAnyCategoryUsesTheNoCreativeTabFolder() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.tab(), true);
+        PathRuleRouter.ItemFacts facts = tabFacts("minecraft:written_book",
+                Map.of("minecraft:search", "Search Items"), Set.of(), Map.of(), true);
+
+        String destination = PathRuleRouter.route(special, facts, disk, true);
+
+        assertNotNull(destination);
+        DiskFolder folder = disk.folder(destination);
+        assertNotNull(folder);
+        assertEquals(PathRuleRouter.NO_CREATIVE_TAB_FOLDER, folder.name());
+        assertTrue(!DiskFolder.ROOT_ID.equals(destination), "an untabbed item must not land in the disk root");
+    }
+
+    @Test
+    void tabModeWithoutAnyCategoryKeepsTheItemWhenCreationIsOff() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.tab(), true);
+        PathRuleRouter.ItemFacts facts = tabFacts("minecraft:written_book", Map.of(), Set.of(),
+                Map.of(), true);
+
+        assertNull(PathRuleRouter.route(special, facts, disk, false));
+        assertTrue(disk.childrenOf(DiskFolder.ROOT_ID).stream()
+                .noneMatch(id -> PathRuleRouter.NO_CREATIVE_TAB_FOLDER.equals(disk.nameOf(id))));
+    }
+
+    @Test
+    void tabModeWithoutAReadyIndexKeepsTheItemInsteadOfRoutingItToRoot() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.tab(), true);
+
+        assertNull(PathRuleRouter.route(special,
+                tabFacts("minecraft:iron_ingot", Map.of(), Set.of(), Map.of(), false), disk, true));
+    }
+
+    @Test
+    void vanillaItemsFollowTheirActualCreativeMembershipToTheExpectedFolder() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        PathRule special = PathRuleStore.specialRule(PathRuleSpecial.tab(), true);
+        Map<String, Integer> sizes = Map.of("minecraft:ingredients", 400,
+                "minecraft:building_blocks", 320, "minecraft:natural_blocks", 210,
+                "minecraft:search", 1336);
+
+        // Iron ingot: Ingredients + search.
+        Map<String, String> ironTabs = new LinkedHashMap<>();
+        ironTabs.put("minecraft:ingredients", "Ingredients");
+        ironTabs.put("minecraft:search", "Search Items");
+        assertEquals("Ingredients", folderName(disk,
+                PathRuleRouter.route(special, tabFacts("minecraft:iron_ingot", ironTabs,
+                        Set.of("minecraft:ingredients"), sizes, true), disk, true)));
+
+        // Diamond: Ingredients + search.
+        assertEquals("Ingredients", folderName(disk,
+                PathRuleRouter.route(special, tabFacts("minecraft:diamond", ironTabs,
+                        Set.of("minecraft:ingredients"), sizes, true), disk, true)));
+
+        // Stone: Natural Blocks + Building Blocks + search; the most specific one wins.
+        Map<String, String> stoneTabs = new LinkedHashMap<>();
+        stoneTabs.put("minecraft:building_blocks", "Building Blocks");
+        stoneTabs.put("minecraft:natural_blocks", "Natural Blocks");
+        stoneTabs.put("minecraft:search", "Search Items");
+        assertEquals("Natural Blocks", folderName(disk,
+                PathRuleRouter.route(special, tabFacts("minecraft:stone", stoneTabs,
+                        Set.of("minecraft:building_blocks", "minecraft:natural_blocks"), sizes, true),
+                        disk, true)));
     }
 
     @Test
@@ -203,6 +321,18 @@ class PathRuleRouterTest {
     private static PathRuleRouter.ItemFacts facts(Set<String> tags, String namespace,
                                                   Map<String, String> tabs, String name) {
         return new PathRuleRouter.ItemFacts(tags, namespace, tabs, name);
+    }
+
+    private static PathRuleRouter.ItemFacts tabFacts(String itemId, Map<String, String> tabs,
+                                                     Set<String> categories, Map<String, Integer> sizes,
+                                                     boolean ready) {
+        return new PathRuleRouter.ItemFacts(itemId, Set.of(), "minecraft", tabs, categories, sizes, ready,
+                "Test Item");
+    }
+
+    private static String folderName(PlayerDisk disk, String folderId) {
+        DiskFolder folder = folderId == null ? null : disk.folder(folderId);
+        return folder == null ? null : folder.name();
     }
 
     private static PathRuleTemplate template(String name) {
