@@ -51,12 +51,21 @@ repositories {
     mavenCentral()
     mavenLocal()
     maven { url = 'https://maven.sighs.cc/repository/maven-public/' }
+    // JEI publishes its API split artifact here.
+    maven { url = 'https://maven.blamejared.com/' }
 }
 
 dependencies {
     implementation 'com.sighs:ApricityUI-neoforge-1.21.1:1.3.2'
     compileOnly "maven.modrinth:curios:${curios_version}"
     runtimeOnly "maven.modrinth:curios:${curios_version}"
+
+    // Optional recipe-viewer integrations. Never bundled or required by the published mod.
+    compileOnly 'mezz.jei:jei-1.21.1-common-api:19.70.0.469'
+    compileOnly 'maven.modrinth:emi:1.1.24+1.21.1+neoforge'
+    // Development runtime only, so runClient can exercise both integrations.
+    runtimeOnly 'maven.modrinth:jei:19.70.0.469-neoforge'
+    runtimeOnly 'maven.modrinth:emi:1.1.24+1.21.1+neoforge'
 }
 
 tasks.named('processResources', ProcessResources).configure {

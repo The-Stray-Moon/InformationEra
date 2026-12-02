@@ -1,6 +1,9 @@
 {
   "key.categories.informationera": "信息时代",
   "key.informationera.file_explorer": "打开文件资源管理器",
+  "key.informationera.view_recipes": "查看选中物品的配方",
+  "key.informationera.view_uses": "查看选中物品的用途",
+  "key.informationera.search_item": "在资源管理器中搜索当前物品",
 
   "informationera.rules.title": "路径规则",
   "informationera.rules.window_title": "路径规则",
@@ -235,6 +238,8 @@
   "informationera.fe.open_in_new_tab": "在新标签页中打开",
   "informationera.fe.open_in_new_window": "在新窗口中打开",
   "informationera.fe.open_with": "打开方式",
+  "informationera.fe.view_recipes": "查看配方",
+  "informationera.fe.view_uses": "查看用途",
   "informationera.fe.notepad": "记事本",
   "informationera.fe.default_app": "默认应用",
   "informationera.fe.copy_path": "复制路径",
@@ -577,5 +582,6 @@
   "informationera.msg.internal_error": "服务端处理失败：%s",
   "informationera.msg.disk_state_too_large": "磁盘状态过大，无法同步",
   "informationera.msg.disk_state_invalid": "磁盘状态无法解析，已保留上一份有效状态",
+  "informationera.tooltip.disk_count": "磁盘数量：%s",
   "informationera.rules.flags_note": "“展开所有子文件夹”和“去重”只影响资源管理器的浏览范围；规则匹配始终针对全盘物品。"
 }

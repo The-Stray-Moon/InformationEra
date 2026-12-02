@@ -13,6 +13,7 @@ import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.layout.Position;
 import com.sighs.apricityui.layout.Size;
 import cc.sighs.informationera.disk.DiskFolder;
+import cc.sighs.informationera.disk.ItemKey;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -88,6 +89,8 @@ public final class FileExplorerController {
         boolean sortAsc = true;
         boolean foldersFirst = true;
         String searchQuery = "";
+        /** 「在资源管理器中搜索当前物品」时的精确 ItemKey；非空时结果按含组件 key 过滤。 */
+        ItemKey searchItemKey;
         int lastClickedIndex = -1;
     }
 
@@ -172,6 +175,8 @@ public final class FileExplorerController {
         @Override
         public void setSearchText(String text) {
             searchQuery = text == null ? "" : text;
+            // 任何外部设置搜索文本（清除按钮、应用模板等）都退出按物品 key 精确搜索。
+            searchItemKey = null;
             Element field = document == null ? null : document.getElementById("fe-search");
             if (field != null) {
                 field.setValue(searchQuery);
@@ -221,6 +226,7 @@ public final class FileExplorerController {
     private String withdrawAliasKeepFileId = "";
     private boolean showExtensions = true;
     private String searchQuery = "";
+    private ItemKey searchItemKey;
     private int lastClickedIndex = -1;
     private int selectionAnchor = -1;
     private final List<String> navHistory = new ArrayList<>();
@@ -901,11 +907,74 @@ public final class FileExplorerController {
         if (next.equals(searchQuery)) {
             return;
         }
+        // 手工改搜索框后退出「按当前物品 key 精确搜索」模式。
+        searchItemKey = null;
         // 手工改搜索框后，当前规则不再保证与已应用模板完全一致。
         filterPanel.clearAppliedTemplate();
         searchQuery = next;
         filterPanel.updateClearButton();
         renderContent();
+    }
+
+    /**
+     * 资源管理器外部（JEI/EMI 页面或快捷键）请求搜索某个物品。
+     *
+     * <p>搜索框显示物品名，结果由 {@link #searchItemKey} 按含组件的 {@link ItemKey}
+     * 精确匹配整张磁盘；用户随后手工改搜索框会退出这个模式。
+     *
+     * <p>新视图可能还没从服务端到达，此时先记下状态；{@link #onViewReplaced} 会用
+     * 到达后的权威视图重新渲染并再次选中命中项。
+     */
+    void searchForItem(ItemKey key, String query) {
+        if (key == null) {
+            return;
+        }
+        searchItemKey = key;
+        searchQuery = query == null ? "" : query;
+        Element search = document == null ? null : document.getElementById("fe-search");
+        if (search != null) {
+            search.setValue(searchQuery);
+        }
+        filterPanel.clearAppliedTemplate();
+        filterPanel.updateClearButton();
+        selected.clear();
+        lastClickedIndex = -1;
+        renderContent();
+        selectExactSearchHit();
+        updateStatusBar();
+    }
+
+    /** 当前恰好选中一个物品文件时返回它的展示栈；多选或文件夹返回空栈。 */
+    ItemStack selectedItemStack() {
+        if (selected.size() != 1) {
+            return ItemStack.EMPTY;
+        }
+        VirtualFileSystem.Entry entry = selected.iterator().next();
+        return stackForEntry(entry);
+    }
+
+    private void selectExactSearchHit() {
+        ItemKey key = searchItemKey;
+        if (key == null) {
+            return;
+        }
+        for (int i = 0; i < renderedEntryList.size(); i++) {
+            VirtualFileSystem.Entry entry = renderedEntryList.get(i);
+            if (!entry.folder && key.equals(entry.itemKey)) {
+                selected.clear();
+                selected.add(entry);
+                lastClickedIndex = i;
+                updateSelectionVisuals();
+                return;
+            }
+        }
+    }
+
+    /** 配方浏览器打开后隐藏窗口；可从任务栏恢复。 */
+    void minimizeForRecipeViewer() {
+        if (!mode.isMinimized()) {
+            toggleMinimize();
+        }
     }
 
     /** 去掉页面级 intercept meta 后，手动拦截窗口上的原生输入。 */
@@ -1548,6 +1617,7 @@ public final class FileExplorerController {
         tab.sortAsc = sortAsc;
         tab.foldersFirst = foldersFirst;
         tab.searchQuery = searchQuery;
+        tab.searchItemKey = searchItemKey;
         tab.lastClickedIndex = lastClickedIndex;
         VirtualFileSystem.Folder folder = fs.folder(currentKey);
         tab.title = folder != null ? folder.name : t("informationera.fe.title");
@@ -1570,6 +1640,7 @@ public final class FileExplorerController {
         foldersFirst = tab.foldersFirst;
         filterPanel.clearAppliedTemplate();
         searchQuery = tab.searchQuery;
+        searchItemKey = tab.searchItemKey;
         filterPanel.updateClearButton();
         lastClickedIndex = tab.lastClickedIndex;
     }
@@ -2383,6 +2454,7 @@ public final class FileExplorerController {
         renderedEntryList.clear();
         ExplorerSession.clearClipboard();
         afterMutation();
+        selectExactSearchHit();
         if (filterOpen) {
             // 权威视图换了，筛选窗格里的候选/创造标签页标题也要按新视图重读。
             filterPanel.onFilterDataChanged();
@@ -2574,6 +2646,15 @@ public final class FileExplorerController {
             entries.add(CtxEntry.submenu(t("informationera.fe.open_with"), List.of(
                     CtxEntry.action(t("informationera.fe.notepad"), () -> setStatus(t("informationera.fe.status_opened_notepad", entry.name))),
                     CtxEntry.action(t("informationera.fe.default_app"), () -> openEntry(entry)))));
+        }
+        // 多选或文件夹不提供配方/用途动作；没有安装 JEI/EMI 时整项不出现，避免误触。
+        if (!entry.folder && entry.itemKey != null && selected.size() == 1
+                && ExplorerRecipeViewerActions.hasViewer()) {
+            ItemStack recipeStack = stackForEntry(entry);
+            entries.add(CtxEntry.action(t("informationera.fe.view_recipes"), "Alt+R",
+                    () -> ExplorerRecipeViewerActions.showRecipes(recipeStack)));
+            entries.add(CtxEntry.action(t("informationera.fe.view_uses"), "Alt+U",
+                    () -> ExplorerRecipeViewerActions.showUses(recipeStack)));
         }
         entries.add(CtxEntry.action(t("informationera.fe.rename"), "F2", () -> beginRename(item, entry)));
         entries.add(CtxEntry.separator());
@@ -4051,6 +4132,7 @@ public final class FileExplorerController {
         lastCheckedIndex = -1;
         filterPanel.clearAppliedTemplate();
         searchQuery = "";
+        searchItemKey = null;
         Element search = document.getElementById("fe-search");
         if (search != null) {
             search.setValue("");
@@ -4678,9 +4760,16 @@ public final class FileExplorerController {
     private ContentData topLevelEntries() {
         // 筛选关闭时，隐藏的条件不参与显示：includeSubfolders 也不展开。
         boolean expand = filterOpen && filterPanel.selection().includeSubfolders;
-        List<VirtualFileSystem.Entry> entries = filterScopeEntries(expand);
+        ItemKey exactItem = searchItemKey;
+        List<VirtualFileSystem.Entry> entries = exactItem != null
+                // 「搜索当前物品」面向整张磁盘，不受当前所在文件夹限制；回收站仍跳过。
+                ? new ArrayList<>(fs.allFileEntries())
+                : filterScopeEntries(expand);
         String query = searchQuery == null ? "" : searchQuery.trim();
-        if (!query.isEmpty()) {
+        if (exactItem != null) {
+            // 同名不同组件的物品必须分开：按含组件的 ItemKey 精确匹配。
+            entries.removeIf(entry -> entry.folder || !exactItem.equals(entry.itemKey));
+        } else if (!query.isEmpty()) {
             entries.removeIf(entry -> !ExplorerSearch.matches(entry.name, query));
         }
         if (filterOpen && !filterPanel.selection().isEmpty()) {
@@ -6078,8 +6167,12 @@ public final class FileExplorerController {
             return;
         }
 
-        // 双击（系统合并，clickCount>=2）：打开（Windows 行为）。
+        // 双击（系统合并，clickCount>=2）：物品文件按配置查看配方，否则保持原来的打开行为。
         if (!ctrl && !shift && clickCount >= 2) {
+            if (!entry.folder && entry.itemKey != null && ExplorerPreferences.doubleClickViewsRecipe()
+                    && ExplorerRecipeViewerActions.showRecipes(stackForEntry(entry))) {
+                return;
+            }
             openEntry(entry);
             return;
         }

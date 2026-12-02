@@ -1,5 +1,6 @@
 package cc.sighs.informationera.client;
 
+import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.net.DiskStateHandler;
 import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.init.Document;
@@ -112,6 +113,45 @@ public final class FileExplorerWindow {
         if (!windows.isEmpty()) {
             FileExplorerController controller = windows.get(windows.size() - 1);
             controller.navigateToExternal(pathKey);
+        }
+    }
+
+    /**
+     * 显示资源管理器并搜索指定物品。
+     *
+     * <p>已有窗口时聚焦并恢复（最小化的窗口先从任务栏恢复），没有窗口时才新建；
+     * 没有插卡时 {@link #open()} 自己会提示并返回，这里保持 no-op。
+     */
+    public static void searchItem(ItemKey key, String query) {
+        if (key == null) {
+            return;
+        }
+        FileExplorerController controller = focused();
+        if (controller == null) {
+            open();
+            controller = focused();
+            if (controller == null) {
+                return;
+            }
+        }
+        if (controller.isMinimized()) {
+            controller.toggleMinimizeForTaskbar();
+        }
+        focus(controller);
+        controller.searchForItem(key, query);
+    }
+
+    /**
+     * 配方浏览器成功打开界面后隐藏资源管理器。
+     *
+     * <p>只最小化当前可见的窗口，不关闭：关闭会丢失标签页和目录状态，玩家也无法从
+     * 任务栏恢复。已经最小化的窗口保持原样，避免在多个窗口之间来回切换状态。
+     */
+    public static void hideForRecipeViewer() {
+        for (FileExplorerController controller : new ArrayList<>(windows)) {
+            if (controller.isOpen() && !controller.isMinimized()) {
+                controller.minimizeForRecipeViewer();
+            }
         }
     }
 
@@ -537,6 +577,7 @@ public final class FileExplorerWindow {
         dst.sortAsc = src.sortAsc;
         dst.foldersFirst = src.foldersFirst;
         dst.searchQuery = src.searchQuery;
+        dst.searchItemKey = src.searchItemKey;
         dst.lastClickedIndex = src.lastClickedIndex;
         return dst;
     }

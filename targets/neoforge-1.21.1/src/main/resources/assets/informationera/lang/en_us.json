@@ -1,6 +1,9 @@
 {
   "key.categories.informationera": "Information Era",
   "key.informationera.file_explorer": "Open File Explorer",
+  "key.informationera.view_recipes": "View selected item recipes",
+  "key.informationera.view_uses": "View selected item uses",
+  "key.informationera.search_item": "Search current item in File Explorer",
 
   "informationera.rules.title": "Path Rules",
   "informationera.rules.window_title": "Path Rules",
@@ -235,6 +238,8 @@
   "informationera.fe.open_in_new_tab": "Open in new tab",
   "informationera.fe.open_in_new_window": "Open in new window",
   "informationera.fe.open_with": "Open with",
+  "informationera.fe.view_recipes": "View recipes",
+  "informationera.fe.view_uses": "View uses",
   "informationera.fe.notepad": "Notepad",
   "informationera.fe.default_app": "Default app",
   "informationera.fe.copy_path": "Copy path",
@@ -577,5 +582,6 @@
   "informationera.msg.internal_error": "Server failed to handle it: %s",
   "informationera.msg.disk_state_too_large": "Disk state is too large to sync",
   "informationera.msg.disk_state_invalid": "The disk state could not be parsed; the last valid state was kept",
+  "informationera.tooltip.disk_count": "In disk: %s",
   "informationera.rules.flags_note": "\"Expand subfolders\" and \"Dedupe\" only affect browsing in the explorer; rules always match the whole disk."
 }

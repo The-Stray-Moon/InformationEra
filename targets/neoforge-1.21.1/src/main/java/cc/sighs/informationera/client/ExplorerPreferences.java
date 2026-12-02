@@ -99,6 +99,32 @@ public final class ExplorerPreferences {
             .defineListAllowEmpty("filterTemplates", new ArrayList<String>(), () -> "", ExplorerPreferences::isValidEntry);
 
     /**
+     * 双击物品文件时是否在 JEI/EMI 中查看配方。
+     *
+     * <p>关闭后双击仍走原来的「打开条目」行为；没有安装任何配方浏览器时也自动回退到原行为。
+     */
+    private static final ModConfigSpec.BooleanValue DOUBLE_CLICK_VIEWS_RECIPE = BUILDER
+            .comment("Double-clicking an item file in the explorer opens its recipes in JEI/EMI. "
+                    + "Falls back to the normal open behavior when disabled or when no viewer is installed.")
+            .define("doubleClickViewsRecipe", true);
+
+    /** 配方浏览器实际打开界面后，是否把资源管理器窗口最小化（可从任务栏恢复）。 */
+    private static final ModConfigSpec.BooleanValue HIDE_EXPLORER_ON_RECIPE_VIEW = BUILDER
+            .comment("Hide (minimize) explorer windows after JEI/EMI successfully opens a recipe or uses page. "
+                    + "Windows can be restored from the taskbar.")
+            .define("hideExplorerOnRecipeViewer", true);
+
+    /**
+     * 物品提示框里是否追加磁盘数量。
+     *
+     * <p>JEI/EMI 的配方与物品列表提示框同样走原版物品提示，因此这个开关也覆盖它们。
+     */
+    private static final ModConfigSpec.BooleanValue SHOW_DISK_COUNT_IN_TOOLTIPS = BUILDER
+            .comment("Append the synchronized disk quantity to item tooltips, including JEI/EMI recipe "
+                    + "and ingredient tooltips.")
+            .define("showDiskCountInTooltips", true);
+
+    /**
      * 「常用文件夹」的条数上限。
      *
      * <p>固定四条：这一段的定位就是「最常用的那几个入口」，再多就退化成目录列表了。
@@ -681,5 +707,31 @@ public final class ExplorerPreferences {
 
     private static String normalizeFolderKey(String folderKey) {
         return folderKey == null || folderKey.isBlank() ? DiskFolder.ROOT_ID : folderKey;
+    }
+
+    // ------------------------------------------------------- 配方浏览器集成开关
+
+    /** 双击物品文件是否在 JEI/EMI 中查看配方。配置尚未加载时使用默认值。 */
+    public static boolean doubleClickViewsRecipe() {
+        return booleanValue(DOUBLE_CLICK_VIEWS_RECIPE);
+    }
+
+    /** 配方浏览器成功打开后是否隐藏资源管理器。 */
+    public static boolean hideExplorerOnRecipeViewer() {
+        return booleanValue(HIDE_EXPLORER_ON_RECIPE_VIEW);
+    }
+
+    /** 物品提示框是否追加磁盘数量。 */
+    public static boolean showDiskCountInTooltips() {
+        return booleanValue(SHOW_DISK_COUNT_IN_TOOLTIPS);
+    }
+
+    private static boolean booleanValue(ModConfigSpec.ConfigValue<Boolean> value) {
+        try {
+            return value.get();
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            // 配置事件可能晚于界面创建；此时先按声明的默认值工作，不把默认值写回磁盘。
+            return value.getDefault();
+        }
     }
 }
