@@ -259,8 +259,8 @@ public final class StartMenuController {
     /** 面板标题上显示的磁盘名：没插卡就明说。 */
     private static String diskLabel(DeviceSlots device) {
         if (device.card().isEmpty()) {
-            if (!DiskStateHandler.backpackDrives().isEmpty()) {
-                return DiskStateHandler.backpackDrives().get(0).name();
+            if (!DiskStateHandler.extraDrives().isEmpty()) {
+                return DiskStateHandler.extraDrives().get(0).name();
             }
             return FileExplorerText.t("informationera.start.no_disk");
         }

@@ -34,6 +34,8 @@ public final class PlayerDiskStore extends SavedData {
     private static final String TAG_DISKS = "disks";
     /** 精妙背包磁盘的布局元数据：稳定身份 -> 文件夹/文件引用，数量不落盘。 */
     private static final String TAG_BACKPACKS = "backpacks";
+    /** 第三方物品磁盘的布局元数据：稳定身份 -> 文件夹/文件引用，数量每次从真实 handler 同步。 */
+    private static final String TAG_PROVIDERS = "providers";
     /** 玩家设备插槽：玩家 uuid -> 编码后的插槽内容。 */
     private static final String TAG_DEVICES = "devices";
 
@@ -42,6 +44,8 @@ public final class PlayerDiskStore extends SavedData {
     private final Map<UUID, PlayerDisk> legacyDisks = new HashMap<>();
     /** 背包布局：稳定身份（{@code bp:<uuid>}）-> 磁盘元数据。 */
     private final Map<String, PlayerDisk> backpackDisks = new HashMap<>();
+    /** 第三方物品磁盘布局：稳定 drive id -> 磁盘元数据。 */
+    private final Map<String, PlayerDisk> providerDisks = new HashMap<>();
     private final Map<UUID, DeviceSlots> devices = new HashMap<>();
     /** 尚未落盘的玩家，tick 末统一保存，避免每次操作都写盘。 */
     private final Map<UUID, Boolean> dirtyFlags = new HashMap<>();
@@ -106,6 +110,39 @@ public final class PlayerDiskStore extends SavedData {
         }
     }
 
+    /**
+     * 取一块第三方物品磁盘的布局元数据；精妙背包仍使用旧的 {@code backpacks} 段，
+     * 保证老存档里的分类不丢失。
+     *
+     * @param driveId 稳定 drive id（背包为 {@code bp:<uuid>}，第三方为 {@code namespace:path}）
+     */
+    public PlayerDisk providerDisk(String driveId, String defaultName) {
+        if (driveId == null || driveId.isEmpty()) {
+            return new PlayerDisk(defaultName);
+        }
+        if (cc.sighs.informationera.disk.DriveKey.isBackpack(driveId)) {
+            return backpackDisk(driveId, defaultName);
+        }
+        PlayerDisk disk = providerDisks.get(driveId);
+        if (disk == null) {
+            String name = defaultName == null || defaultName.isEmpty() ? "Disk" : defaultName;
+            disk = new PlayerDisk(name);
+            providerDisks.put(driveId, disk);
+            setDirty();
+        }
+        return disk;
+    }
+
+    public void markProviderDirty(String driveId) {
+        if (driveId != null && !driveId.isEmpty()) {
+            if (cc.sighs.informationera.disk.DriveKey.isBackpack(driveId)) {
+                markBackpackDirty(driveId);
+            } else {
+                setDirty();
+            }
+        }
+    }
+
 
     /**
      * 把玩家名下的旧磁盘挪到这张卡上。
@@ -162,6 +199,11 @@ public final class PlayerDiskStore extends SavedData {
             backpacks.putString(entry.getKey(), DiskCodec.encode(entry.getValue()));
         }
         tag.put(TAG_BACKPACKS, backpacks);
+        CompoundTag providers = new CompoundTag();
+        for (Map.Entry<String, PlayerDisk> entry : providerDisks.entrySet()) {
+            providers.putString(entry.getKey(), DiskCodec.encode(entry.getValue()));
+        }
+        tag.put(TAG_PROVIDERS, providers);
         CompoundTag devicesTag = new CompoundTag();
         for (Map.Entry<UUID, DeviceSlots> entry : devices.entrySet()) {
             devicesTag.putString(entry.getKey().toString(), entry.getValue().encode(registries));
@@ -179,6 +221,13 @@ public final class PlayerDiskStore extends SavedData {
             PlayerDisk disk = DiskCodec.decode(backpacks.getString(key));
             if (disk != null) {
                 store.backpackDisks.put(key, disk);
+            }
+        }
+        CompoundTag providers = tag.getCompound(TAG_PROVIDERS);
+        for (String key : providers.getAllKeys()) {
+            PlayerDisk disk = DiskCodec.decode(providers.getString(key));
+            if (disk != null) {
+                store.providerDisks.put(key, disk);
             }
         }
         CompoundTag devicesTag = tag.getCompound(TAG_DEVICES);

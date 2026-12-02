@@ -1,14 +1,24 @@
 package cc.sighs.informationera;
 
+import cc.sighs.informationera.api.disk.DiskAccess;
+import cc.sighs.informationera.api.disk.DiskId;
+import cc.sighs.informationera.api.disk.DiskInfo;
 import cc.sighs.informationera.client.InformationEraClientEvents;
 import cc.sighs.informationera.server.PlayerDiskStore;
+import cc.sighs.informationera.server.disk.DiskProviderRegistry;
+import cc.sighs.informationera.server.disk.PlayerDiskService;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+import java.util.List;
+import java.util.function.Consumer;
 
 @Mod(InformationEraNeoForge121.MOD_ID)
 public final class InformationEraNeoForge121 {
@@ -32,11 +42,39 @@ public final class InformationEraNeoForge121 {
             modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT,
                     cc.sighs.informationera.client.ExplorerPreferences.SPEC);
         }
+        // 发现并冻结第三方磁盘 provider。第三方不需要监听启动事件。
+        modEventBus.addListener(this::onCommonSetup);
         NeoForge.EVENT_BUS.addListener(this::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerClone);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
+    }
+
+    // ---------------------------------------------------------------- 对外磁盘 API
+
+    private void onCommonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(DiskProviderRegistry::initialize);
+    }
+
+    /** 玩家当前可见的全部磁盘（储存卡 + 当前携带的槽位型磁盘）。 */
+    public static List<DiskInfo> getPlayerDisks(ServerPlayer player) {
+        return PlayerDiskService.getPlayerDisks(player);
+    }
+
+    /** 按稳定身份查找磁盘描述；不存在的盘返回 null，不回退到别的盘。 */
+    public static DiskInfo findDisk(ServerPlayer player, DiskId id) {
+        return PlayerDiskService.findDisk(player, id);
+    }
+
+    /**
+     * 重新解析玩家当前仍持有的磁盘并执行回调。
+     *
+     * <p>回调里的 {@link DiskAccess#itemHandler()} 只在本次回调期间有效；储存卡等
+     * 数量型磁盘返回 null。返回 false 表示磁盘不存在、已卸下或能力不可用。
+     */
+    public static boolean withDisk(ServerPlayer player, DiskId id, Consumer<DiskAccess> callback) {
+        return PlayerDiskService.withDisk(player, id, callback);
     }
 
     private void onPlayerTick(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {

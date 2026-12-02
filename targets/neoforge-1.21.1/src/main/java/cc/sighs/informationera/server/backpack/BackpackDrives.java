@@ -9,7 +9,6 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
 
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -88,31 +87,6 @@ public final class BackpackDrives {
         }
     }
 
-    /** 玩家当前带在物品栏/盔甲/副手/饰品栏里的全部背包。 */
-    public static List<BackpackDriveInfo> drives(ServerPlayer player) {
-        if (player == null || !available()) {
-            return List.of();
-        }
-        try {
-            return SophisticatedBackpackRuntime.drives(player);
-        } catch (RuntimeException | LinkageError failure) {
-            // 精妙 API 版本不兼容时整块关闭，不影响储存卡或其它磁盘。
-            return List.of();
-        }
-    }
-
-    /** 按稳定身份找背包；找不到说明它已经不在玩家身上。 */
-    public static BackpackDriveInfo find(ServerPlayer player, String driveId) {
-        if (driveId == null || driveId.isEmpty() || !available()) {
-            return null;
-        }
-        try {
-            return SophisticatedBackpackRuntime.find(player, driveId);
-        } catch (RuntimeException | LinkageError failure) {
-            return null;
-        }
-    }
-
     /** 物品栈如果是背包，返回其稳定身份（必要时在服务端分配一次）；否则 null。 */
     public static String driveIdForStack(ItemStack stack) {
         if (!isBackpackItem(stack)) {
@@ -123,6 +97,99 @@ public final class BackpackDrives {
         } catch (RuntimeException | LinkageError failure) {
             return null;
         }
+    }
+
+    /**
+     * 背包物品栈的完整真实库存 handler（不是标准 capability 的过滤视图）。
+     * 只在当前解析/请求内使用，不能长期缓存。
+     */
+    public static IItemHandler itemHandlerForStack(ItemStack stack) {
+        if (!isBackpackItem(stack)) {
+            return null;
+        }
+        try {
+            return SophisticatedBackpackRuntime.itemHandlerForStack(stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    /** 修改背包物品的自定义名并保存；失败返回 false。 */
+    public static boolean renameStack(ItemStack stack, String name) {
+        if (!isBackpackItem(stack)) {
+            return false;
+        }
+        try {
+            return SophisticatedBackpackRuntime.renameStack(stack, name);
+        } catch (RuntimeException | LinkageError failure) {
+            return false;
+        }
+    }
+
+    /** 把背包 handler 的变更写回物品数据。 */
+    public static void saveStack(ItemStack stack) {
+        if (!isBackpackItem(stack)) {
+            return;
+        }
+        try {
+            SophisticatedBackpackRuntime.saveStack(stack);
+        } catch (RuntimeException | LinkageError ignored) {
+            // 下一次扫描会重新读取真实状态。
+        }
+    }
+
+    /**
+     * 目标背包的真实库存是否包含任一身份；读不出来返回 UNKNOWN。
+     */
+    public static BackpackInventory.Nesting containsAny(ItemStack target, Set<String> identities) {
+        if (!isBackpackItem(target) || identities == null || identities.isEmpty()) {
+            return BackpackInventory.Nesting.UNKNOWN;
+        }
+        try {
+            return SophisticatedBackpackRuntime.containsAny(target, identities);
+        } catch (RuntimeException | LinkageError failure) {
+            return BackpackInventory.Nesting.UNKNOWN;
+        }
+    }
+
+    /**
+     * 把 {@code incoming} 存入 {@code target} 是否会造成自套/循环。
+     *
+     * <p>只有完整证明安全才返回 false；任何读取失败、身份缺失、循环或深度超限都返回 true。
+     */
+    public static boolean wouldNest(ItemStack target, ItemStack incoming) {
+        if (!available() || target == null || incoming == null
+                || target.isEmpty() || incoming.isEmpty()) {
+            return false;
+        }
+        if (!isBackpackCandidate(incoming)) {
+            return false;
+        }
+        String sourceDrive = driveIdForStack(incoming);
+        if (sourceDrive == null) {
+            return true;
+        }
+        Set<String> sourceIdentities = identitiesForStack(incoming);
+        Set<String> targetIdentities = identitiesForStack(target);
+        if (sourceIdentities == null || targetIdentities == null) {
+            return true;
+        }
+        if (intersects(sourceIdentities, targetIdentities)) {
+            return true;
+        }
+        if (containsAny(target, sourceIdentities) != BackpackInventory.Nesting.ABSENT) {
+            return true;
+        }
+        return contentsContainAny(incoming, targetIdentities) != BackpackInventory.Nesting.ABSENT;
+    }
+
+    private static boolean intersects(Set<String> first, Set<String> second) {
+        for (String value : first) {
+            if (second.contains(value)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

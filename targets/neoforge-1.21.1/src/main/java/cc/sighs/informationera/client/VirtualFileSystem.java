@@ -156,8 +156,8 @@ public final class VirtualFileSystem {
         return fs;
     }
 
-    /** 从服务端镜像构建视图模型：储存卡磁盘 + 全部背包磁盘。 */
-    public static VirtualFileSystem project(PlayerDisk disk, List<DriveMount> backpackDrives,
+    /** 从服务端镜像构建视图模型：储存卡磁盘 + 全部槽位型磁盘。 */
+    public static VirtualFileSystem project(PlayerDisk disk, List<DriveMount> extraDrives,
                                             HolderLookup.Provider registries, Set<String> cut) {
         VirtualFileSystem fs = new VirtualFileSystem();
         if (cut != null) {
@@ -167,10 +167,10 @@ public final class VirtualFileSystem {
         if (disk != null) {
             fs.attachCard(disk);
         }
-        if (backpackDrives != null) {
-            for (DriveMount mount : backpackDrives) {
+        if (extraDrives != null) {
+            for (DriveMount mount : extraDrives) {
                 if (mount != null && mount.disk() != null) {
-                    fs.attachBackpack(mount);
+                    fs.attachExtraDrive(mount);
                 }
             }
         }
@@ -212,7 +212,7 @@ public final class VirtualFileSystem {
         recycleCount = disk.recycleCount();
     }
 
-    private void attachBackpack(DriveMount mount) {
+    private void attachExtraDrive(DriveMount mount) {
         String id = mount.id();
         String prefix = id + ":";
         String rootKey = prefix + DiskFolder.ROOT_ID;
@@ -230,7 +230,7 @@ public final class VirtualFileSystem {
         projectDrive(drive, name);
     }
 
-    /** 背包磁盘的显示名优先用客户端语言重算（自定义名仍在物品组件里，两种语言下都正确）。 */
+    /** 槽位型磁盘的显示名优先用客户端语言重算（自定义名仍在物品组件里，两种语言下都正确）。 */
     private static String clientDriveName(DriveMount mount) {
         if (mount.iconKey() != null) {
             HolderLookup.Provider registries = DiskClient.registryProvider();

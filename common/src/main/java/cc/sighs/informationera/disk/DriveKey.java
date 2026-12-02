@@ -51,7 +51,29 @@ public final class DriveKey {
                 }
             }
         }
+        // 第三方磁盘使用稳定命名空间身份（namespace:path），节点 key 变成
+        // namespace:path:<nodeId>。节点的生成 id 不含冒号，因此第二个冒号之前就是磁盘身份。
+        int first = nodeKey.indexOf(':');
+        if (first > 0) {
+            int second = nodeKey.indexOf(':', first + 1);
+            if (second > first) {
+                return nodeKey.substring(0, second);
+            }
+            if (isNamespaceToken(nodeKey.substring(0, first))
+                    && isPathToken(nodeKey.substring(first + 1))) {
+                // 只有一个冒号：这本身就是磁盘身份，而不是某个节点 key。
+                return nodeKey;
+            }
+        }
         return CARD;
+    }
+
+    private static boolean isNamespaceToken(String value) {
+        return !value.isEmpty() && value.matches("[a-z0-9_.-]+");
+    }
+
+    private static boolean isPathToken(String value) {
+        return !value.isEmpty() && !value.contains(":") && value.matches("[a-z0-9_.\\-/]+");
     }
 
     /** 去掉背包前缀，得到磁盘内部的节点 id；储存卡节点原样返回。 */

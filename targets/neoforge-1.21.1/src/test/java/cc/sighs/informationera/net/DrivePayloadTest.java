@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 多背包复合载荷：稳定身份/图标/显示名/布局必须完整往返，坏数据不得被当成空盘。 */
-class BackpackPayloadTest {
+class DrivePayloadTest {
 
     @Test
     void roundTripsTwoDrives() {
@@ -21,12 +21,12 @@ class BackpackPayloadTest {
         first.deposit(DiskFolder.ROOT_ID, new ItemKey("minecraft:apple", ""), 3L, "Apple");
         PlayerDisk second = new PlayerDisk("Second");
         second.deposit(DiskFolder.ROOT_ID, new ItemKey("minecraft:iron_ingot", ""), 9L, "Iron");
-        String encoded = BackpackPayload.encode(List.of(
-                new BackpackPayload.Drive("bp:1", new ItemKey("minecraft:chest", ""), "First", first),
-                new BackpackPayload.Drive("bp:2", new ItemKey("minecraft:barrel", ""), "Second", second)));
+        String encoded = DrivePayload.encode(List.of(
+                new DrivePayload.Drive("bp:1", new ItemKey("minecraft:chest", ""), "First", first),
+                new DrivePayload.Drive("bp:2", new ItemKey("minecraft:barrel", ""), "Second", second)));
         assertNotNull(encoded);
 
-        List<BackpackPayload.Drive> decoded = BackpackPayload.decode(encoded);
+        List<DrivePayload.Drive> decoded = DrivePayload.decode(encoded);
         assertNotNull(decoded);
         assertEquals(2, decoded.size());
         assertEquals("bp:1", decoded.get(0).driveId());
@@ -38,27 +38,27 @@ class BackpackPayloadTest {
     @Test
     void encodesTabAndNewlineInNames() {
         PlayerDisk disk = new PlayerDisk("Name\twith\ncontrols");
-        String encoded = BackpackPayload.encode(List.of(
-                new BackpackPayload.Drive("bp:1", new ItemKey("minecraft:chest", ""),
+        String encoded = DrivePayload.encode(List.of(
+                new DrivePayload.Drive("bp:1", new ItemKey("minecraft:chest", ""),
                         "a\tb\nc", disk)));
         assertNotNull(encoded);
-        List<BackpackPayload.Drive> decoded = BackpackPayload.decode(encoded);
+        List<DrivePayload.Drive> decoded = DrivePayload.decode(encoded);
         assertNotNull(decoded);
         assertEquals("a\tb\nc", decoded.get(0).displayName());
     }
 
     @Test
     void emptyListIsAValidEmptyPayload() {
-        String encoded = BackpackPayload.encode(List.of());
+        String encoded = DrivePayload.encode(List.of());
         assertNotNull(encoded);
-        assertEquals(0, BackpackPayload.decode(encoded).size());
+        assertEquals(0, DrivePayload.decode(encoded).size());
     }
 
     @Test
     void corruptOrForeignPayloadIsRejected() {
-        assertNull(BackpackPayload.decode("gz1:!!!!"));
-        assertNull(BackpackPayload.decode("not a backpack payload"));
-        assertTrue(BackpackPayload.decode(null).isEmpty());
-        assertTrue(BackpackPayload.decode("").isEmpty());
+        assertNull(DrivePayload.decode("gz1:!!!!"));
+        assertNull(DrivePayload.decode("not a backpack payload"));
+        assertTrue(DrivePayload.decode(null).isEmpty());
+        assertTrue(DrivePayload.decode("").isEmpty());
     }
 }

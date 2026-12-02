@@ -89,7 +89,7 @@ public final class DiskClient {
         if (driveId == null || DriveKey.CARD.equals(driveId)) {
             return DiskStateHandler.mirror();
         }
-        for (DriveMount mount : DiskStateHandler.backpackDrives()) {
+        for (DriveMount mount : DiskStateHandler.extraDrives()) {
             if (mount.id().equals(driveId)) {
                 return mount.disk();
             }
@@ -332,7 +332,7 @@ public final class DiskClient {
      * 服务端状态到达：重建所有窗口的视图。
      * 由 {@link InformationEraClientEvents} 在客户端初始化时注册到网络层。
      */
-    public static void onStateUpdated(PlayerDisk mirror, List<DriveMount> backpackDrives,
+    public static void onStateUpdated(PlayerDisk mirror, List<DriveMount> extraDrives,
                                       boolean ok, String messageKey, String messageArg) {
         // 一块盘都没有之后资源管理器就没内容可看，把窗口一并收掉，免得留个空壳在屏幕上。
         if (!DiskStateHandler.hasAnyDrive() && FileExplorerWindow.windowCount() > 0) {
@@ -340,7 +340,7 @@ public final class DiskClient {
         }
         HolderLookup.Provider registries = registryProvider();
         Set<String> cut = FileExplorerWindow.cutIds();
-        VirtualFileSystem view = VirtualFileSystem.project(mirror, backpackDrives, registries, cut);
+        VirtualFileSystem view = VirtualFileSystem.project(mirror, extraDrives, registries, cut);
         FileExplorerWindow.applyView(view);
         PathRulesController.onViewReplaced();
         if (!ok && messageKey != null && !messageKey.isEmpty()) {

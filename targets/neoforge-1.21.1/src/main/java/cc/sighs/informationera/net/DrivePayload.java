@@ -15,14 +15,14 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * 多只精妙背包磁盘的复合载荷。
+ * 多块非储存卡磁盘的复合载荷（精妙背包或第三方槽位型磁盘）。
  *
- * <p>每只背包一行：稳定身份、图标物品（含组件）、显示名、以及磁盘布局（文件夹、文件引用、
+ * <p>每块盘一行：稳定身份、图标物品（含组件）、显示名、以及磁盘布局（文件夹、文件引用、
  * 数量镜像）。布局文本先 base64 再随整个载荷压缩，因此行格式不会被内容里的制表符/换行破坏。
  * 解码端对行数、单行大小和解压上限都有硬限制；损坏的载荷返回 {@code null}，调用方保留上一份
  * 有效镜像而不是清空。
  */
-final class BackpackPayload {
+final class DrivePayload {
 
     private static final String HEADER = "V\t1\n";
     private static final char SEP = '\t';
@@ -30,7 +30,7 @@ final class BackpackPayload {
     private static final int MAX_LINE_CHARS = 2 * 1024 * 1024;
     private static final int MAX_DISK_BYTES = 2 * 1024 * 1024;
 
-    private BackpackPayload() {
+    private DrivePayload() {
     }
 
     record Drive(String driveId, ItemKey iconKey, String displayName, PlayerDisk disk) {

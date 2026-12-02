@@ -122,7 +122,7 @@ public final class ExplorerPreferences {
     private static final ModConfigSpec.BooleanValue SHOW_DISK_COUNT_IN_TOOLTIPS = BUILDER
             .comment("Append the synchronized disk quantity to item tooltips, including JEI/EMI recipe "
                     + "and ingredient tooltips.")
-            .define("showDiskCountInTooltips", true);
+            .define("showDiskCountInTooltips", false);
 
     /**
      * 「常用文件夹」的条数上限。
@@ -328,7 +328,7 @@ public final class ExplorerPreferences {
         }
         // 没有储存卡时，背包磁盘的文件夹 key 已经带有稳定身份前缀；这里用一个稳定的
         // 工作区身份保存它们的视图设置，不用名称/槽位。
-        if (!DiskStateHandler.backpackDrives().isEmpty()) {
+        if (!DiskStateHandler.extraDrives().isEmpty()) {
             return "backpacks";
         }
         return null;

@@ -20,7 +20,8 @@ import java.util.UUID;
  * <p>{@code withdrawTicket} 是服务端为「取出会清空多个别名的库存」签发的短时确认票据；
  * {@code withdrawAliasCount} 是受影响（会被移除或保留为 0）的别名引用数；
  * {@code withdrawRequestId} 是客户端预检请求的随机标识，用来把票据对应回发起它的窗口，
- * 避免状态包乱序时把旧票据弹到新的操作上。
+ * 避免状态包乱序时把旧票据弹到新的操作上。{@code backpacks} 是全部非储存卡磁盘的复合载荷；
+ * 字段名保留旧协议名，内容已泛化为任意槽位型磁盘。
  */
 @NetworkPacket(modId = "informationera", id = "disk_state", side = Side.CLIENT, chunkThreshold = 24000)
 public record DiskStatePacket(String payload, String device, String pathRules, String chipId,
