@@ -56,6 +56,23 @@ public interface DiskBackend {
     /** 真实、完整的槽位 handler；数量型磁盘返回 null。只在本次请求/回调内有效。 */
     IItemHandler itemHandler();
 
+    /**
+     * 真实储存身份集合：卡为 {@code card:<uuid>}，槽位型磁盘包含稳定 drive id 和
+     * provider 提供的底层身份（例如精妙背包 contents UUID）。
+     *
+     * @return null 表示无法证明身份；跨盘转移必须拒绝，不能当成空集合
+     */
+    Set<String> storageIdentities();
+
+    /** 身份集合的稳定键；无法读取时返回 null。 */
+    default String storageKey() {
+        Set<String> identities = storageIdentities();
+        if (identities == null || identities.isEmpty()) {
+            return null;
+        }
+        return String.join("\u001f", new java.util.TreeSet<>(identities));
+    }
+
     boolean rename(String name);
 
     /** 重命名节点；根节点就是磁盘本身。 */

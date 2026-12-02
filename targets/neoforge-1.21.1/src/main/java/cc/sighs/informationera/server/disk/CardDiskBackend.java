@@ -71,6 +71,11 @@ final class CardDiskBackend implements DiskBackend {
     }
 
     @Override
+    public Set<String> storageIdentities() {
+        return cardId == null ? null : Set.of("card:" + cardId);
+    }
+
+    @Override
     public boolean rename(String name) {
         return disk.renameDisk(name).isOk();
     }

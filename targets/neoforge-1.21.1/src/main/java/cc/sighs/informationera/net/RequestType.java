@@ -46,6 +46,12 @@ public final class RequestType {
     public static final int WITHDRAW_CONFIRM = 18;
     /** Lightweight drive/backpack refresh that does not resend the storage-card body. */
     public static final int DRIVES = 19;
+    /** Preflight a cross-drive copy; returns a ticket and a quantity plan, never mutates. */
+    public static final int CROSS_DRIVE_COPY = 20;
+    /** Preflight a cross-drive cut/drag (all quantity); returns a ticket, never mutates. */
+    public static final int CROSS_DRIVE_TRANSFER = 21;
+    /** Confirm a cross-drive ticket with the chosen quantity and source-alias choice. */
+    public static final int CROSS_DRIVE_CONFIRM = 22;
 
     private RequestType() {
     }

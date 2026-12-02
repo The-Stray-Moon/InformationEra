@@ -281,7 +281,7 @@ InformationEraData (SavedData)
 - 玩家物品栏、盔甲、副手、Curios 里的每只精妙背包显示为独立磁盘；磁盘名/图标来自背包物品本身（含自定义名、颜色、模型）。
 - 背包稳定身份写入物品自定义数据，不随名称、槽位、掉落变化；布局元数据按身份保存在世界 SavedData，背包内容始终在真实 `InventoryHandler` 中。
 - 资源管理器是背包的操作终端：存/取/彻底删除直接改真实 handler，支持组件、容量、堆叠上限和部分接收；扫描只更新数量并为新物品种类在根目录建文件，不覆盖已有分类。外部新增物品默认出现在根路径。
-- 禁止自套/嵌套循环；跨盘拖拽拒绝。服务端 COMMON 配置 `config/informationera-common.toml` 的 `[backpackIntegration] enabled` 默认开启，关闭/未安装任一精妙模组/标准 ItemHandler 能力缺失时不扫描、不写布局、不把第三方库存当空库存，储存卡功能不变。
+- 禁止自套/嵌套循环；跨盘复制/剪切/拖动走真实数量转移票据，不再一律拒绝：复制用 t00 `.slider` 选量，剪切/拖动请求全部并处理源别名；同真实储存身份、过期/重放、嵌套、无安全身份和容量/存取限制不足时安全拒绝。服务端 COMMON 配置 `config/informationera-common.toml` 的 `[backpackIntegration] enabled` 默认开启，关闭/未安装任一精妙模组/标准 ItemHandler 能力缺失时不扫描、不写布局、不把第三方库存当空库存，储存卡功能不变。
 - 标准 `Capabilities.ItemHandler.ITEM` 只用于识别兼容性：精妙背包在 contents UUID 未建立时返回 EmptyItemHandler，之后返回 Input/Output 过滤视图，均不等价完整库存；真实双向存取由最小隔离适配器走背包完整库存。
 
 ## 8. Path Rules 自动分类（NeoForge 1.21.1）

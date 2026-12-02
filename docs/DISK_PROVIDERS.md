@@ -54,6 +54,11 @@ provider keep working.
 - The registry keeps the first provider that identifies a stack. A later provider returning the
   same `DiskId` does not override it.
 
+`ItemDiskProvider.storageIdentities(ItemStack)` may return extra real-storage identities (for
+example the underlying inventory UUID). Information Era always adds the stable drive id. If it
+returns `null`, identity cannot be proven and cross-disk transfers involving that disk are
+rejected instead of risking duplication or loss.
+
 ## What is scanned
 
 Each request re-scans the player's current main inventory, armor, offhand and Curios slots.

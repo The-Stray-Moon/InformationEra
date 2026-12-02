@@ -369,6 +369,13 @@ public final class FileExplorerWindow {
         }
     }
 
+    /** 收起所有窗口里的跨盘确认框，保证同一时刻只显示一个。 */
+    static void discardCrossDrivePrompts() {
+        for (FileExplorerController controller : new ArrayList<>(windows)) {
+            controller.discardCrossDrivePrompt();
+        }
+    }
+
     public static int windowCount() {
         return windows.size();
     }
@@ -680,9 +687,10 @@ public final class FileExplorerWindow {
             setGhostBadge("⊘");
             return;
         }
-        // 多磁盘：拖拽不能跨盘改变内容（跨盘复制会产生第二份物品）。显式显示禁止光标，
-        // 服务端也会再次拒绝，避免任何一侧误写另一块盘。
-        if (fs != null && !fs.driveIdOf(dragSourceKey).equals(fs.driveIdOf(target.key))) {
+        // 多磁盘：跨盘拖动会走真实转移票据；Alt 快捷方式跨盘没有意义，显示禁止。
+        boolean crossDrive = fs != null
+                && !fs.driveIdOf(dragSourceKey).equals(fs.driveIdOf(target.key));
+        if (alt && crossDrive) {
             dragCursorKind = "notallowed";
             hoverFolderSince = 0L;
             hoverFolderKey = null;
@@ -692,14 +700,14 @@ public final class FileExplorerWindow {
 
         String folderKey = target.key;
         boolean hitFolderRow = !folderKey.equals(target.controller.currentKey());
-        // 计算光标：Alt=快捷方式，Ctrl=复制，同盘默认移动，跨盘复制。
+        // 计算光标：Alt=快捷方式，跨盘=真实转移，Ctrl=复制，同盘默认移动。
         if (alt) {
             dragCursorKind = "link";
             setGhostBadge("→");
+        } else if (crossDrive) {
+            dragCursorKind = "arrow";
+            setGhostBadge("↔");
         } else if (ctrl) {
-            dragCursorKind = "copy";
-            setGhostBadge("+");
-        } else if (isCrossDrive(dragSourceKey, folderKey)) {
             dragCursorKind = "copy";
             setGhostBadge("+");
         } else {
@@ -770,10 +778,10 @@ public final class FileExplorerWindow {
                 if (alt) {
                     moved = dragSource.createShortcuts(dragSourceKey, dragEntries, target.key);
                 } else if (ctrl) {
-                    moved = dragSource.moveOrCopy(dragSourceKey, dragEntries, target.key, true);
+                    moved = dragSource.moveOrCopy(dragSourceKey, dragEntries, target.key, true, true);
                 } else {
                     boolean crossDrive = isCrossDrive(dragSourceKey, target.key);
-                    moved = dragSource.moveOrCopy(dragSourceKey, dragEntries, target.key, crossDrive);
+                    moved = dragSource.moveOrCopy(dragSourceKey, dragEntries, target.key, crossDrive, true);
                 }
                 if (moved && target.controller != dragSource) {
                     target.controller.refreshAfterExternal();

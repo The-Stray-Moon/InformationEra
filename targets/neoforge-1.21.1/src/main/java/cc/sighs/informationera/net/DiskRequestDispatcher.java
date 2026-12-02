@@ -1,7 +1,10 @@
 package cc.sighs.informationera.net;
 
 import cc.sighs.informationera.api.disk.DiskId;
+import cc.sighs.informationera.disk.CrossDriveTransfer;
 import cc.sighs.informationera.disk.DiskCodec;
+import cc.sighs.informationera.disk.DiskFile;
+import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.DiskService;
 import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.disk.ItemKey;
@@ -50,6 +53,8 @@ public final class DiskRequestDispatcher {
     /** 服务端票据：每个玩家同时只有一张，短时有效，取用即失效。 */
     private static final WithdrawAliasConfirmation.Tickets WITHDRAW_TICKETS =
             new WithdrawAliasConfirmation.Tickets();
+    private static final CrossDriveTransfer.Tickets CROSS_DRIVE_TICKETS =
+            new CrossDriveTransfer.Tickets();
 
     private DiskRequestDispatcher() {
     }
@@ -148,6 +153,10 @@ public final class DiskRequestDispatcher {
         private boolean noMutation;
         /** 只回设备/磁盘列表，不回储存卡正文；用于周期刷新，避免大磁盘每秒重传。 */
         private boolean skipCard;
+        /** 跨盘真实转移预检结果。 */
+        private String crossTicket = "";
+        private String crossPlan = "";
+        private String crossRequestId = "";
     }
 
     private static boolean addsItemsToInventory(int kind) {
@@ -237,6 +246,15 @@ public final class DiskRequestDispatcher {
         }
         if (packet.kind() == RequestType.WITHDRAW_CONFIRM) {
             return confirmWithdraw(player, store, device, args, info);
+        }
+        if (packet.kind() == RequestType.CROSS_DRIVE_COPY
+                || packet.kind() == RequestType.CROSS_DRIVE_TRANSFER) {
+            info.noMutation = true;
+            return preflightCrossDrive(player, packet.kind() == RequestType.CROSS_DRIVE_TRANSFER,
+                    args, info);
+        }
+        if (packet.kind() == RequestType.CROSS_DRIVE_CONFIRM) {
+            return confirmCrossDrive(player, args, info);
         }
         if (packet.kind() == RequestType.OPEN) {
             return OpResult.ok("informationera.msg.opened");
@@ -1270,6 +1288,347 @@ public final class DiskRequestDispatcher {
                 : confirmIntoInventory(player, disk, ticket, choice, effectiveKeep, info);
     }
 
+    // ---------------------------------------------------------------- 跨盘真实转移
+
+    /**
+     * 跨盘预检：只校验并签发票据，不改任何库存。
+     *
+     * <p>参数：{@code sourceDrive}, {@code targetDrive}, {@code targetFolderKey},
+     * {@code requestId}, {@code sourceFileKey}。sourceFileKey 只需一个代表文件；
+     * 同一 ItemKey 的其它别名由服务端从磁盘重新统计，避免多选重复扣减。
+     */
+    private static OpResult preflightCrossDrive(ServerPlayer player, boolean transferAll,
+                                                List<String> args, ReplyInfo info) {
+        String requestId = arg(args, 3, "");
+        info.crossRequestId = requestId;
+        String sourceDrive = PlayerDiskService.normalizeDriveId(arg(args, 0, ""));
+        String targetDrive = PlayerDiskService.normalizeDriveId(arg(args, 1, ""));
+        String targetFolderKey = arg(args, 2, DriveKey.rootKey(targetDrive == null
+                ? DriveKey.CARD : targetDrive));
+        String sourceFileKey = arg(args, 4, "");
+        if (requestId.isEmpty() || sourceDrive == null || targetDrive == null
+                || sourceFileKey.isEmpty()) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+        if (sourceDrive.equals(targetDrive)) {
+            return OpResult.fail("informationera.msg.cross_drive_same_disk");
+        }
+        if (!sourceDrive.equals(PlayerDiskService.normalizeDriveId(sourceFileKey))
+                || !targetDrive.equals(PlayerDiskService.normalizeDriveId(targetFolderKey))) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+        DiskBackend source = PlayerDiskService.resolveByDriveKey(player, sourceDrive);
+        DiskBackend target = PlayerDiskService.resolveByDriveKey(player, targetDrive);
+        if (source == null) {
+            return missing(sourceDrive);
+        }
+        if (target == null) {
+            return missing(targetDrive);
+        }
+        if (source.driveId().equals(target.driveId())) {
+            return OpResult.fail("informationera.msg.cross_drive_same_disk");
+        }
+        String sourceStorageKey = source.storageKey();
+        String targetStorageKey = target.storageKey();
+        if (sourceStorageKey == null || targetStorageKey == null) {
+            return OpResult.fail("informationera.msg.cross_drive_unknown_identity");
+        }
+        if (intersects(source.storageIdentities(), target.storageIdentities())) {
+            return OpResult.fail("informationera.msg.cross_drive_same_storage");
+        }
+
+        String sourceFileId = DriveKey.strip(sourceFileKey);
+        DiskFile file = source.disk().file(sourceFileId);
+        if (file == null) {
+            return OpResult.fail("informationera.msg.cross_drive_file_missing");
+        }
+        ItemKey key = file.key();
+        long available = source.disk().quantityOf(key);
+        if (available <= 0L) {
+            return OpResult.fail("informationera.msg.not_enough", key.itemId());
+        }
+        int aliasCount = source.disk().aliasCount(key);
+        String fingerprint = source.disk().aliasFingerprint(key);
+        String sourceFolderId = source.disk().parentOf(sourceFileId);
+        if (sourceFolderId == null) {
+            sourceFolderId = DiskFolder.ROOT_ID;
+        }
+
+        String targetFolderId = DriveKey.strip(targetFolderKey);
+        DiskFolder targetFolder = target.disk().folder(targetFolderId);
+        if (targetFolder == null || targetFolder.isRecycleBin()
+                || target.disk().isInRecycleBin(targetFolderId)) {
+            return OpResult.fail("informationera.msg.cross_drive_target_invalid");
+        }
+        long maxQuantity = available;
+        if (!target.hasItemHandler()) {
+            long capacity = cardCapacity(player);
+            long used = target.disk().totalQuantity();
+            maxQuantity = Math.min(maxQuantity, Math.max(0L, capacity - used));
+            if (maxQuantity <= 0L) {
+                return OpResult.fail("informationera.msg.disk_full", used + " / " + capacity);
+            }
+        }
+        ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
+        if (probe.isEmpty()) {
+            return OpResult.fail("informationera.msg.unknown_item", key.itemId());
+        }
+        if (!target.allowsDeposit(player, probe)) {
+            return OpResult.fail("informationera.msg.cross_drive_nesting");
+        }
+
+        CrossDriveTransfer.Ticket ticket = CROSS_DRIVE_TICKETS.issue(player.getUUID(),
+                sourceDrive, targetDrive, source.ticketStorageId(), target.ticketStorageId(),
+                sourceStorageKey, targetStorageKey, sourceFolderId, targetFolderId, sourceFileId,
+                key, available, aliasCount, fingerprint, transferAll, maxQuantity,
+                System.currentTimeMillis());
+        if (ticket == null) {
+            return OpResult.fail("informationera.msg.internal_error");
+        }
+        info.crossTicket = ticket.token();
+        info.crossPlan = available + "|" + aliasCount + "|" + maxQuantity + "|" + (transferAll ? 1 : 0);
+        return OpResult.ok("");
+    }
+
+    /**
+     * 确认跨盘票据。数量与别名选择由客户端提交，但每个字段都按票据快照重新校验；
+     * 任何过期、换盘、换文件、数量/别名变化、目标容量变化都不会写入。
+     *
+     * <p>参数：{@code token}, {@code quantity}, {@code choice}（keep/remove/cancel）。
+     */
+    private static OpResult confirmCrossDrive(ServerPlayer player, List<String> args, ReplyInfo info) {
+        String token = arg(args, 0, "");
+        long requested = parseLong(arg(args, 1, "0"), 0L);
+        CrossDriveTransfer.Choice choice = parseCrossChoice(arg(args, 2, ""));
+        if (choice == null) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+        CrossDriveTransfer.Ticket ticket = CROSS_DRIVE_TICKETS.take(player.getUUID(), token,
+                System.currentTimeMillis());
+        if (ticket == null) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+        if (choice == CrossDriveTransfer.Choice.CANCEL) {
+            info.noMutation = true;
+            return OpResult.ok("");
+        }
+        if (player.isRemoved() || !player.isAlive()) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+
+        DiskBackend source = PlayerDiskService.resolveByDriveKey(player, ticket.sourceDrive());
+        DiskBackend target = PlayerDiskService.resolveByDriveKey(player, ticket.targetDrive());
+        if (source == null || target == null
+                || !source.matchesTicketStorage(ticket.sourceStorageId())
+                || !target.matchesTicketStorage(ticket.targetStorageId())) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+        if (source.driveId().equals(target.driveId())) {
+            return OpResult.fail("informationera.msg.cross_drive_same_disk");
+        }
+        String sourceStorageKey = source.storageKey();
+        String targetStorageKey = target.storageKey();
+        if (sourceStorageKey == null || targetStorageKey == null
+                || !sourceStorageKey.equals(ticket.sourceStorageKey())
+                || !targetStorageKey.equals(ticket.targetStorageKey())) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+        if (intersects(source.storageIdentities(), target.storageIdentities())) {
+            return OpResult.fail("informationera.msg.cross_drive_same_storage");
+        }
+
+        DiskFile file = source.disk().file(ticket.sourceFileId());
+        if (file == null || !file.key().equals(ticket.key())) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+        String sourceFolderId = source.disk().parentOf(ticket.sourceFileId());
+        if (sourceFolderId == null) {
+            sourceFolderId = DiskFolder.ROOT_ID;
+        }
+        if (!sourceFolderId.equals(ticket.sourceFolderId())
+                || source.disk().quantityOf(ticket.key()) != ticket.available()
+                || source.disk().aliasCount(ticket.key()) != ticket.aliasCount()
+                || !ticket.fingerprint().equals(source.disk().aliasFingerprint(ticket.key()))) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_stale");
+        }
+        DiskFolder targetFolder = target.disk().folder(ticket.targetFolderId());
+        if (targetFolder == null || targetFolder.isRecycleBin()
+                || target.disk().isInRecycleBin(ticket.targetFolderId())) {
+            return OpResult.fail("informationera.msg.cross_drive_target_invalid");
+        }
+
+        long maxQuantity = ticket.available();
+        if (!target.hasItemHandler()) {
+            long capacity = cardCapacity(player);
+            long used = target.disk().totalQuantity();
+            maxQuantity = Math.min(maxQuantity, Math.max(0L, capacity - used));
+            if (maxQuantity <= 0L) {
+                return OpResult.fail("informationera.msg.disk_full", used + " / " + capacity);
+            }
+        }
+        long chosen = ticket.transferAll() ? ticket.available() : requested;
+        if (chosen <= 0L || chosen > ticket.available()) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid_amount");
+        }
+        long quantity = Math.min(chosen, maxQuantity);
+        boolean fullDrain = quantity == ticket.available();
+        if (fullDrain && ticket.aliasCount() > 1
+                && choice == CrossDriveTransfer.Choice.KEEP_SOURCE_FILE
+                && !WithdrawAliasConfirmation.keepFileBelongsTo(source.disk(), ticket.key(),
+                ticket.sourceFileId())) {
+            return OpResult.fail("informationera.msg.withdraw_alias_mismatch");
+        }
+        ItemStack probe = ItemStacks.stackOf(ticket.key(), 1L, player.registryAccess());
+        if (probe.isEmpty()) {
+            return OpResult.fail("informationera.msg.unknown_item", ticket.key().itemId());
+        }
+        if (!target.allowsDeposit(player, probe)) {
+            return OpResult.fail("informationera.msg.cross_drive_nesting");
+        }
+        return executeCrossDrive(player, source, target, ticket, quantity, fullDrain, choice, info);
+    }
+
+    private static OpResult executeCrossDrive(ServerPlayer player, DiskBackend source,
+                                              DiskBackend target,
+                                              CrossDriveTransfer.Ticket ticket,
+                                              long quantity, boolean fullDrain,
+                                              CrossDriveTransfer.Choice choice, ReplyInfo info) {
+        PlayerDisk.Snapshot sourceSnapshot = source.snapshot();
+        PlayerDisk.Snapshot targetSnapshot = target.snapshot();
+        DiskFile sourceFile = source.disk().file(ticket.sourceFileId());
+        if (sourceFile == null) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+        String displayName = sourceFile.name();
+
+        long accepted;
+        try {
+            accepted = target.insert(ticket.key(), quantity, displayName, ticket.targetFolderId());
+        } catch (RuntimeException | LinkageError failure) {
+            target.restore(targetSnapshot);
+            return OpResult.fail("informationera.msg.internal_error");
+        }
+        if (accepted <= 0L) {
+            target.restore(targetSnapshot);
+            target.save();
+            return OpResult.fail("informationera.msg.disk_target_full");
+        }
+
+        ItemStack removed = ItemStack.EMPTY;
+        long actual = accepted;
+        if (source.hasItemHandler()) {
+            try {
+                removed = source.extractRaw(ticket.key(), accepted);
+            } catch (RuntimeException | LinkageError failure) {
+                rollbackTarget(target, targetSnapshot, ticket.key(), accepted);
+                source.restore(sourceSnapshot);
+                return OpResult.fail("informationera.msg.internal_error");
+            }
+            actual = removed.getCount();
+            if (actual <= 0L) {
+                rollbackTarget(target, targetSnapshot, ticket.key(), accepted);
+                source.restore(sourceSnapshot);
+                return OpResult.fail("informationera.msg.not_enough", ticket.key().itemId());
+            }
+        }
+
+        // 源真实库存只够一部分时，把目标多接收的部分退回，保持两边一致。
+        if (actual < accepted) {
+            target.restore(targetSnapshot);
+            if (target.hasItemHandler()) {
+                target.discard(ticket.key(), accepted - actual);
+            }
+            target.disk().deposit(ticket.targetFolderId(), ticket.key(), actual, displayName);
+            target.save();
+        }
+
+        boolean layoutApplied = applySourceLayout(source, ticket, actual,
+                fullDrain && actual == ticket.available(), choice);
+        if (!layoutApplied) {
+            source.restore(sourceSnapshot);
+            if (source.hasItemHandler() && !removed.isEmpty()) {
+                source.reinsert(removed);
+            }
+            rollbackTarget(target, targetSnapshot, ticket.key(), actual);
+            return OpResult.fail("informationera.msg.cross_drive_source_changed");
+        }
+        source.save();
+        target.save();
+        if (actual < quantity) {
+            return OpResult.ok("informationera.msg.cross_drive_partial",
+                    actual + "|" + quantity);
+        }
+        return OpResult.ok("informationera.msg.cross_drive_transferred", String.valueOf(actual));
+    }
+
+    /**
+     * 只改源盘布局，真实物品（槽位型盘）已在上一步取出。
+     *
+     * @return false 表示保留文件无效等布局失败；调用方必须回滚真实库存与目标
+     */
+    private static boolean applySourceLayout(DiskBackend source, CrossDriveTransfer.Ticket ticket,
+                                             long actual, boolean fullDrain,
+                                             CrossDriveTransfer.Choice choice) {
+        PlayerDisk disk = source.disk();
+        try {
+            if (fullDrain && ticket.aliasCount() > 1) {
+                if (choice == CrossDriveTransfer.Choice.KEEP_SOURCE_FILE) {
+                    return disk.withdrawAllKeepingFile(ticket.key(), ticket.sourceFileId()) >= 0;
+                }
+                return disk.withdraw(ticket.key(), actual) == actual;
+            }
+            if (fullDrain) {
+                return disk.withdraw(ticket.key(), actual) == actual;
+            }
+            return WithdrawAliasConfirmation.withdrawPartial(disk, ticket.key(), actual) == actual;
+        } catch (RuntimeException failure) {
+            return false;
+        }
+    }
+
+    private static void rollbackTarget(DiskBackend target, PlayerDisk.Snapshot snapshot,
+                                       ItemKey key, long inserted) {
+        target.restore(snapshot);
+        if (target.hasItemHandler() && inserted > 0L) {
+            target.discard(key, inserted);
+        }
+        target.save();
+    }
+
+    private static long cardCapacity(ServerPlayer player) {
+        PlayerDiskStore store = PlayerDiskStore.get(player.getServer());
+        if (store == null) {
+            return 0L;
+        }
+        DeviceSlots device = store.deviceOf(player.getUUID());
+        return DiskAccess.capacity(player, device.card().getCount());
+    }
+
+    private static boolean intersects(java.util.Set<String> first, java.util.Set<String> second) {
+        if (first == null || second == null) {
+            return false;
+        }
+        for (String value : first) {
+            if (second.contains(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static CrossDriveTransfer.Choice parseCrossChoice(String raw) {
+        if ("keep".equals(raw)) {
+            return CrossDriveTransfer.Choice.KEEP_SOURCE_FILE;
+        }
+        if ("remove".equals(raw)) {
+            return CrossDriveTransfer.Choice.REMOVE_SOURCE_ALIASES;
+        }
+        if ("cancel".equals(raw)) {
+            return CrossDriveTransfer.Choice.CANCEL;
+        }
+        return null;
+    }
+
     private static OpResult confirmIntoInventory(ServerPlayer player, PlayerDisk disk,
                                                  WithdrawAliasConfirmation.Ticket ticket,
                                                  WithdrawAliasConfirmation.Choice choice,
@@ -1485,11 +1844,13 @@ public final class DiskRequestDispatcher {
     public static void forgetWithdrawTickets(ServerPlayer player) {
         if (player != null) {
             WITHDRAW_TICKETS.forget(player.getUUID());
+            CROSS_DRIVE_TICKETS.forget(player.getUUID());
         }
     }
 
     public static void clearWithdrawTickets() {
         WITHDRAW_TICKETS.clear();
+        CROSS_DRIVE_TICKETS.clear();
     }
 
     // ---------------------------------------------------------------- 工具
@@ -1548,13 +1909,15 @@ public final class DiskRequestDispatcher {
                     automatic, autoCreate, revision, false,
                     "informationera.msg.disk_state_too_large", "",
                     info.ticket, info.aliasCount, info.requestId,
-                    extraTooLarge ? "" : extraPayload), player);
+                    extraTooLarge ? "" : extraPayload,
+                    info.crossTicket, info.crossPlan, info.crossRequestId), player);
             return;
         }
         NetworkManager.sendToPlayer(DiskStatePacket.of(payload, encodedDevice, rules, chipId,
                 chipState.initialized(), chipState.initMode(), automatic, autoCreate, revision,
                 result.isOk(), result.messageKey(), result.arg(),
-                info.ticket, info.aliasCount, info.requestId, extraPayload), player);
+                info.ticket, info.aliasCount, info.requestId, extraPayload,
+                info.crossTicket, info.crossPlan, info.crossRequestId), player);
     }
 
     private static List<String> tail(List<String> args) {

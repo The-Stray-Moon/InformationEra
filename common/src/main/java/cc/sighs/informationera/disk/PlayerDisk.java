@@ -862,7 +862,8 @@ public final class PlayerDisk {
         return sb.toString();
     }
 
-    private String parentOf(String nodeId) {
+    /** 节点实际所在的父文件夹 id；节点不存在或为根时返回 null。 */
+    public String parentOf(String nodeId) {
         for (Map.Entry<String, List<String>> entry : children.entrySet()) {
             if (entry.getValue().contains(nodeId)) {
                 return entry.getKey();

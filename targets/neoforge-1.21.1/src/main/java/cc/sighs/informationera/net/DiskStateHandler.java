@@ -45,7 +45,9 @@ public final class DiskStateHandler {
             PathRulesController.apply(packet.pathRules(), packet.chipId(), packet.chipInitialized(),
                     packet.chipInitMode(), packet.automaticRules(), packet.autoCreateFolders(),
                     packet.rulesRevision(), packet.ok(), packet.messageKey(), packet.messageArg());
-            String payload = DiskPayload.decode(packet.payload());
+            // 跨盘票据必须在周期刷新提前返回之前处理，否则拖滑条期间的状态包会吞掉确认框。
+            DiskClient.onCrossDrivePromptState(packet.crossRequestId(), packet.crossTicket(),
+                    packet.crossPlan());            String payload = DiskPayload.decode(packet.payload());
             if (payload == null) {
                 // 损坏、截断或超限的快照不能覆盖上一份有效镜像，也不能让界面误以为已更新。
                 DiskClient.onStateUpdated(mirror, extraDrives, false,

@@ -5,6 +5,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.IItemHandler;
 
+import java.util.Set;
+
 /**
  * 第三方「物品即磁盘」的解析器。
  *
@@ -39,6 +41,16 @@ public interface ItemDiskProvider {
 
     /** 该物品栈当前真实、完整的库存 handler；无法安全访问时返回 null。 */
     IItemHandler itemHandler(ItemStack stack);
+
+    /**
+     * 该物品栈指向的真实储存身份集合（例如底层库存 UUID）。
+     *
+     * <p>框架总会追加稳定 drive id；实现应返回额外的底层身份。返回 null 表示无法证明
+     * 身份，跨盘转移会拒绝，不能当成空集合。
+     */
+    default Set<String> storageIdentities(ItemStack stack) {
+        return Set.of();
+    }
 
     /** 修改磁盘名称（通常是物品的自定义名）；不支持时返回 false。 */
     default boolean rename(ItemStack stack, String name) {

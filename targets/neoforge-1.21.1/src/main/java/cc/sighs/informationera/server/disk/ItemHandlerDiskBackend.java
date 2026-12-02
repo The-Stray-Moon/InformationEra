@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.IItemHandler;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -120,6 +121,23 @@ final class ItemHandlerDiskBackend implements DiskBackend {
     @Override
     public IItemHandler itemHandler() {
         return handler;
+    }
+
+    @Override
+    public Set<String> storageIdentities() {
+        Set<String> extra;
+        try {
+            extra = provider.storageIdentities(stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+        if (extra == null) {
+            return null;
+        }
+        LinkedHashSet<String> identities = new LinkedHashSet<>();
+        identities.add("drive:" + id.wire());
+        identities.addAll(extra);
+        return Set.copyOf(identities);
     }
 
     @Override

@@ -150,6 +150,39 @@
         <div class="fe-conflict-actions modal-footer" id="fe-withdraw-alias-actions"></div>
     </div>
 
+    <div class="fe-cross-drive-overlay modal-backdrop" id="fe-cross-drive-overlay"></div>
+    <div class="fe-conflict-dialog modal fe-cross-drive-dialog" id="fe-cross-drive-dialog"
+         role="dialog" aria-modal="true" aria-labelledby="fe-cross-drive-title">
+        <div class="fe-conflict-title modal-header" id="fe-cross-drive-title"></div>
+        <div class="fe-conflict-list modal-body" id="fe-cross-drive-body">
+            <div class="fe-cross-drive-message" id="fe-cross-drive-message"></div>
+            <div class="settings-row fe-cross-drive-slider-head" id="fe-cross-drive-slider-head">
+                <span class="settings-label" id="fe-cross-drive-slider-label"></span>
+                <span class="slider-value" id="fe-cross-drive-value">1</span>
+            </div>
+            <div class="slider" id="fe-cross-drive-slider" style="--value: 100%"></div>
+            <div class="slider-scale fe-cross-drive-scale" id="fe-cross-drive-scale">
+                <span>1</span><span id="fe-cross-drive-scale-max"></span>
+            </div>
+            <div class="settings-row fe-cross-drive-amount-row" id="fe-cross-drive-amount-row">
+                <span class="settings-label" id="fe-cross-drive-amount-label"></span>
+                <input class="form-input" id="fe-cross-drive-amount" type="number" min="1" step="1">
+            </div>
+            <div class="fe-cross-drive-alias-row" id="fe-cross-drive-alias-row">
+                <label class="choice">
+                    <input id="fe-cross-drive-keep-radio" type="radio" name="fe-cross-drive-alias" value="keep" checked>
+                    <span id="fe-cross-drive-keep-label"></span>
+                </label>
+                <label class="choice">
+                    <input id="fe-cross-drive-remove-radio" type="radio" name="fe-cross-drive-alias" value="remove">
+                    <span id="fe-cross-drive-remove-label"></span>
+                </label>
+            </div>
+            <div class="fe-cross-drive-warning" id="fe-cross-drive-warning"></div>
+        </div>
+        <div class="fe-conflict-actions modal-footer" id="fe-cross-drive-actions"></div>
+    </div>
+
     <div class="fe-properties-overlay modal-backdrop" id="fe-properties-overlay"></div>
     <div class="fe-properties-dialog modal modal-lg" id="fe-properties-dialog">
         <div class="fe-properties-titlebar modal-header">

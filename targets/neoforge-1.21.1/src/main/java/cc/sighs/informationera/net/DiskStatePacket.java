@@ -21,7 +21,8 @@ import java.util.UUID;
  * {@code withdrawAliasCount} 是受影响（会被移除或保留为 0）的别名引用数；
  * {@code withdrawRequestId} 是客户端预检请求的随机标识，用来把票据对应回发起它的窗口，
  * 避免状态包乱序时把旧票据弹到新的操作上。{@code backpacks} 是全部非储存卡磁盘的复合载荷；
- * 字段名保留旧协议名，内容已泛化为任意槽位型磁盘。
+ * 字段名保留旧协议名，内容已泛化为任意槽位型磁盘。{@code crossTicket}/{@code crossPlan}/
+ * {@code crossRequestId} 是跨盘真实转移的预检票据、数量计划与请求关联标识。
  */
 @NetworkPacket(modId = "informationera", id = "disk_state", side = Side.CLIENT, chunkThreshold = 24000)
 public record DiskStatePacket(String payload, String device, String pathRules, String chipId,
@@ -29,7 +30,8 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                               boolean autoCreateFolders, int rulesRevision, boolean ok,
                               String messageKey, String messageArg,
                               String withdrawTicket, int withdrawAliasCount, String withdrawRequestId,
-                              String backpacks)
+                              String backpacks, String crossTicket, String crossPlan,
+                              String crossRequestId)
         implements INetworkPacket<DiskStatePacket> {
 
     public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
@@ -57,6 +59,18 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                                      int rulesRevision, boolean ok, String messageKey, String messageArg,
                                      String withdrawTicket, int withdrawAliasCount,
                                      String withdrawRequestId, String backpacks) {
+        return of(payload, device, pathRules, chipId, chipInitialized, chipInitMode, automaticRules,
+                autoCreateFolders, rulesRevision, ok, messageKey, messageArg, withdrawTicket,
+                withdrawAliasCount, withdrawRequestId, backpacks, "", "", "");
+    }
+
+    public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
+                                     boolean chipInitialized, String chipInitMode,
+                                     boolean automaticRules, boolean autoCreateFolders,
+                                     int rulesRevision, boolean ok, String messageKey, String messageArg,
+                                     String withdrawTicket, int withdrawAliasCount,
+                                     String withdrawRequestId, String backpacks,
+                                     String crossTicket, String crossPlan, String crossRequestId) {
         return new DiskStatePacket(payload == null ? "" : payload,
                 device == null ? "" : device,
                 pathRules == null ? "" : pathRules,
@@ -72,7 +86,10 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                 withdrawTicket == null ? "" : withdrawTicket,
                 withdrawAliasCount,
                 withdrawRequestId == null ? "" : withdrawRequestId,
-                backpacks == null ? "" : backpacks);
+                backpacks == null ? "" : backpacks,
+                crossTicket == null ? "" : crossTicket,
+                crossPlan == null ? "" : crossPlan,
+                crossRequestId == null ? "" : crossRequestId);
     }
 
     @Override

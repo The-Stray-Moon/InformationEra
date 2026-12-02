@@ -2711,6 +2711,37 @@
     max-width: calc(100vw - 24px);
 }
 
+.fe-ui .fe-cross-drive-dialog.modal {
+    width: 560px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-cross-drive-message {
+    margin-bottom: 4px;
+    line-height: 1.5;
+}
+
+.fe-cross-drive-scale {
+    margin: 2px 6px 10px;
+}
+
+.fe-cross-drive-alias-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0 4px;
+}
+
+.fe-cross-drive-warning {
+    margin-top: 6px;
+    color: var(--gold);
+    font-size: var(--font-sm);
+}
+
+.fe-cross-drive-warning:empty {
+    display: none;
+}
+
 .fe-ui .fe-properties-titlebar.modal-header,
 .fe-ui .fe-columns-titlebar.modal-header,
 .fe-ui .fe-filter-dialog-titlebar.modal-header,
@@ -2728,6 +2759,10 @@
 
 /* 取出确认框标题的字母上缘比内容盒高约 6px；沿用 10px 上内边距会被对话框上边框裁掉。 */
 .fe-ui #fe-withdraw-alias-title.modal-header {
+    padding-top: 16px;
+}
+
+.fe-ui #fe-cross-drive-title.modal-header {
     padding-top: 16px;
 }
 
@@ -3835,6 +3870,8 @@
 .fe-template-save-overlay,
 .fe-withdraw-alias-overlay,
 .fe-withdraw-alias-dialog,
+.fe-cross-drive-overlay,
+.fe-cross-drive-dialog,
 .pr-folder-overlay,
 .pr-folder-dialog,
 .fe-filter-dialog,

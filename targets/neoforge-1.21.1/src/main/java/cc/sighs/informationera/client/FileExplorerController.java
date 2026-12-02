@@ -226,6 +226,14 @@ public final class FileExplorerController {
     private boolean withdrawAliasOpen = false;
     private String withdrawAliasTicket = "";
     private String withdrawAliasKeepFileId = "";
+    /** 跨盘真实转移确认框：滑条数量、别名选择与一次性票据。 */
+    private boolean crossDriveOpen = false;
+    private boolean crossDriveTransferAll = false;
+    private long crossDriveAvailable = 0L;
+    private int crossDriveAliasCount = 0;
+    private long crossDriveMaxQuantity = 1L;
+    private long crossDriveQuantity = 1L;
+    private boolean crossDriveSliderDragging = false;
     private boolean showExtensions = true;
     private String searchQuery = "";
     private ItemKey searchItemKey;
@@ -351,6 +359,10 @@ public final class FileExplorerController {
         closeContextMenu();
         closeColumnManager();
         closeWithdrawAliasPrompt();
+        if (crossDriveOpen) {
+            CrossDrivePrompt.cancelActive();
+            closeCrossDrivePrompt();
+        }
         filterPanel.closeDialogs();
         // 只有“最近一次被玩家亲手调整过几何”的窗口才有资格改写持久化记录：
         // 关掉一个没动过的旧窗口不能把玩家刚调好的位置覆盖回去。
@@ -805,6 +817,44 @@ public final class FileExplorerController {
         if (withdrawOverlay != null) {
             withdrawOverlay.addEventListener("click", e -> cancelWithdrawAliasPrompt());
         }
+        Element crossOverlay = document.getElementById("fe-cross-drive-overlay");
+        if (crossOverlay != null) {
+            crossOverlay.addEventListener("click", e -> cancelCrossDrivePrompt());
+        }
+        Element crossSlider = document.getElementById("fe-cross-drive-slider");
+        if (crossSlider != null) {
+            crossSlider.addEventListener("mousedown", e -> {
+                if (!(e instanceof MouseEvent me) || me.button != 0 || !crossDriveOpen
+                        || crossDriveTransferAll) {
+                    return;
+                }
+                crossDriveSliderDragging = true;
+                updateCrossDriveFromPointer(me.clientX);
+                e.stopPropagation();
+            });
+        }
+        Element crossAmount = document.getElementById("fe-cross-drive-amount");
+        if (crossAmount != null) {
+            crossAmount.addEventListener("input", e -> {
+                if (!crossDriveOpen || crossDriveTransferAll) {
+                    return;
+                }
+                String raw = crossAmount.getValue();
+                if (raw == null) {
+                    return;
+                }
+                try {
+                    setCrossDriveQuantity(Long.parseLong(raw.trim()), true);
+                } catch (NumberFormatException ignored) {
+                    // 输入过程中的空串/负号不立即纠正，失焦或拖动时再夹到合法范围。
+                }
+            });
+        }
+        document.addEventListener("keydown", e -> {
+            if (e instanceof KeyEvent ke && "Escape".equalsIgnoreCase(ke.key) && crossDriveOpen) {
+                cancelCrossDrivePrompt();
+            }
+        });
         document.addEventListener("keydown", e -> {
             if (e instanceof KeyEvent ke && "Escape".equalsIgnoreCase(ke.key) && withdrawAliasOpen) {
                 cancelWithdrawAliasPrompt();
@@ -838,6 +888,9 @@ public final class FileExplorerController {
             if (!(e instanceof MouseEvent me)) {
                 return;
             }
+            if (crossDriveSliderDragging && crossDriveOpen && !crossDriveTransferAll) {
+                updateCrossDriveFromPointer(me.clientX);
+            }
             // 文件拖拽（左/右键）由 FileExplorerWindow 的全局引擎处理，支持跨窗口。
             boolean globalTabDrag = FileExplorerWindow.isTabDragActive();
             if (tabDragIndex >= 0 && !tabDragActive && !globalTabDrag) {
@@ -860,6 +913,9 @@ public final class FileExplorerController {
             // 右键拖拽收尾同步处理，避免 contextmenu 与 tick 轮询竞争。
             Position screen = document.documentToScreenPosition(new Position(me.clientX, me.clientY));
             FileExplorerWindow.dragMouseUp(screen.x, screen.y);
+            if (crossDriveSliderDragging) {
+                crossDriveSliderDragging = false;
+            }
 
             if (tabDragActive && tabDragIndex >= 0 && !FileExplorerWindow.isTabDragActive()) {
                 int target = tabIndexAt(me.clientX);
@@ -1045,6 +1101,8 @@ public final class FileExplorerController {
                 || hit.closest(".fe-conflict-dialog") != null
                 || hit.closest(".fe-withdraw-alias-dialog") != null
                 || hit.closest(".fe-withdraw-alias-overlay") != null
+                || hit.closest(".fe-cross-drive-dialog") != null
+                || hit.closest(".fe-cross-drive-overlay") != null
                 || hit.closest(".fe-properties-dialog") != null
                 || hit.closest(".fe-columns-dialog") != null
                 || hit.closest(".fe-columns-overlay") != null
@@ -1067,7 +1125,7 @@ public final class FileExplorerController {
                 return;
             }
             // 列选择 / 筛选条件 / 模板命名 / 分组依据 / 取出确认是模态对话框：键盘操作不能再落到背后的文件列表。
-            if (withdrawAliasOpen || columnManagerOpen || filterPanel.isDialogOpen()
+            if (withdrawAliasOpen || crossDriveOpen || columnManagerOpen || filterPanel.isDialogOpen()
                     || filterPanel.isSaveDialogOpen() || groupDialogOpen) {
                 return;
             }
@@ -2315,17 +2373,53 @@ public final class FileExplorerController {
 
     /** 执行一次移动/复制；成功返回 true 并刷新自身。 */
     boolean moveOrCopy(String sourceKey, VirtualFileSystem.Entry entry, String targetKey, boolean copy) {
-        return moveOrCopy(sourceKey, List.of(entry), targetKey, copy);
+        return moveOrCopy(sourceKey, List.of(entry), targetKey, copy, false);
     }
 
     /** 批量移动/复制（多选拖拽）。成功返回 true 并刷新自身。 */
-    boolean moveOrCopy(String sourceKey, List<VirtualFileSystem.Entry> entries, String targetKey, boolean copy) {
+    boolean moveOrCopy(String sourceKey, List<VirtualFileSystem.Entry> entries, String targetKey,
+                       boolean copy) {
+        return moveOrCopy(sourceKey, entries, targetKey, copy, false);
+    }
+
+    /**
+     * 批量移动/复制。
+     *
+     * @param crossDriveAsTransfer 拖拽/右键菜单等跨盘操作按“全部真实转移”处理；
+     *                             复制粘贴才使用数量滑条
+     */
+    boolean moveOrCopy(String sourceKey, List<VirtualFileSystem.Entry> entries, String targetKey,
+                       boolean copy, boolean crossDriveAsTransfer) {
         String targetDrive = fs.driveIdOf(targetKey);
+        boolean anyCross = false;
+        boolean anySame = false;
         for (VirtualFileSystem.Entry entry : entries) {
-            if (!targetDrive.equals(fs.driveIdOf(entry.id))) {
-                setStatus(t("informationera.fe.status_cross_drive"));
-                return false;
+            String drive = entry.driveId == null || entry.driveId.isEmpty()
+                    ? fs.driveIdOf(entry.id) : entry.driveId;
+            if (targetDrive.equals(drive)) {
+                anySame = true;
+            } else {
+                anyCross = true;
             }
+        }
+        if (anyCross && anySame) {
+            setStatus(t("informationera.fe.status_cross_drive_mixed"));
+            return false;
+        }
+        if (anyCross) {
+            for (VirtualFileSystem.Entry entry : entries) {
+                if (entry.folder) {
+                    setStatus(t("informationera.fe.status_cross_drive_folder"));
+                    return false;
+                }
+            }
+            boolean started = crossDriveAsTransfer || !copy
+                    ? CrossDrivePrompt.beginTransfer(entries, targetKey)
+                    : CrossDrivePrompt.beginCopy(entries, targetKey);
+            if (!started) {
+                setStatus(t("informationera.fe.status_cross_drive_invalid"));
+            }
+            return started;
         }
         // 过滤无效项（移动到自己内部、原地移动）。
         List<VirtualFileSystem.Entry> valid = new ArrayList<>();
@@ -2405,8 +2499,10 @@ public final class FileExplorerController {
     boolean createShortcuts(String sourceKey, List<VirtualFileSystem.Entry> entries, String targetKey) {
         String targetDrive = fs.driveIdOf(targetKey);
         for (VirtualFileSystem.Entry entry : entries) {
-            if (!targetDrive.equals(fs.driveIdOf(entry.id))) {
-                setStatus(t("informationera.fe.status_cross_drive"));
+            String drive = entry.driveId == null || entry.driveId.isEmpty()
+                    ? fs.driveIdOf(entry.id) : entry.driveId;
+            if (!targetDrive.equals(drive)) {
+                setStatus(t("informationera.fe.status_cross_drive_shortcut"));
                 return false;
             }
         }
@@ -2464,6 +2560,10 @@ public final class FileExplorerController {
             if (diskChanged) {
                 // 换卡后旧票据一定失效；不必等玩家点确认才报错。
                 closeWithdrawAliasPrompt();
+                if (crossDriveOpen) {
+                    CrossDrivePrompt.cancelActive();
+                    closeCrossDrivePrompt();
+                }
             }
             applyViewState(ExplorerPreferences.viewState(currentKey), false);
         }
@@ -2527,7 +2627,7 @@ public final class FileExplorerController {
         if (depth > 0) {
             String label = (depth > 1 ? "— ".repeat(depth - 1) : "") + folder.name;
             out.add(CtxEntry.action(label, () -> {
-                sourceController.moveOrCopy(rightDragSourceKey, rightDragEntries, key, copy);
+                sourceController.moveOrCopy(rightDragSourceKey, rightDragEntries, key, copy, true);
                 if (sourceController != this) {
                     refreshAfterExternal();
                 }
@@ -2558,7 +2658,7 @@ public final class FileExplorerController {
             setStatus(t("informationera.fe.status_drop_invalid"));
             return;
         }
-        sourceController.moveOrCopy(rightDragSourceKey, rightDragEntries, rightDropTargetKey, copy);
+        sourceController.moveOrCopy(rightDragSourceKey, rightDragEntries, rightDropTargetKey, copy, true);
         if (sourceController != this) {
             refreshAfterExternal();
         }
@@ -3143,9 +3243,46 @@ public final class FileExplorerController {
         // 收集粘贴项：剪切则逐项 sourceFolderKey，复制则 sourceFolderKey 为 null。
         List<ExplorerSession.ClipItem> items = new ArrayList<>(ExplorerSession.clipboard);
         if (ExplorerSession.clipboardCut) {
+            String targetDrive = fs.driveIdOf(currentKey);
+            List<VirtualFileSystem.Entry> moveEntries = new ArrayList<>();
+            boolean anyCross = false;
+            boolean anySameDrive = false;
+            for (ExplorerSession.ClipItem item : items) {
+                if (item.sourceFolderKey() == null || item.sourceFolderKey().equals(currentKey)) {
+                    continue;
+                }
+                VirtualFileSystem.Entry entry = item.entry();
+                moveEntries.add(entry);
+                String drive = entry.driveId == null || entry.driveId.isEmpty()
+                        ? fs.driveIdOf(entry.id) : entry.driveId;
+                if (targetDrive.equals(drive)) {
+                    anySameDrive = true;
+                } else {
+                    anyCross = true;
+                }
+            }
+            if (anyCross) {
+                if (anySameDrive) {
+                    setStatus(t("informationera.fe.status_cross_drive_mixed"));
+                    return;
+                }
+                for (VirtualFileSystem.Entry entry : moveEntries) {
+                    if (entry.folder) {
+                        setStatus(t("informationera.fe.status_cross_drive_folder"));
+                        return;
+                    }
+                }
+                if (CrossDrivePrompt.beginTransfer(moveEntries, currentKey)) {
+                    ExplorerSession.clearClipboard();
+                    updateCommandButtons();
+                    updateSelectionVisuals();
+                    setStatus(t("informationera.fe.status_cross_drive_pending"));
+                } else {
+                    setStatus(t("informationera.fe.status_cross_drive_invalid"));
+                }
+                return;
+            }
             boolean hasAny = false;
-            List<String> sourceKeys = new ArrayList<>();
-            List<VirtualFileSystem.Entry> entries = new ArrayList<>();
             for (ExplorerSession.ClipItem item : items) {
                 if (item.sourceFolderKey() != null && !item.sourceFolderKey().equals(currentKey)) {
                     hasAny = true;
@@ -5853,6 +5990,253 @@ public final class FileExplorerController {
         withdrawAliasOpen = false;
         withdrawAliasTicket = "";
         withdrawAliasKeepFileId = "";
+    }
+
+    // ---------- 跨盘真实转移确认 ----------
+
+    /**
+     * 显示跨盘确认框。复制模式复用 t00-example 的 `.slider` 拖动条；剪切/拖动模式
+     * 直接显示保留源文件、取消、完全转移三个选择。
+     */
+    void showCrossDrivePrompt(CrossDrivePrompt.Request request, String ticket, long available,
+                              int aliasCount, long maxQuantity, boolean transferAll) {
+        if (document == null || request == null || ticket == null || ticket.isEmpty()
+                || maxQuantity <= 0L) {
+            return;
+        }
+        if (crossDriveOpen) {
+            return;
+        }
+        FileExplorerWindow.discardCrossDrivePrompts();
+        Element dialog = document.getElementById("fe-cross-drive-dialog");
+        Element overlay = document.getElementById("fe-cross-drive-overlay");
+        Element title = document.getElementById("fe-cross-drive-title");
+        Element message = document.getElementById("fe-cross-drive-message");
+        Element sliderHead = document.getElementById("fe-cross-drive-slider-head");
+        Element sliderLabel = document.getElementById("fe-cross-drive-slider-label");
+        Element slider = document.getElementById("fe-cross-drive-slider");
+        Element scale = document.getElementById("fe-cross-drive-scale");
+        Element amountRow = document.getElementById("fe-cross-drive-amount-row");
+        Element amountLabel = document.getElementById("fe-cross-drive-amount-label");
+        Element amount = document.getElementById("fe-cross-drive-amount");
+        Element aliasRow = document.getElementById("fe-cross-drive-alias-row");
+        Element keepLabel = document.getElementById("fe-cross-drive-keep-label");
+        Element removeLabel = document.getElementById("fe-cross-drive-remove-label");
+        Element warning = document.getElementById("fe-cross-drive-warning");
+        Element actions = document.getElementById("fe-cross-drive-actions");
+        if (dialog == null || overlay == null || actions == null) {
+            CrossDrivePrompt.cancelActive();
+            return;
+        }
+        crossDriveOpen = true;
+        crossDriveTransferAll = transferAll;
+        crossDriveAvailable = Math.max(0L, available);
+        crossDriveAliasCount = Math.max(0, aliasCount);
+        crossDriveMaxQuantity = Math.max(1L, maxQuantity);
+        crossDriveQuantity = crossDriveMaxQuantity;
+        crossDriveSliderDragging = false;
+
+        if (title != null) {
+            title.setTextContent(t(transferAll
+                    ? "informationera.fe.cross_drive_transfer_title"
+                    : "informationera.fe.cross_drive_copy_title"));
+        }
+        if (message != null) {
+            message.setTextContent(t(transferAll
+                            ? "informationera.fe.cross_drive_transfer_message"
+                            : "informationera.fe.cross_drive_copy_message",
+                    request.name(), request.sourceDrive(), request.targetDrive(),
+                    String.valueOf(available)));
+        }
+        boolean showSlider = !transferAll;
+        if (sliderHead != null) {
+            sliderHead.setInlineStyleProperty("display", showSlider ? "flex" : "none");
+        }
+        if (sliderLabel != null) {
+            sliderLabel.setTextContent(t("informationera.fe.cross_drive_quantity"));
+        }
+        if (amountLabel != null) {
+            amountLabel.setTextContent(t("informationera.fe.cross_drive_amount"));
+        }
+        if (slider != null) {
+            slider.setInlineStyleProperty("display", showSlider ? "block" : "none");
+        }
+        if (scale != null) {
+            scale.setInlineStyleProperty("display", showSlider ? "flex" : "none");
+        }
+        if (amountRow != null) {
+            amountRow.setInlineStyleProperty("display", showSlider ? "flex" : "none");
+        }
+        if (aliasRow != null) {
+            aliasRow.setInlineStyleProperty("display", "none");
+        }
+        if (keepLabel != null) {
+            keepLabel.setTextContent(t("informationera.fe.withdraw_alias_keep", request.name()));
+        }
+        if (removeLabel != null) {
+            removeLabel.setTextContent(t("informationera.fe.withdraw_alias_remove_all",
+                    String.valueOf(aliasCount)));
+        }
+        if (warning != null) {
+            warning.setTextContent(maxQuantity < available
+                    ? t("informationera.fe.cross_drive_capacity_partial",
+                    String.valueOf(maxQuantity), String.valueOf(available))
+                    : "");
+        }
+        actions.setInnerHTML("");
+        appendCrossDriveButton(actions, t("informationera.fe.withdraw_alias_cancel"),
+                this::cancelCrossDrivePrompt);
+        if (transferAll) {
+            if (maxQuantity < available) {
+                appendCrossDriveButton(actions,
+                        t("informationera.fe.cross_drive_transfer_partial", String.valueOf(maxQuantity)),
+                        () -> confirmCrossDrivePrompt(0L, "remove"));
+            } else if (aliasCount > 1) {
+                appendCrossDriveButton(actions,
+                        t("informationera.fe.withdraw_alias_keep", request.name()),
+                        () -> confirmCrossDrivePrompt(0L, "keep"));
+                appendCrossDriveButton(actions,
+                        t("informationera.fe.withdraw_alias_remove_all", String.valueOf(aliasCount)),
+                        () -> confirmCrossDrivePrompt(0L, "remove"));
+            } else {
+                appendCrossDriveButton(actions, t("informationera.fe.cross_drive_transfer"),
+                        () -> confirmCrossDrivePrompt(0L, "remove"));
+            }
+        } else {
+            appendCrossDriveButton(actions, t("informationera.fe.cross_drive_transfer"),
+                    () -> confirmCrossDrivePrompt(crossDriveQuantity,
+                            selectedCrossDriveChoice()));
+        }
+        setCrossDriveQuantity(crossDriveQuantity, false);
+        Size viewport = document.getViewportSize();
+        double width = 560;
+        double left = Math.max(8, (viewport.width() - width) / 2);
+        double top = Math.max(8, (viewport.height() - 330) / 2);
+        dialog.setInlineStyleProperty("left", px(left));
+        dialog.setInlineStyleProperty("top", px(top));
+        dialog.setInlineStyleProperty("display", "flex");
+        overlay.setInlineStyleProperty("display", "block");
+    }
+
+    private void appendCrossDriveButton(Element actions, String label, Runnable action) {
+        Element btn = document.createElement("button");
+        btn.setAttribute("class", "fe-conflict-btn button button-normal button-small");
+        btn.setTextContent(label);
+        btn.addEventListener("click", e -> action.run());
+        actions.appendChild(btn);
+    }
+
+    private void setCrossDriveQuantity(long requested, boolean fromInput) {
+        long max = Math.max(1L, crossDriveMaxQuantity);
+        long quantity = Math.max(1L, Math.min(max, requested));
+        crossDriveQuantity = quantity;
+        if (document != null) {
+            Element slider = document.getElementById("fe-cross-drive-slider");
+            Element value = document.getElementById("fe-cross-drive-value");
+            Element scaleMax = document.getElementById("fe-cross-drive-scale-max");
+            Element amount = document.getElementById("fe-cross-drive-amount");
+            double percent = max <= 1L ? 100.0 : quantity * 100.0 / max;
+            if (slider != null) {
+                slider.setInlineStyleProperty("--value", percent + "%");
+            }
+            if (value != null) {
+                value.setTextContent(String.valueOf(quantity));
+            }
+            if (scaleMax != null) {
+                scaleMax.setTextContent(String.valueOf(max));
+            }
+            if (amount != null && !fromInput) {
+                amount.setValue(String.valueOf(quantity));
+            }
+        }
+        updateCrossDriveAliasVisibility();
+    }
+
+    private void updateCrossDriveFromPointer(double clientX) {
+        if (document == null) {
+            return;
+        }
+        Element slider = document.getElementById("fe-cross-drive-slider");
+        if (slider == null) {
+            return;
+        }
+        Element.DOMRect rect = slider.getBoundingClientRect();
+        if (rect == null || rect.width <= 0) {
+            return;
+        }
+        double fraction = (clientX - rect.left) / rect.width;
+        fraction = Math.max(0.0, Math.min(1.0, fraction));
+        long max = Math.max(1L, crossDriveMaxQuantity);
+        long quantity = max <= 1L ? 1L : Math.round(fraction * max);
+        setCrossDriveQuantity(quantity, false);
+    }
+
+    private void updateCrossDriveAliasVisibility() {
+        if (document == null || !crossDriveOpen) {
+            return;
+        }
+        Element aliasRow = document.getElementById("fe-cross-drive-alias-row");
+        if (aliasRow == null) {
+            return;
+        }
+        boolean fullDrain = crossDriveTransferAll
+                ? crossDriveMaxQuantity >= crossDriveAvailable
+                : crossDriveQuantity >= crossDriveAvailable;
+        boolean visible = crossDriveAliasCount > 1 && fullDrain
+                && crossDriveMaxQuantity >= crossDriveAvailable;
+        aliasRow.setInlineStyleProperty("display", visible ? "flex" : "none");
+    }
+
+    private String selectedCrossDriveChoice() {
+        if (document == null) {
+            return "remove";
+        }
+        Element keepInput = document.getElementById("fe-cross-drive-keep-radio");
+        Element removeInput = document.getElementById("fe-cross-drive-remove-radio");
+        if (keepInput != null && keepInput.isChecked()) {
+            return "keep";
+        }
+        if (removeInput != null && removeInput.isChecked()) {
+            return "remove";
+        }
+        return "remove";
+    }
+
+    private void confirmCrossDrivePrompt(long quantity, String choice) {
+        if (!crossDriveOpen) {
+            return;
+        }
+        closeCrossDrivePrompt();
+        CrossDrivePrompt.confirm(quantity, choice);
+    }
+
+    private void cancelCrossDrivePrompt() {
+        if (!crossDriveOpen) {
+            return;
+        }
+        closeCrossDrivePrompt();
+        CrossDrivePrompt.cancelActive();
+    }
+
+    /** 只收起本窗口的跨盘确认框；不改变服务端票据或队列。 */
+    void discardCrossDrivePrompt() {
+        closeCrossDrivePrompt();
+    }
+
+    private void closeCrossDrivePrompt() {
+        if (document != null) {
+            Element dialog = document.getElementById("fe-cross-drive-dialog");
+            Element overlay = document.getElementById("fe-cross-drive-overlay");
+            if (dialog != null) {
+                dialog.setInlineStyleProperty("display", "none");
+            }
+            if (overlay != null) {
+                overlay.setInlineStyleProperty("display", "none");
+            }
+        }
+        crossDriveOpen = false;
+        crossDriveTransferAll = false;
+        crossDriveSliderDragging = false;
     }
 
     /** 替换：只替换当前列出的冲突项，其余无冲突项照常执行。 */

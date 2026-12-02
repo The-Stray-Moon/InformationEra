@@ -40,6 +40,11 @@ public final class BackpackItemDiskProvider implements ItemDiskProvider {
     }
 
     @Override
+    public java.util.Set<String> storageIdentities(ItemStack stack) {
+        return BackpackDrives.identitiesForStack(stack);
+    }
+
+    @Override
     public boolean rename(ItemStack stack, String name) {
         return BackpackDrives.renameStack(stack, name);
     }

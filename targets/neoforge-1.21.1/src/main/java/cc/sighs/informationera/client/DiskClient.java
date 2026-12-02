@@ -230,6 +230,51 @@ public final class DiskClient {
                 ticket, choice, nz(keepFileId, "")));
     }
 
+    // ---------------------------------------------------------------- 跨盘真实转移
+
+    /** 跨盘复制预检：只签发票据和数量计划，不移动物品。 */
+    public static void crossDriveCopy(String sourceDrive, String targetDrive,
+                                      String targetFolderKey, String requestId,
+                                      String sourceFileKey) {
+        crossDrivePreflight(RequestType.CROSS_DRIVE_COPY, sourceDrive, targetDrive,
+                targetFolderKey, requestId, sourceFileKey);
+    }
+
+    /** 跨盘剪切/拖动预检：请求全部数量，只签发票据。 */
+    public static void crossDriveTransfer(String sourceDrive, String targetDrive,
+                                          String targetFolderKey, String requestId,
+                                          String sourceFileKey) {
+        crossDrivePreflight(RequestType.CROSS_DRIVE_TRANSFER, sourceDrive, targetDrive,
+                targetFolderKey, requestId, sourceFileKey);
+    }
+
+    private static void crossDrivePreflight(int kind, String sourceDrive, String targetDrive,
+                                            String targetFolderKey, String requestId,
+                                            String sourceFileKey) {
+        if (sourceDrive == null || sourceDrive.isEmpty() || targetDrive == null
+                || targetDrive.isEmpty() || targetFolderKey == null || targetFolderKey.isEmpty()
+                || requestId == null || requestId.isEmpty() || sourceFileKey == null
+                || sourceFileKey.isEmpty()) {
+            return;
+        }
+        send(new DiskRequestPacket(kind, sourceDrive, targetDrive, targetFolderKey,
+                requestId, sourceFileKey));
+    }
+
+    /**
+     * 确认跨盘票据。
+     *
+     * @param quantity 复制时滑条选择的数量；剪切/拖动会忽略它
+     * @param choice   {@code keep} / {@code remove} / {@code cancel}
+     */
+    public static void confirmCrossDrive(String ticket, long quantity, String choice) {
+        if (ticket == null || ticket.isEmpty() || choice == null || choice.isEmpty()) {
+            return;
+        }
+        send(new DiskRequestPacket(RequestType.CROSS_DRIVE_CONFIRM, ticket,
+                String.valueOf(Math.max(0L, quantity)), choice));
+    }
+
     // ---------------------------------------------------------------- 设备插槽
 
     /**
@@ -351,6 +396,11 @@ public final class DiskClient {
     /** 状态包里的确认票据：只有请求标识匹配当前取出操作时才弹确认框。 */
     public static void onWithdrawPromptState(String requestId, String ticket, int aliasCount) {
         WithdrawAliasPrompt.onServerState(requestId, ticket, aliasCount);
+    }
+
+    /** 跨盘票据/计划到达：匹配客户端请求标识后弹出确认框。 */
+    public static void onCrossDrivePromptState(String requestId, String ticket, String plan) {
+        CrossDrivePrompt.onServerState(requestId, ticket, plan);
     }
 
     /** 离开世界/拔卡时丢弃尚未完成的确认上下文。 */
