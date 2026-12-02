@@ -69,8 +69,18 @@ if (plugins.hasPlugin('net.neoforged.moddev.legacyforge')) {
         additionalRuntimeClasspathConfiguration.extendsFrom(debugRuntime)
     }
 } else if (plugins.hasPlugin('net.neoforged.moddev')) {
-    neoForge.runs.configureEach {
-        additionalRuntimeClasspathConfiguration.extendsFrom(debugRuntime)
+    // Opt-in per target. Moddev discovers mods from the runtime classpath; the additional
+    // (legacy) classpath alone makes AutoJS/Rhino libraries only. Keep the old behavior by
+    // default so unverified targets such as neoforge-26.1 are unaffected.
+    boolean autojsOnRuntimeClasspath = providers.gradleProperty('debug_autojs_on_runtime_classpath')
+            .map { it.toBoolean() }
+            .getOrElse(false)
+    if (autojsOnRuntimeClasspath) {
+        configurations.named('runtimeClasspath').configure { extendsFrom(debugRuntime) }
+    } else {
+        neoForge.runs.configureEach {
+            additionalRuntimeClasspathConfiguration.extendsFrom(debugRuntime)
+        }
     }
 } else if (configurations.findByName('modLocalRuntime') != null) {
     dependencyConfiguration = 'modLocalRuntime'

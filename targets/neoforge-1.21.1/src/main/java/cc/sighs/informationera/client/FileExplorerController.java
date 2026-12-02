@@ -13,7 +13,9 @@ import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.layout.Position;
 import com.sighs.apricityui.layout.Size;
 import cc.sighs.informationera.disk.DiskFolder;
+import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.disk.ItemKey;
+import cc.sighs.informationera.net.DiskStateHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -78,7 +80,7 @@ public final class FileExplorerController {
     /** 每个标签页独立的状态。 */
     static final class Tab {
         String title = t("informationera.fe.title");
-        String currentKey = DiskFolder.ROOT_ID;
+        String currentKey = DiskFolder.HOST_ID;
         final Deque<String> backStack = new ArrayDeque<>();
         final Deque<String> forwardStack = new ArrayDeque<>();
         final Set<VirtualFileSystem.Entry> selected = new HashSet<>();
@@ -1345,7 +1347,9 @@ public final class FileExplorerController {
 
     private List<String> allFolderKeys() {
         List<String> result = new ArrayList<>();
-        collectFolderKeys(result, cc.sighs.informationera.disk.DiskFolder.ROOT_ID);
+        for (String root : fs.driveRoots()) {
+            collectFolderKeys(result, root);
+        }
         return result;
     }
 
@@ -1464,14 +1468,11 @@ public final class FileExplorerController {
             return null;
         }
 
-        // 现在只有一块磁盘：第一个名字要么是玩家名（最上层）、盘名（磁盘那一层），
-        // 要么是磁盘里的一个文件夹。
+        // 第一段可以是玩家名（最上层）、某块磁盘名、当前盘的回收站，或相对路径。
         String key;
         String first = names.get(0);
-        // 最上层是玩家名目录，磁盘挂在它下面；「此电脑」这类通用别名也指向这一层。
         VirtualFileSystem.Folder host = fs.folder(DiskFolder.HOST_ID);
         String hostName = host == null ? "" : host.name;
-        String rootName = fs.diskName();
         if ((!hostName.isEmpty() && first.equalsIgnoreCase(hostName))
                 || first.equalsIgnoreCase("信息磁盘")
                 || first.equalsIgnoreCase("此电脑")
@@ -1480,19 +1481,20 @@ public final class FileExplorerController {
                 || first.equalsIgnoreCase("root")
                 || first.equals("/")) {
             key = DiskFolder.HOST_ID;
-        } else if (rootName != null && !rootName.isEmpty() && first.equalsIgnoreCase(rootName)) {
-            key = DiskFolder.ROOT_ID;
+        } else if (findChild(DiskFolder.HOST_ID, first) != null) {
+            key = findChild(DiskFolder.HOST_ID, first);
         } else if (first.equalsIgnoreCase("回收站") || first.equalsIgnoreCase("recyclebin")) {
-            key = DiskFolder.RECYCLE_ID;
+            key = fs.recycleKeyOf(currentKey);
         } else {
-            // 相对当前目录的简单名；不行再从根下找。
+            // 相对当前目录的简单名；不行再从当前盘根下找（不会跨盘猜）。
             String resolved = fs.resolve(first);
+            String root = fs.activeRootKey(currentKey);
             if (resolved != null) {
                 key = resolved;
             } else {
                 key = findChild(currentKey, first);
-                if (key == null) {
-                    key = findChild(DiskFolder.ROOT_ID, first);
+                if (key == null && root != null) {
+                    key = findChild(root, first);
                 }
             }
         }
@@ -2318,6 +2320,13 @@ public final class FileExplorerController {
 
     /** 批量移动/复制（多选拖拽）。成功返回 true 并刷新自身。 */
     boolean moveOrCopy(String sourceKey, List<VirtualFileSystem.Entry> entries, String targetKey, boolean copy) {
+        String targetDrive = fs.driveIdOf(targetKey);
+        for (VirtualFileSystem.Entry entry : entries) {
+            if (!targetDrive.equals(fs.driveIdOf(entry.id))) {
+                setStatus(t("informationera.fe.status_cross_drive"));
+                return false;
+            }
+        }
         // 过滤无效项（移动到自己内部、原地移动）。
         List<VirtualFileSystem.Entry> valid = new ArrayList<>();
         for (VirtualFileSystem.Entry entry : entries) {
@@ -2394,6 +2403,13 @@ public final class FileExplorerController {
 
     /** 拖拽到目标文件夹：快捷方式概念已取消，「按住 Alt 拖动」改为复制引用。 */
     boolean createShortcuts(String sourceKey, List<VirtualFileSystem.Entry> entries, String targetKey) {
+        String targetDrive = fs.driveIdOf(targetKey);
+        for (VirtualFileSystem.Entry entry : entries) {
+            if (!targetDrive.equals(fs.driveIdOf(entry.id))) {
+                setStatus(t("informationera.fe.status_cross_drive"));
+                return false;
+            }
+        }
         List<String> ids = new ArrayList<>();
         for (VirtualFileSystem.Entry entry : entries) {
             ids.add(entry.id);
@@ -2438,9 +2454,11 @@ public final class FileExplorerController {
         // 这时回退到根目录，避免渲染出一片空白。
         boolean folderChanged = false;
         if (this.fs.folder(currentKey) == null) {
-            currentKey = DiskFolder.ROOT_ID;
+            currentKey = DiskFolder.HOST_ID;
             folderChanged = true;
         }
+        // 视图换盘/换背包后，Alt+左键的落点必须跟着当前窗口，而不是上一块盘的旧焦点。
+        DiskClient.setFocusedFolder(currentKey);
         if (diskChanged || folderChanged) {
             closeColumnManager();
             if (diskChanged) {
@@ -2490,7 +2508,9 @@ public final class FileExplorerController {
     /** 递归列出所有可选文件夹（排除源条目自身及其子目录），作为二级菜单项。 */
     private List<CtxEntry> folderChoices(boolean copy, FileExplorerController sourceController) {
         List<CtxEntry> result = new ArrayList<>();
-        collectFolderChoices(result, DiskFolder.ROOT_ID, copy, sourceController, 0);
+        String root = fs.activeRootKey(currentKey);
+        collectFolderChoices(result, root == null ? DiskStateHandler.defaultDriveRootKey() : root,
+                copy, sourceController, 0);
         if (result.isEmpty()) {
             result.add(CtxEntry.action(t("informationera.fe.no_folder"), () -> {
             }));
@@ -2671,12 +2691,12 @@ public final class FileExplorerController {
                     ? t("informationera.fe.unpin") : t("informationera.fe.pin"), () -> togglePin(key)));
         }
         entries.add(CtxEntry.submenu(t("informationera.fe.send_to"), List.of(
-                CtxEntry.action(t("informationera.fe.disk_root"), () -> sendTo(DiskFolder.ROOT_ID, entry)),
-                CtxEntry.action(t("informationera.folder.blocks"), () -> sendTo(DiskFolder.BLOCKS_ID, entry)),
-                CtxEntry.action(t("informationera.folder.food"), () -> sendTo(DiskFolder.FOOD_ID, entry)),
-                CtxEntry.action(t("informationera.folder.tools"), () -> sendTo(DiskFolder.TOOLS_ID, entry)),
-                CtxEntry.action(t("informationera.folder.weapons"), () -> sendTo(DiskFolder.WEAPONS_ID, entry)))));
-        if (entry.isRecycleEntry() || DiskFolder.RECYCLE_ID.equals(entry.parentFolderKey)) {
+                CtxEntry.action(t("informationera.fe.disk_root"), () -> sendTo(keyInCurrentDrive(DiskFolder.ROOT_ID), entry)),
+                CtxEntry.action(t("informationera.folder.blocks"), () -> sendTo(keyInCurrentDrive(DiskFolder.BLOCKS_ID), entry)),
+                CtxEntry.action(t("informationera.folder.food"), () -> sendTo(keyInCurrentDrive(DiskFolder.FOOD_ID), entry)),
+                CtxEntry.action(t("informationera.folder.tools"), () -> sendTo(keyInCurrentDrive(DiskFolder.TOOLS_ID), entry)),
+                CtxEntry.action(t("informationera.folder.weapons"), () -> sendTo(keyInCurrentDrive(DiskFolder.WEAPONS_ID), entry)))));
+        if (entry.isRecycleEntry() || DriveKey.isRecycleKey(entry.parentFolderKey)) {
             // 回收站里两个动作并存：还原回原位置，或彻底删除（真丢物品）。
             entries.add(CtxEntry.action(t("informationera.fe.restore"), () -> restoreRecycleEntry(entry)));
             entries.add(CtxEntry.actionDanger(t("informationera.fe.permanently_delete"), "Shift+Delete",
@@ -3185,7 +3205,7 @@ public final class FileExplorerController {
      * 移的意义，所以直接变成彻底删除——这也是资源管理器的习惯行为。
      */
     private void delete() {
-        if (DiskFolder.RECYCLE_ID.equals(currentKey)) {
+        if (DriveKey.isRecycleKey(currentKey)) {
             deletePermanently();
             return;
         }
@@ -3216,20 +3236,24 @@ public final class FileExplorerController {
     }
 
     private void emptyRecycleBin() {
-        if (fs.recycleCount() <= 0) {
+        String drive = fs.driveIdOf(currentKey);
+        VirtualFileSystem.Folder recycle = fs.folder(fs.recycleKeyOf(currentKey));
+        if (recycle == null || recycle.entries.isEmpty()) {
             setStatus(t("informationera.fe.status_recycle_empty"));
             return;
         }
-        DiskClient.emptyRecycleBin();
+        DiskClient.emptyRecycleBin(drive);
         setStatus(t("informationera.fe.status_recycle_cleared"));
     }
 
     private void restoreAllRecycle() {
-        if (fs.recycleCount() <= 0) {
+        String drive = fs.driveIdOf(currentKey);
+        VirtualFileSystem.Folder recycle = fs.folder(fs.recycleKeyOf(currentKey));
+        if (recycle == null || recycle.entries.isEmpty()) {
             setStatus(t("informationera.fe.status_recycle_empty"));
             return;
         }
-        DiskClient.restoreAll();
+        DiskClient.restoreAll(drive);
         setStatus(t("informationera.fe.status_restored"));
     }
 
@@ -3286,6 +3310,7 @@ public final class FileExplorerController {
         renderContent();
         renderNavigation();
         renderNavigationState();
+        driveItemIcons();
         renderBreadcrumb();
         updateNavButtons();
         updateStatusBar();
@@ -4146,6 +4171,7 @@ public final class FileExplorerController {
         }
         // 记一笔访问：快速访问的「常用文件夹」按使用次数和最后访问时间排序。
         ExplorerPreferences.record(currentKey);
+        DiskClient.setFocusedFolder(currentKey);
         // 每个文件夹有自己的布局/排序/分组/列设置；进入时先恢复它。
         applyViewState(ExplorerPreferences.viewState(currentKey), false);
         updateSearchPlaceholder();
@@ -4155,6 +4181,7 @@ public final class FileExplorerController {
         renderNavigation();
         // 重绘后节点是新的，选中态要再刷一次。
         renderNavigationState();
+        driveItemIcons();
         renderBreadcrumb();
         updateNavButtons();
         VirtualFileSystem.Folder folder = fs.folder(currentKey);
@@ -4239,13 +4266,15 @@ public final class FileExplorerController {
             sectionWritten = true;
         }
 
-        // 第三段：回收站。单独成段，不与普通目录混在一起。
-        VirtualFileSystem.Folder recycle = fs.folder(DiskFolder.RECYCLE_ID);
+        // 第三段：回收站。只显示当前磁盘自己的回收站，避免在多盘环境里把另一块盘的
+        // 回收站快捷方式挂上来，点进去误操作别的盘。
+        String recycleKey = fs.recycleKeyOf(currentKey);
+        VirtualFileSystem.Folder recycle = recycleKey == null ? null : fs.folder(recycleKey);
         if (recycle != null) {
             if (sectionWritten) {
                 sb.append("<div class=\"fe-nav-sep\"></div>");
             }
-            renderSidebarNode(sb, DiskFolder.RECYCLE_ID, 0);
+            renderSidebarNode(sb, recycleKey, 0);
         }
         nav.setInnerHTML(sb.toString());
 
@@ -4276,8 +4305,8 @@ public final class FileExplorerController {
         }
         sb.append("<div class=\"fe-nav-item\" data-path=\"").append(escape(key)).append("\">");
         sb.append("<span class=\"fe-chevron fe-chevron-empty\"></span>");
-        // 固定项也可能就是磁盘本身，同样用储存卡图标。
-        sb.append(DiskFolder.ROOT_ID.equals(key) ? diskIcon(16) : folderIcon(16));
+        // 固定项也可能就是磁盘本身，同样按磁盘类型画图标。
+        sb.append(navIcon(key, 16));
         sb.append("<span class=\"fe-nav-label\">").append(escape(folder.name)).append("</span>");
         sb.append("</div>");
     }
@@ -4312,14 +4341,14 @@ public final class FileExplorerController {
         } else {
             sb.append("<span class=\"fe-chevron fe-chevron-empty\"></span>");
         }
-        // 磁盘用储存卡那张贴图：它本来就是一张卡，画成文件夹认不出来。
-        sb.append(DiskFolder.ROOT_ID.equals(key) ? diskIcon(16) : folderIcon(16));
+        // 磁盘用对应图标：背包盘用背包物品图标，卡盘用储存卡贴图。
+        sb.append(navIcon(key, 16));
         sb.append("<span class=\"fe-nav-label\">").append(escape(folder.name)).append("</span>");
         sb.append("</div>");
 
         if (expanded) {
             for (VirtualFileSystem.Entry child : fs.childFolders(key)) {
-                if (DiskFolder.RECYCLE_ID.equals(child.childKey)) {
+                if (DriveKey.isRecycleKey(child.childKey)) {
                     continue;
                 }
                 renderSidebarNode(sb, child.childKey, depth + 1);
@@ -4713,7 +4742,7 @@ public final class FileExplorerController {
         }
         for (VirtualFileSystem.Entry entry : folder.entries) {
             if (entry.folder && entry.childKey != null) {
-                if (DiskFolder.RECYCLE_ID.equals(entry.childKey) && !DiskFolder.RECYCLE_ID.equals(currentKey)) {
+                if (DriveKey.isRecycleKey(entry.childKey) && !DriveKey.isRecycleKey(currentKey)) {
                     continue;
                 }
                 collectRecursiveMatches(entry.childKey, query, depth + 1, files, fileFolders, visited);
@@ -4762,8 +4791,9 @@ public final class FileExplorerController {
         boolean expand = filterOpen && filterPanel.selection().includeSubfolders;
         ItemKey exactItem = searchItemKey;
         List<VirtualFileSystem.Entry> entries = exactItem != null
-                // 「搜索当前物品」面向整张磁盘，不受当前所在文件夹限制；回收站仍跳过。
-                ? new ArrayList<>(fs.allFileEntries())
+                // 「搜索当前物品」面向当前磁盘，不受当前所在文件夹限制；回收站仍跳过。
+                ? new ArrayList<>(fs.activeRootKey(currentKey) == null
+                        ? fs.allFileEntries() : fs.allFileEntries(fs.activeRootKey(currentKey)))
                 : filterScopeEntries(expand);
         String query = searchQuery == null ? "" : searchQuery.trim();
         if (exactItem != null) {
@@ -4831,11 +4861,11 @@ public final class FileExplorerController {
         if (folder == null) {
             return;
         }
-        boolean inRecycle = DiskFolder.RECYCLE_ID.equals(currentKey);
+        boolean inRecycle = DriveKey.isRecycleKey(currentKey);
         for (VirtualFileSystem.Entry entry : folder.entries) {
             if (entry.folder) {
                 String child = entry.childKey != null ? entry.childKey : entry.id;
-                if (DiskFolder.RECYCLE_ID.equals(child) && !inRecycle) {
+                if (DriveKey.isRecycleKey(child) && !inRecycle) {
                     continue;
                 }
                 collectFilterSubtree(child, out, visited, depth + 1);
@@ -6358,7 +6388,7 @@ public final class FileExplorerController {
             setStatus(t("informationera.msg.not_enough", entry.name));
             return;
         }
-        DiskClient.withdrawToInventory(entry.itemKey, 0L, entry.id);
+        DiskClient.withdrawToInventory(entry.itemKey, 0L, entry.id, entry.driveId);
     }
 
     private void hideTooltip() {
@@ -6602,6 +6632,10 @@ public final class FileExplorerController {
         setStatus(t("informationera.fe.status_path_copied", path));
     }
 
+    private String keyInCurrentDrive(String nodeId) {
+        return DriveKey.key(fs.driveIdOf(currentKey), nodeId);
+    }
+
     private void sendTo(String targetKey, VirtualFileSystem.Entry entry) {
         VirtualFileSystem.Folder target = fs.folder(targetKey);
         if (target == null) {
@@ -6636,16 +6670,36 @@ public final class FileExplorerController {
                 + " style=\"width:" + size + "px;height:" + size + "px\"></texture>";
     }
 
+    /** 导航树/固定项图标：优先使用背包物品图标，其次磁盘贴图，最后普通文件夹。 */
+    private String navIcon(String key, int size) {
+        if (fs.driveIconKeyOf(key) != null) {
+            return itemIconMarkup(key, size);
+        }
+        return fs.isDriveRoot(key) ? diskIcon(size) : folderIcon(size);
+    }
+
     static String iconFor(VirtualFileSystem.Entry entry, int size) {
         if (entry.folder) {
-            // 磁盘（磁盘根）也是一张卡，不该画成文件夹。
+            // 背包磁盘用背包物品本身的图标；储存卡磁盘沿用原储存卡贴图；其余是文件夹。
+            if (entry.driveItemKey != null) {
+                return itemIconMarkup(entry.id, size);
+            }
             return DiskFolder.ROOT_ID.equals(entry.childKey) ? diskIcon(size) : folderIcon(size);
         }
+        String label = entry.count == 1L ? null : ItemStacks.overlayText(entry.count);
+        return itemIconMarkup(entry.id, size, label);
+    }
+
+    private static String itemIconMarkup(String nodeId, int size) {
+        return itemIconMarkup(nodeId, size, null);
+    }
+
+    /** 物品图标标记：渲染完成后由 {@link #driveItemIcons()} 按节点 id 喂真实 ItemStack。 */
+    private static String itemIconMarkup(String nodeId, int size, String countLabel) {
         // <item> 自己永远只按 16px 画（内建的 iconScale 只认真槽，这里不用槽），所以直接对元素做
         // CSS 缩放：AUI 支持 transform / transform-origin，以盒子中心为原点放大，图标正好居中。
-        String label = entry.count == 1L ? null : ItemStacks.overlayText(entry.count);
         StringBuilder sb = new StringBuilder();
-        sb.append("<span class=\"fe-item-icon\" data-icon-for=\"").append(escapeAttr(entry.id))
+        sb.append("<span class=\"fe-item-icon\" data-icon-for=\"").append(escapeAttr(nodeId))
           .append("\" style=\"width:").append(size).append("px;height:").append(size).append("px\">");
         sb.append("<item interactive=\"0\" style=\"width:").append(size).append("px;height:").append(size).append("px");
         if (size > 16) {
@@ -6655,13 +6709,13 @@ public final class FileExplorerController {
               .append(");transform-origin:50% 50%");
         }
         sb.append("\"></item>");
-        // 大图标的数量角标自己画：AUI 自带角标画在物品的 pose 里，会跟着图标一起放大，糊一大片。
-        if (size > 16 && label != null) {
-            sb.append("<span class=\"fe-item-count\">").append(escape(label)).append("</span>");
+        if (size > 16 && countLabel != null) {
+            sb.append("<span class=\"fe-item-count\">").append(escape(countLabel)).append("</span>");
         }
         sb.append("</span>");
         return sb.toString();
     }
+
 
     /** 物品图标的缩放系数：<item> 的基础尺寸是 16px，要画成 size 像素就得乘这个数。 */
     static String iconScaleFor(int size) {
@@ -6688,21 +6742,37 @@ public final class FileExplorerController {
                 continue;
             }
             VirtualFileSystem.Entry entry = entryById(nodeId);
-            if (entry == null || entry.folder || entry.itemKey == null) {
+            ItemStack stack;
+            String overlay = null;
+            if (entry == null) {
+                // 导航树的磁盘根不在当前渲染条目列表里，按节点 key 取背包图标。
+                ItemKey driveIcon = fs.driveIconKeyOf(nodeId);
+                if (driveIcon == null) {
+                    continue;
+                }
+                stack = ItemStacks.displayStackOf(driveIcon, 1L, registries);
+            } else if (entry.folder) {
+                if (entry.driveItemKey == null) {
+                    continue;
+                }
+                stack = fs.iconStackOf(entry, registries);
+            } else {
+                if (entry.itemKey == null) {
+                    continue;
+                }
+                stack = fs.iconStackOf(entry, registries);
+                overlay = icon.querySelector(".fe-item-count") != null
+                        ? null : ItemStacks.overlayText(entry.count);
+            }
+            if (stack.isEmpty()) {
                 continue;
             }
             Element child = icon.querySelector("item");
             if (!(child instanceof Item itemElement)) {
                 continue;
             }
-            ItemStack stack = fs.iconStackOf(entry, registries);
-            if (stack.isEmpty()) {
-                continue;
-            }
             // 大图标时角标是我们自己画的（.fe-item-count），这时别再让 AUI 画一份——
             // 它的角标画在物品的 pose 里，会跟着图标一起放大。
-            String overlay = icon.querySelector(".fe-item-count") != null
-                    ? null : ItemStacks.overlayText(entry.count);
             itemElement.setDrivenState(stack, overlay, false, false, Item.Source.INGREDIENT);
         }
     }

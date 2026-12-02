@@ -237,6 +237,8 @@ public final class WithdrawAliasConfirmation {
         private final String token;
         private final UUID playerId;
         private final UUID cardId;
+        /** 目标储存身份：卡 uuid 或背包磁盘 id；确认时重新校验它仍属于该玩家。 */
+        private final String storageId;
         private final ItemKey key;
         private final String keepFileId;
         private final long available;
@@ -247,12 +249,13 @@ public final class WithdrawAliasConfirmation {
         private final int containerId;
         private final long expiresAt;
 
-        private Ticket(String token, UUID playerId, UUID cardId, ItemKey key, String keepFileId,
-                       long available, int aliasCount, String fingerprint, Target target,
-                       int slotIndex, int containerId, long expiresAt) {
+        private Ticket(String token, UUID playerId, UUID cardId, String storageId, ItemKey key,
+                       String keepFileId, long available, int aliasCount, String fingerprint,
+                       Target target, int slotIndex, int containerId, long expiresAt) {
             this.token = token;
             this.playerId = playerId;
             this.cardId = cardId;
+            this.storageId = storageId == null ? "" : storageId;
             this.key = key;
             this.keepFileId = keepFileId == null ? "" : keepFileId;
             this.available = available;
@@ -274,6 +277,11 @@ public final class WithdrawAliasConfirmation {
 
         public UUID cardId() {
             return cardId;
+        }
+
+        /** 卡 uuid 或背包磁盘 id；服务端用它重新挂载同一块盘。 */
+        public String storageId() {
+            return storageId;
         }
 
         public ItemKey key() {
@@ -329,10 +337,26 @@ public final class WithdrawAliasConfirmation {
         public synchronized Ticket issue(UUID playerId, UUID cardId, ItemKey key, String keepFileId,
                                          long available, int aliasCount, String fingerprint,
                                          Target target, int slotIndex, int containerId, long now) {
-            if (playerId == null || cardId == null || key == null) {
+            return issue(playerId, cardId, cardId == null ? "" : cardId.toString(), key, keepFileId,
+                    available, aliasCount, fingerprint, target, slotIndex, containerId, now);
+        }
+
+        /** 背包磁盘没有卡 uuid：用稳定磁盘身份做票据校验。 */
+        public synchronized Ticket issue(UUID playerId, String storageId, ItemKey key, String keepFileId,
+                                         long available, int aliasCount, String fingerprint,
+                                         Target target, int slotIndex, int containerId, long now) {
+            return issue(playerId, null, storageId, key, keepFileId, available, aliasCount,
+                    fingerprint, target, slotIndex, containerId, now);
+        }
+
+        private synchronized Ticket issue(UUID playerId, UUID cardId, String storageId, ItemKey key,
+                                          String keepFileId, long available, int aliasCount,
+                                          String fingerprint, Target target, int slotIndex,
+                                          int containerId, long now) {
+            if (playerId == null || storageId == null || storageId.isEmpty() || key == null) {
                 return null;
             }
-            Ticket ticket = new Ticket(UUID.randomUUID().toString(), playerId, cardId, key,
+            Ticket ticket = new Ticket(UUID.randomUUID().toString(), playerId, cardId, storageId, key,
                     keepFileId, available, aliasCount, fingerprint, target, slotIndex, containerId,
                     now + TICKET_TTL_MILLIS);
             active.put(playerId, ticket);

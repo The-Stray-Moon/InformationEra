@@ -13,8 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
  * 任务栏：左下角的「开始菜单」按钮与「资源管理器」按钮。
  *
  * <p>开始菜单按钮要有量子坍缩反应炉才出现——反应炉是模组的核心，没它就没有这台设备；
- * 资源管理器按钮要有储存卡才出现——卡就是盘，没卡就没盘可看。两个条件都是现算的，
- * 不缓存，装备一摘按钮就消失。
+ * 资源管理器按钮只要有盘就出现——储存卡或身上带着的精妙背包都算，条件现算不缓存。
  *
  * <p>原来的「打开资源管理器」入口已经并进这里：左键的开窗/聚焦/缩略图行为挪到了资源管理器
  * 按钮上，开始菜单按钮负责弹出设备面板（{@link StartMenuController}）。
@@ -276,10 +275,10 @@ public final class FileExplorerTrigger {
         boolean inGameScreen = mc.screen != null && mc.level != null && mc.player != null;
         ExplorerTheme.updateSwitcher(document, inGameScreen);
         boolean hasReactor = inGameScreen && DiskAccess.canConvert(mc.player);
-        boolean hasCard = inGameScreen && DiskStateHandler.cardInserted();
+        boolean hasDrive = inGameScreen && DiskStateHandler.hasAnyDrive();
         boolean hasChip = inGameScreen && DiskStateHandler.pathRuleChipInserted();
         startButton.setInlineStyleProperty("display", hasReactor ? "flex" : "none");
-        explorerButton.setInlineStyleProperty("display", hasCard ? "flex" : "none");
+        explorerButton.setInlineStyleProperty("display", hasDrive ? "flex" : "none");
         if (rulesButton != null) {
             rulesButton.setInlineStyleProperty("display", hasChip ? "flex" : "none");
             String rulesLabel = FileExplorerText.t("informationera.rules.window_title");

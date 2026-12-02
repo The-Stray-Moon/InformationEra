@@ -21,6 +21,9 @@ import java.util.UUID;
  * 只有「设备里插了哪张卡」这一份状态。放在世界存档而不是玩家 .dat 里，服务器权威、不受
  * 玩家数据膨胀影响。磁盘内容以 {@link DiskCodec} 的行式文本存进字符串标签，因此不需要为
  * 每种物品/文件写 NBT 结构。
+ *
+ * <p>精妙背包的文件夹/文件布局按背包稳定 UUID 单独存一份；背包里的物品数量不落这里，
+ * 每次读真实背包时同步。
  */
 public final class PlayerDiskStore extends SavedData {
 
@@ -29,15 +32,22 @@ public final class PlayerDiskStore extends SavedData {
     private static final String TAG_LEGACY_PLAYERS = "players";
     /** 新格式：按储存卡 uuid 分片的磁盘。 */
     private static final String TAG_DISKS = "disks";
+    /** 精妙背包磁盘的布局元数据：稳定身份 -> 文件夹/文件引用，数量不落盘。 */
+    private static final String TAG_BACKPACKS = "backpacks";
     /** 玩家设备插槽：玩家 uuid -> 编码后的插槽内容。 */
     private static final String TAG_DEVICES = "devices";
 
     private final Map<UUID, PlayerDisk> disks = new HashMap<>();
     /** 旧数据：玩家 uuid -> 磁盘。玩家第一次插卡时会被挪到那张卡上。 */
     private final Map<UUID, PlayerDisk> legacyDisks = new HashMap<>();
+    /** 背包布局：稳定身份（{@code bp:<uuid>}）-> 磁盘元数据。 */
+    private final Map<String, PlayerDisk> backpackDisks = new HashMap<>();
     private final Map<UUID, DeviceSlots> devices = new HashMap<>();
     /** 尚未落盘的玩家，tick 末统一保存，避免每次操作都写盘。 */
     private final Map<UUID, Boolean> dirtyFlags = new HashMap<>();
+    /** 背包布局有变更时也统一标记。 */
+    private boolean backpackDirty;
+
 
     /** 取得主世界的仓库实例。 */
     public static PlayerDiskStore get(MinecraftServer server) {
@@ -67,6 +77,35 @@ public final class PlayerDiskStore extends SavedData {
     public boolean hasDisk(UUID cardId) {
         return cardId != null && disks.containsKey(cardId);
     }
+
+    /**
+     * 取一只背包对应的布局元数据；不保存任何物品数量，数量每次从真实背包同步。
+     *
+     * @param driveId 背包稳定身份（{@code bp:<uuid>}）
+     */
+    public PlayerDisk backpackDisk(String driveId, String defaultName) {
+        PlayerDisk disk = backpackDisks.get(driveId);
+        if (disk == null) {
+            String name = defaultName == null || defaultName.isEmpty() ? "Backpack" : defaultName;
+            disk = new PlayerDisk(name);
+            backpackDisks.put(driveId, disk);
+            backpackDirty = true;
+            setDirty();
+        }
+        return disk;
+    }
+
+    public boolean hasBackpackDisk(String driveId) {
+        return driveId != null && backpackDisks.containsKey(driveId);
+    }
+
+    public void markBackpackDirty(String driveId) {
+        if (driveId != null && !driveId.isEmpty()) {
+            backpackDirty = true;
+            setDirty();
+        }
+    }
+
 
     /**
      * 把玩家名下的旧磁盘挪到这张卡上。
@@ -107,8 +146,9 @@ public final class PlayerDiskStore extends SavedData {
 
     /** 把所有待保存的玩家刷到数据标签里；由服务端在需要时调用。 */
     public void flush() {
-        if (!dirtyFlags.isEmpty()) {
+        if (!dirtyFlags.isEmpty() || backpackDirty) {
             dirtyFlags.clear();
+            backpackDirty = false;
             setDirty();
         }
     }
@@ -117,6 +157,11 @@ public final class PlayerDiskStore extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.put(TAG_DISKS, writeDisks(disks));
         tag.put(TAG_LEGACY_PLAYERS, writeDisks(legacyDisks));
+        CompoundTag backpacks = new CompoundTag();
+        for (Map.Entry<String, PlayerDisk> entry : backpackDisks.entrySet()) {
+            backpacks.putString(entry.getKey(), DiskCodec.encode(entry.getValue()));
+        }
+        tag.put(TAG_BACKPACKS, backpacks);
         CompoundTag devicesTag = new CompoundTag();
         for (Map.Entry<UUID, DeviceSlots> entry : devices.entrySet()) {
             devicesTag.putString(entry.getKey().toString(), entry.getValue().encode(registries));
@@ -129,6 +174,13 @@ public final class PlayerDiskStore extends SavedData {
         PlayerDiskStore store = new PlayerDiskStore();
         readDisks(tag.getCompound(TAG_DISKS), store.disks);
         readDisks(tag.getCompound(TAG_LEGACY_PLAYERS), store.legacyDisks);
+        CompoundTag backpacks = tag.getCompound(TAG_BACKPACKS);
+        for (String key : backpacks.getAllKeys()) {
+            PlayerDisk disk = DiskCodec.decode(backpacks.getString(key));
+            if (disk != null) {
+                store.backpackDisks.put(key, disk);
+            }
+        }
         CompoundTag devicesTag = tag.getCompound(TAG_DEVICES);
         for (String key : devicesTag.getAllKeys()) {
             UUID id = parseUuid(key);

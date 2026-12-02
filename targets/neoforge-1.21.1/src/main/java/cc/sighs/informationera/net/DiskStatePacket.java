@@ -27,7 +27,8 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                               boolean chipInitialized, String chipInitMode, boolean automaticRules,
                               boolean autoCreateFolders, int rulesRevision, boolean ok,
                               String messageKey, String messageArg,
-                              String withdrawTicket, int withdrawAliasCount, String withdrawRequestId)
+                              String withdrawTicket, int withdrawAliasCount, String withdrawRequestId,
+                              String backpacks)
         implements INetworkPacket<DiskStatePacket> {
 
     public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
@@ -35,7 +36,7 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                                      boolean automaticRules, boolean autoCreateFolders,
                                      int rulesRevision, boolean ok, String messageKey, String messageArg) {
         return of(payload, device, pathRules, chipId, chipInitialized, chipInitMode, automaticRules,
-                autoCreateFolders, rulesRevision, ok, messageKey, messageArg, "", 0, "");
+                autoCreateFolders, rulesRevision, ok, messageKey, messageArg, "", 0, "", "");
     }
 
     public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
@@ -44,6 +45,17 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                                      int rulesRevision, boolean ok, String messageKey, String messageArg,
                                      String withdrawTicket, int withdrawAliasCount,
                                      String withdrawRequestId) {
+        return of(payload, device, pathRules, chipId, chipInitialized, chipInitMode, automaticRules,
+                autoCreateFolders, rulesRevision, ok, messageKey, messageArg, withdrawTicket,
+                withdrawAliasCount, withdrawRequestId, "");
+    }
+
+    public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
+                                     boolean chipInitialized, String chipInitMode,
+                                     boolean automaticRules, boolean autoCreateFolders,
+                                     int rulesRevision, boolean ok, String messageKey, String messageArg,
+                                     String withdrawTicket, int withdrawAliasCount,
+                                     String withdrawRequestId, String backpacks) {
         return new DiskStatePacket(payload == null ? "" : payload,
                 device == null ? "" : device,
                 pathRules == null ? "" : pathRules,
@@ -58,7 +70,8 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                 messageArg == null ? "" : messageArg,
                 withdrawTicket == null ? "" : withdrawTicket,
                 withdrawAliasCount,
-                withdrawRequestId == null ? "" : withdrawRequestId);
+                withdrawRequestId == null ? "" : withdrawRequestId,
+                backpacks == null ? "" : backpacks);
     }
 
     @Override

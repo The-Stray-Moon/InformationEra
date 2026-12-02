@@ -44,6 +44,8 @@ public final class RequestType {
     public static final int PATH_RULE_INIT = 17;
     /** Confirm a pending "drain stock with multiple aliases" withdraw ticket. */
     public static final int WITHDRAW_CONFIRM = 18;
+    /** Lightweight drive/backpack refresh that does not resend the storage-card body. */
+    public static final int DRIVES = 19;
 
     private RequestType() {
     }

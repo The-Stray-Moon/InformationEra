@@ -323,7 +323,15 @@ public final class ExplorerPreferences {
     static String diskIdentity() {
         ItemStack card = DiskStateHandler.device().card();
         UUID id = StorageCardItem.diskId(card);
-        return id == null ? null : id.toString();
+        if (id != null) {
+            return id.toString();
+        }
+        // 没有储存卡时，背包磁盘的文件夹 key 已经带有稳定身份前缀；这里用一个稳定的
+        // 工作区身份保存它们的视图设置，不用名称/槽位。
+        if (!DiskStateHandler.backpackDrives().isEmpty()) {
+            return "backpacks";
+        }
+        return null;
     }
 
     private static boolean isValidEntry(Object value) {

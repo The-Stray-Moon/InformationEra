@@ -39,6 +39,13 @@ final class DiskPayload {
      * @return null 表示该快照超过允许传输的尺寸或压缩失败，调用方不得发送它
      */
     static String encode(String raw) {
+        return encodeOpaque(raw);
+    }
+
+    /**
+     * 编码任意文本（多磁盘复合载荷也用它）。空字符串原样返回，超限返回 null。
+     */
+    static String encodeOpaque(String raw) {
         if (raw == null) {
             return "";
         }
@@ -70,6 +77,18 @@ final class DiskPayload {
      * 超限或无法识别的快照返回 {@code null}，调用方必须保留上一份有效镜像。
      */
     static String decode(String payload) {
+        String raw = decodeOpaque(payload);
+        if (raw == null || raw.isEmpty()) {
+            return raw;
+        }
+        return looksLikeSnapshot(raw) ? raw : null;
+    }
+
+    /**
+     * 解码任意文本载荷；只做尺寸/压缩完整性校验，不要求是磁盘快照。
+     * 空字符串原样返回，损坏/超限返回 {@code null}。
+     */
+    static String decodeOpaque(String payload) {
         if (payload == null || payload.isEmpty()) {
             return "";
         }
@@ -77,7 +96,7 @@ final class DiskPayload {
             return null;
         }
         if (!payload.startsWith(COMPRESSED_PREFIX)) {
-            return looksLikeSnapshot(payload) ? payload : null;
+            return payload;
         }
         if (payload.length() <= COMPRESSED_PREFIX.length()) {
             return null;
@@ -100,8 +119,7 @@ final class DiskPayload {
                     bytes.write(buffer, 0, read);
                 }
             }
-            String raw = bytes.toString(StandardCharsets.UTF_8);
-            return looksLikeSnapshot(raw) ? raw : null;
+            return bytes.toString(StandardCharsets.UTF_8);
         } catch (IOException | RuntimeException failure) {
             return null;
         }

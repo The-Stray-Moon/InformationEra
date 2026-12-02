@@ -1,6 +1,7 @@
 package cc.sighs.informationera.client;
 
 import cc.sighs.informationera.disk.DiskFolder;
+import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.net.DiskRequestPacket;
@@ -29,7 +30,7 @@ import java.util.UUID;
 public final class DiskClient {
 
     /** 最近一次被操作聚焦的文件夹，作为「资源管理器当前显示文件夹」的记录。 */
-    private static volatile String focusedFolderId = DiskFolder.ROOT_ID;
+    private static volatile String focusedFolderId = DiskFolder.HOST_ID;
     /** 是否至少打开过一个窗口。用于判断「当前没有打开资源管理器」。 */
     private static volatile boolean anyWindowOpen;
 
@@ -67,7 +68,33 @@ public final class DiskClient {
     }
 
     public static void restoreAll() {
-        send(new DiskRequestPacket(RequestType.RESTORE, allRecycleIds()));
+        restoreAll(DriveKey.CARD);
+    }
+
+    /** 还原指定磁盘回收站里的全部顶层条目。 */
+    public static void restoreAll(String driveId) {
+        String prefix = DriveKey.CARD.equals(driveId) ? "" : driveId + ":";
+        List<String> ids = new ArrayList<>();
+        PlayerDisk disk = diskFor(driveId);
+        if (disk != null) {
+            for (String id : disk.childrenOf(DiskFolder.RECYCLE_ID)) {
+                ids.add(prefix + id);
+            }
+        }
+        send(new DiskRequestPacket(RequestType.RESTORE, ids));
+    }
+
+    /** 按磁盘身份取客户端镜像；卡盘与背包盘共用一套只读投影。 */
+    public static PlayerDisk diskFor(String driveId) {
+        if (driveId == null || DriveKey.CARD.equals(driveId)) {
+            return DiskStateHandler.mirror();
+        }
+        for (DriveMount mount : DiskStateHandler.backpackDrives()) {
+            if (mount.id().equals(driveId)) {
+                return mount.disk();
+            }
+        }
+        return null;
     }
 
     public static void purge(List<String> nodeIds) {
@@ -75,7 +102,18 @@ public final class DiskClient {
     }
 
     public static void emptyRecycleBin() {
-        send(new DiskRequestPacket(RequestType.EMPTY_RECYCLE, allRecycleIds()));
+        emptyRecycleBin(DriveKey.CARD);
+    }
+
+    /** 清空指定磁盘的回收站；多磁盘时必须带身份，不能误清另一块盘。 */
+    public static void emptyRecycleBin(String driveId) {
+        send(new DiskRequestPacket(RequestType.EMPTY_RECYCLE, nz(driveId, DriveKey.CARD)));
+    }
+
+    /** 修改指定磁盘的名称；背包磁盘会改背包物品的自定义名。 */
+    public static void renameDisk(String driveId, String newName) {
+        send(new DiskRequestPacket(RequestType.RENAME_DISK, nz(driveId, DriveKey.CARD),
+                nz(newName, "")));
     }
 
     /**
@@ -125,13 +163,23 @@ public final class DiskClient {
      * 服务端会重新验证归属，客户端伪造没有意义。
      */
     public static void withdraw(ItemKey key, int slotIndex, long wanted, String fileId) {
+        withdraw(key, slotIndex, wanted, fileId, DriveKey.CARD);
+    }
+
+    /**
+     * 把磁盘里的一种物品取出到某个槽位，并带上玩家点选的文件 id 与来源磁盘身份。
+     *
+     * <p>文件 id 只用于让服务端判断「这次取出会不会清空多个别名」以及确认时保留哪一个；
+     * 服务端会重新验证归属，客户端伪造没有意义。磁盘身份用于在卡盘和背包盘之间路由。
+     */
+    public static void withdraw(ItemKey key, int slotIndex, long wanted, String fileId, String driveId) {
         if (key == null || slotIndex < 0) {
             return;
         }
-        String requestId = WithdrawAliasPrompt.expect(fileId);
+        String requestId = WithdrawAliasPrompt.expect(fileId, driveId);
         send(new DiskRequestPacket(RequestType.WITHDRAW,
                 key.itemId(), key.nbt(), String.valueOf(slotIndex), String.valueOf(Math.max(1L, wanted)),
-                nz(fileId, ""), requestId));
+                nz(fileId, ""), requestId, nz(driveId, DriveKey.CARD)));
     }
 
     /**
@@ -150,12 +198,23 @@ public final class DiskClient {
      * 客户端随后弹出一个确认框，由 {@link #confirmWithdrawAlias} 提交选择。
      */
     public static void withdrawToInventory(ItemKey key, long wanted, String fileId) {
+        withdrawToInventory(key, wanted, fileId, DriveKey.CARD);
+    }
+
+    /**
+     * 把磁盘里的一种物品取出到玩家物品栏，并带上玩家点选的文件 id 与来源磁盘身份。
+     *
+     * <p>如果这次取出会清空库存且存在多个文件别名，服务端不移动物品，而是返回确认票据；
+     * 客户端随后弹出一个确认框，由 {@link #confirmWithdrawAlias} 提交选择。
+     */
+    public static void withdrawToInventory(ItemKey key, long wanted, String fileId, String driveId) {
         if (key == null) {
             return;
         }
-        String requestId = WithdrawAliasPrompt.expect(fileId);
+        String requestId = WithdrawAliasPrompt.expect(fileId, driveId);
         send(new DiskRequestPacket(RequestType.WITHDRAW_TO_INVENTORY,
-                key.itemId(), key.nbt(), String.valueOf(Math.max(0L, wanted)), nz(fileId, ""), requestId));
+                key.itemId(), key.nbt(), String.valueOf(Math.max(0L, wanted)), nz(fileId, ""),
+                requestId, nz(driveId, DriveKey.CARD)));
     }
 
     /**
@@ -181,6 +240,11 @@ public final class DiskClient {
      */
     public static void requestStatus() {
         send(new DiskRequestPacket(RequestType.STATUS));
+    }
+
+    /** 轻量刷新：只更新设备插槽和背包磁盘列表，不重传储存卡正文。 */
+    public static void requestDrives() {
+        send(new DiskRequestPacket(RequestType.DRIVES));
     }
 
     /**
@@ -233,13 +297,14 @@ public final class DiskClient {
      */
     public static String resolveTargetFolder(String explicit) {
         if (explicit != null && !explicit.isEmpty()) {
-            return explicit;
+            return DiskFolder.HOST_ID.equals(explicit) ? DiskStateHandler.defaultDriveRootKey() : explicit;
         }
         String focused = focusedFolderId;
-        if (anyWindowOpen && focused != null && !focused.isEmpty()) {
+        if (anyWindowOpen && focused != null && !focused.isEmpty()
+                && !DiskFolder.HOST_ID.equals(focused)) {
             return focused;
         }
-        return DiskFolder.ROOT_ID;
+        return DiskStateHandler.defaultDriveRootKey();
     }
 
     /** 界面导航到某文件夹时记录焦点。 */
@@ -267,14 +332,15 @@ public final class DiskClient {
      * 服务端状态到达：重建所有窗口的视图。
      * 由 {@link InformationEraClientEvents} 在客户端初始化时注册到网络层。
      */
-    public static void onStateUpdated(PlayerDisk mirror, boolean ok, String messageKey, String messageArg) {
-        // 卡被拔掉之后资源管理器就没盘可看了，把窗口一并收掉，免得留个空壳在屏幕上。
-        if (!DiskStateHandler.cardInserted() && FileExplorerWindow.windowCount() > 0) {
+    public static void onStateUpdated(PlayerDisk mirror, List<DriveMount> backpackDrives,
+                                      boolean ok, String messageKey, String messageArg) {
+        // 一块盘都没有之后资源管理器就没内容可看，把窗口一并收掉，免得留个空壳在屏幕上。
+        if (!DiskStateHandler.hasAnyDrive() && FileExplorerWindow.windowCount() > 0) {
             FileExplorerWindow.closeAll();
         }
         HolderLookup.Provider registries = registryProvider();
         Set<String> cut = FileExplorerWindow.cutIds();
-        VirtualFileSystem view = VirtualFileSystem.project(mirror, registries, cut);
+        VirtualFileSystem view = VirtualFileSystem.project(mirror, backpackDrives, registries, cut);
         FileExplorerWindow.applyView(view);
         PathRulesController.onViewReplaced();
         if (!ok && messageKey != null && !messageKey.isEmpty()) {
@@ -324,18 +390,6 @@ public final class DiskClient {
             args.addAll(nodeIds);
         }
         return new DiskRequestPacket(kind, args);
-    }
-
-    private static List<String> allRecycleIds() {
-        PlayerDisk mirror = DiskStateHandler.mirror();
-        if (mirror == null) {
-            return List.of();
-        }
-        List<String> ids = new ArrayList<>();
-        for (String id : mirror.childrenOf(DiskFolder.RECYCLE_ID)) {
-            ids.add(id);
-        }
-        return ids;
     }
 
     private static void send(DiskRequestPacket packet) {

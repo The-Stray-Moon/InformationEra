@@ -60,6 +60,13 @@ dependencies {
     compileOnly "maven.modrinth:curios:${curios_version}"
     runtimeOnly "maven.modrinth:curios:${curios_version}"
 
+    // Optional Sophisticated Backpacks integration. Direct official API only; the mod stays
+    // optional and its classes are never referenced unless the mod is loaded.
+    compileOnly "maven.modrinth:sophisticated-backpacks:${sophisticatedbackpacks_version}"
+    compileOnly "maven.modrinth:sophisticated-core:${sophisticatedcore_version}"
+    runtimeOnly "maven.modrinth:sophisticated-backpacks:${sophisticatedbackpacks_version}"
+    runtimeOnly "maven.modrinth:sophisticated-core:${sophisticatedcore_version}"
+
     // Optional recipe-viewer integrations. Never bundled or required by the published mod.
     compileOnly 'mezz.jei:jei-1.21.1-common-api:19.70.0.469'
     compileOnly 'maven.modrinth:emi:1.1.24+1.21.1+neoforge'

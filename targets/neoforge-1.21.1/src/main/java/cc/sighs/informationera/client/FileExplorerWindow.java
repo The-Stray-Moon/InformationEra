@@ -81,9 +81,9 @@ public final class FileExplorerWindow {
 
     /** 每次调用创建一个新窗口。 */
     public static void open() {
-        // 没有插卡就没有盘可看：资源管理器必须靠设备里那张储存卡才打得开。
-        if (!DiskStateHandler.cardInserted()) {
-            DiskClient.showMessage("informationera.msg.no_card", null);
+        // 储存卡或精妙背包任意一种磁盘存在就能打开；空设备没有盘可看。
+        if (!DiskStateHandler.hasAnyDrive()) {
+            DiskClient.showMessage("informationera.msg.no_drive", null);
             return;
         }
         if (fs == null) {
@@ -102,6 +102,7 @@ public final class FileExplorerWindow {
         windows.add(controller);
         FileExplorerController.setActive(controller);
         DiskClient.setAnyWindowOpen(true);
+        DiskClient.setFocusedFolder(controller.currentKey());
         focus(controller);
         // 向服务端要一次权威状态，界面先用空盘渲染、状态到达后自动刷新。
         DiskClient.open();
@@ -679,6 +680,15 @@ public final class FileExplorerWindow {
             setGhostBadge("⊘");
             return;
         }
+        // 多磁盘：拖拽不能跨盘改变内容（跨盘复制会产生第二份物品）。显式显示禁止光标，
+        // 服务端也会再次拒绝，避免任何一侧误写另一块盘。
+        if (fs != null && !fs.driveIdOf(dragSourceKey).equals(fs.driveIdOf(target.key))) {
+            dragCursorKind = "notallowed";
+            hoverFolderSince = 0L;
+            hoverFolderKey = null;
+            setGhostBadge("⊘");
+            return;
+        }
 
         String folderKey = target.key;
         boolean hitFolderRow = !folderKey.equals(target.controller.currentKey());
@@ -819,7 +829,8 @@ public final class FileExplorerWindow {
             if (entry == null || entry.folder || entry.itemKey == null) {
                 continue;
             }
-            DiskClient.withdraw(entry.itemKey, slot.index, slot.getMaxStackSize(), entry.id);
+            DiskClient.withdraw(entry.itemKey, slot.index, slot.getMaxStackSize(), entry.id,
+                    entry.driveId);
             return;
         }
     }

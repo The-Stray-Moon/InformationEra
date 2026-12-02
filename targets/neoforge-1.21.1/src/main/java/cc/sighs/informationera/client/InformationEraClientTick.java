@@ -39,6 +39,7 @@ public final class InformationEraClientTick {
         FileExplorerWindow.tabDragTick();
         FileExplorerWindow.tooltipTick();
         PathRulesController.tick();
+        pollDriveState();
         while (InformationEraClientEvents.OPEN_FILE_EXPLORER.consumeClick()) {
             FileExplorerWindow.open();
         }
@@ -51,6 +52,23 @@ public final class InformationEraClientTick {
         while (InformationEraClientEvents.SEARCH_ITEM.consumeClick()) {
             searchCurrentItem();
         }
+    }
+
+    private static int drivePollTimer;
+
+    /**
+     * 资源管理器/开始菜单打开时周期性拉一次设备+磁盘状态。
+     *
+     * <p>背包内容可能被拾取升级、管道或玩家自己的背包界面改动；客户端没有对应的推送事件，
+     * 定时 STATUS 让镜像跟真实背包保持一致。服务端把 STATUS 标记为只读，不会反复写盘。
+     */
+    private static void pollDriveState() {
+        if (++drivePollTimer < 20) {
+            return;
+        }
+        drivePollTimer = 0;
+        // 轻量刷新只带设备与背包列表，不重传储存卡正文；没有窗口时也能及时看到新背包。
+        DiskClient.requestDrives();
     }
 
     /**

@@ -588,6 +588,64 @@ public final class PlayerDisk {
     }
 
     /**
+     * 把库存精确同步为一份外部统计结果。
+     *
+     * <p>用于「背包是唯一库存」的磁盘：背包里的真实内容每次扫描后都作为唯一数量来源。
+     * 文件/文件夹是玩家整理出来的元数据，不能因为一次扫描就丢失：
+     * <ul>
+     *   <li>已有文件的物品只更新数量，无论它当前在哪个文件夹、叫什么名字；</li>
+     *   <li>外部新出现、此前没有文件的物品种类才新建文件，位置是 {@code newFileFolderId}
+     *       （通常是磁盘根）；</li>
+     *   <li>外部已经取走的物品把数量设为 0，但保留文件，玩家以后再把同种物品放回背包时
+     *       仍会回到原来的位置和名字。</li>
+     * </ul>
+     *
+     * @param counts           外部库存统计；数量必须为正，0/负数会被忽略
+     * @param names            新文件使用的显示名；可为 null
+     * @param newFileFolderId  新文件落点；无效时回落到根目录
+     */
+    public OpResult syncStock(Map<ItemKey, Long> counts, Map<ItemKey, String> names,
+                              String newFileFolderId) {
+        if (counts == null) {
+            counts = Collections.emptyMap();
+        }
+        String target = newFileFolderId != null && folders.containsKey(newFileFolderId)
+                ? newFileFolderId : DiskFolder.ROOT_ID;
+        long now = System.currentTimeMillis();
+        TreeMap<ItemKey, Long> next = new TreeMap<>();
+        for (Map.Entry<ItemKey, Long> entry : counts.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null || entry.getValue() <= 0L) {
+                continue;
+            }
+            ItemKey key = entry.getKey();
+            next.put(key, entry.getValue());
+            if (firstFileIdOf(key) != null) {
+                continue;
+            }
+            String displayName = names == null ? null : names.get(key);
+            DiskFile file = new DiskFile(nextId("d"), key,
+                    displayName == null || displayName.isBlank()
+                            ? DiskFile.defaultName(key) : displayName.trim(),
+                    now, now);
+            fileMap.put(file.id(), file);
+            List<String> siblings = children.get(target);
+            if (siblings == null) {
+                siblings = new ArrayList<>();
+                children.put(target, siblings);
+            }
+            siblings.add(file.id());
+        }
+        inventory.clear();
+        inventory.putAll(next);
+        return OpResult.ok("informationera.msg.synced", String.valueOf(next.size()));
+    }
+
+    /** 某种物品的第一个文件 id；没有返回 null。 */
+    public String fileIdOf(ItemKey key) {
+        return key == null ? null : firstFileIdOf(key);
+    }
+
+    /**
      * 从库存取出最多 amount 个物品，返回实际取出的数量。
      *
      * <p>取出后库存减少，全部同物品文件的显示数量同步减少。**当库存被取空时，

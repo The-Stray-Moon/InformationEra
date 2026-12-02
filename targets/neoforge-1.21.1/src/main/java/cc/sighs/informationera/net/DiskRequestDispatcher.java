@@ -2,6 +2,7 @@ package cc.sighs.informationera.net;
 
 import cc.sighs.informationera.disk.DiskCodec;
 import cc.sighs.informationera.disk.DiskService;
+import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
@@ -12,6 +13,10 @@ import cc.sighs.informationera.server.PathRuleRouter;
 import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PlayerDiskStore;
+import cc.sighs.informationera.server.backpack.BackpackDisk;
+import cc.sighs.informationera.server.backpack.BackpackDriveInfo;
+import cc.sighs.informationera.server.backpack.BackpackDrives;
+import cc.sighs.informationera.server.backpack.BackpackInventory;
 import cc.sighs.informationera.util.DeviceSlots;
 import cc.sighs.informationera.util.DiskAccess;
 import cc.sighs.informationera.util.ItemStacks;
@@ -47,7 +52,70 @@ public final class DiskRequestDispatcher {
     private static final WithdrawAliasConfirmation.Tickets WITHDRAW_TICKETS =
             new WithdrawAliasConfirmation.Tickets();
 
+    /**
+     * 一次请求实际作用在哪个磁盘上。卡磁盘与背包磁盘走同一套布局/别名语义，只有
+     * 库存变更的落地方式不同（卡盘改 SavedData 库存，背包盘改真实 handler）。
+     */
+    private record DiskRef(PlayerDisk disk, String driveId, BackpackDisk backpack) {
+        boolean isBackpack() {
+            return backpack != null;
+        }
+
+        static DiskRef card(PlayerDisk disk) {
+            return new DiskRef(disk, DriveKey.CARD, null);
+        }
+
+        static DiskRef backpack(BackpackDisk backpack) {
+            return new DiskRef(backpack.disk(), backpack.driveId(), backpack);
+        }
+    }
+
     private DiskRequestDispatcher() {
+    }
+
+    /** 显式磁盘身份或节点 key -> 磁盘身份；裸节点/未知值默认储存卡磁盘。 */
+    private static String normalizeDriveId(String raw) {
+        if (raw == null || raw.isEmpty() || DriveKey.CARD.equals(raw)) {
+            return DriveKey.CARD;
+        }
+        if (raw.startsWith(DriveKey.BACKPACK) && raw.indexOf(':', DriveKey.BACKPACK.length()) < 0) {
+            return raw;
+        }
+        return DriveKey.driveIdOf(raw);
+    }
+
+    /**
+     * 解析一块磁盘并完成背包布局同步。返回 null 表示卡没插或背包已经不在玩家身上。
+     */
+    private static DiskRef resolveRef(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
+                                      String driveOrKey) {
+        String driveId = normalizeDriveId(driveOrKey);
+        if (DriveKey.isBackpack(driveId)) {
+            BackpackDisk backpack = BackpackDisk.mount(player, store, driveId);
+            return backpack == null ? null : DiskRef.backpack(backpack);
+        }
+        if (device.card().isEmpty()) {
+            return null;
+        }
+        return DiskRef.card(resolveDisk(player, store, device));
+    }
+
+    /** 一组节点 key 必须属于同一块磁盘，避免一次操作跨盘改错。 */
+    private static boolean sameDrive(List<String> keys) {
+        if (keys == null || keys.isEmpty()) {
+            return true;
+        }
+        String drive = normalizeDriveId(keys.get(0));
+        for (String key : keys) {
+            if (!drive.equals(normalizeDriveId(key))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String inner(String key) {
+        return DriveKey.strip(key);
     }
 
     public static void handle(DiskRequestPacket packet, INetworkContext context) {
@@ -72,14 +140,15 @@ public final class DiskRequestDispatcher {
             // 单个坏请求不应该让界面彻底失去响应。
             result = OpResult.fail("informationera.msg.internal_error", e.getClass().getSimpleName());
         }
-        PlayerDisk disk = null;
-        // STATUS 只回设备插槽：切界面就会发一次，不该每次都把整棵树推一遍。
-        if (result.isOk() && packet.kind() != RequestType.STATUS && !device.card().isEmpty()) {
-            disk = resolveDisk(player, store, device);
+        PlayerDisk cardDisk = null;
+        // 状态/轻量刷新只回设备与背包列表，不把整张储存卡正文再推一遍。
+        if (result.isOk() && packet.kind() != RequestType.STATUS
+                && packet.kind() != RequestType.DRIVES && !device.card().isEmpty()) {
+            cardDisk = resolveDisk(player, store, device);
             // 把磁盘当前的名字同步到卡上：tooltip 上显示的名字要跟着磁盘改名走。
-            StorageCardItem.applyDiskName(device.card(), disk.diskName());
+            StorageCardItem.applyDiskName(device.card(), cardDisk.diskName());
             if (!info.noMutation) {
-                disk.purgeExpiredRecycleEntries(System.currentTimeMillis());
+                cardDisk.purgeExpiredRecycleEntries(System.currentTimeMillis());
             }
         }
         if (result.isOk() && !info.noMutation) {
@@ -90,7 +159,7 @@ public final class DiskRequestDispatcher {
         if (result.isOk() && !info.noMutation && addsItemsToInventory(packet.kind())) {
             cc.sighs.informationera.server.PathRuleAutomation.resync(player);
         }
-        reply(player, disk, store, result, info);
+        reply(player, store, device, result, info);
     }
 
     /**
@@ -104,6 +173,8 @@ public final class DiskRequestDispatcher {
         private int aliasCount;
         private String requestId = "";
         private boolean noMutation;
+        /** 只回设备/磁盘列表，不回储存卡正文；用于周期刷新，避免大磁盘每秒重传。 */
+        private boolean skipCard;
     }
 
     private static boolean addsItemsToInventory(int kind) {
@@ -129,12 +200,11 @@ public final class DiskRequestDispatcher {
         }
         DeviceSlots device = store.deviceOf(player.getUUID());
         ensureChipIdentity(player, store, device);
-        PlayerDisk disk = null;
         if (!device.card().isEmpty()) {
-            disk = resolveDisk(player, store, device);
-            StorageCardItem.applyDiskName(device.card(), disk.diskName());
+            PlayerDisk cardDisk = resolveDisk(player, store, device);
+            StorageCardItem.applyDiskName(device.card(), cardDisk.diskName());
         }
-        reply(player, disk, store, OpResult.ok(""), new ReplyInfo());
+        reply(player, store, device, OpResult.ok(""), new ReplyInfo());
     }
 
     /**
@@ -174,13 +244,6 @@ public final class DiskRequestDispatcher {
         return PathRuleChipData.uuid(device.pathRuleChip());
     }
 
-    private static boolean isConversion(int kind) {
-        return kind == RequestType.DEPOSIT
-                || kind == RequestType.WITHDRAW
-                || kind == RequestType.WITHDRAW_TO_INVENTORY
-                || kind == RequestType.WITHDRAW_CONFIRM;
-    }
-
     private static OpResult dispatch(DiskRequestPacket packet, ServerPlayer player,
                                      PlayerDiskStore store, DeviceSlots device, ReplyInfo info) {
         List<String> args = packet.args() == null ? List.of() : packet.args();
@@ -195,6 +258,12 @@ public final class DiskRequestDispatcher {
             return swapSlot(player, store, device, args);
         }
         if (packet.kind() == RequestType.STATUS) {
+            info.noMutation = true;
+            return OpResult.ok("informationera.msg.opened");
+        }
+        if (packet.kind() == RequestType.DRIVES) {
+            info.noMutation = true;
+            info.skipCard = true;
             return OpResult.ok("informationera.msg.opened");
         }
         if (packet.kind() == RequestType.PATH_RULES) {
@@ -203,46 +272,218 @@ public final class DiskRequestDispatcher {
         if (packet.kind() == RequestType.PATH_RULE_INIT) {
             return initializePathRules(player, store, device, args);
         }
-        if (device.card().isEmpty()) {
-            return OpResult.fail("informationera.msg.no_card");
+        if (packet.kind() == RequestType.WITHDRAW_CONFIRM) {
+            return confirmWithdraw(player, store, device, args, info);
         }
-        // 虚实转换要先有反应炉：没有它，磁盘只能浏览，物品坍缩不进去也还原不出来。
-        if (isConversion(packet.kind()) && !DiskAccess.canConvert(player)) {
-            return OpResult.fail("informationera.msg.no_reactor");
+        if (packet.kind() == RequestType.OPEN) {
+            return OpResult.ok("informationera.msg.opened");
         }
-        PlayerDisk disk = resolveDisk(player, store, device);
+
         switch (packet.kind()) {
-            case RequestType.OPEN:
-                return OpResult.ok("informationera.msg.opened");
-            case RequestType.CREATE_FOLDER:
-                return disk.createFolder(arg(args, 0, disk.defaultDropFolderId()), arg(args, 1, "New folder"));
-            case RequestType.RENAME:
-                return disk.rename(arg(args, 0, ""), arg(args, 1, ""));
-            case RequestType.RENAME_DISK:
-                return disk.renameDisk(arg(args, 0, ""));
+            case RequestType.CREATE_FOLDER: {
+                String target = arg(args, 0, DriveKey.rootKey(DriveKey.CARD));
+                DiskRef ref = resolveRef(player, store, device, target);
+                if (ref == null) {
+                    return missing(refDrive(target));
+                }
+                return ref.disk().createFolder(inner(target), arg(args, 1, "New folder"));
+            }
+            case RequestType.RENAME: {
+                String node = arg(args, 0, "");
+                DiskRef ref = resolveRef(player, store, device, node);
+                if (ref == null) {
+                    return missing(refDrive(node));
+                }
+                String name = arg(args, 1, "");
+                if (ref.isBackpack() && cc.sighs.informationera.disk.DiskFolder.ROOT_ID.equals(inner(node))) {
+                    return ref.backpack().rename(name)
+                            ? OpResult.ok("informationera.msg.renamed", name)
+                            : OpResult.fail("informationera.msg.rename_rejected");
+                }
+                return ref.disk().rename(inner(node), name);
+            }
+            case RequestType.RENAME_DISK: {
+                String drive;
+                String name;
+                if (args.size() >= 2 && isDriveToken(args.get(0))) {
+                    drive = args.get(0);
+                    name = args.get(1);
+                } else {
+                    drive = DriveKey.CARD;
+                    name = arg(args, 0, "");
+                }
+                DiskRef ref = resolveRef(player, store, device, drive);
+                if (ref == null) {
+                    return missing(refDrive(drive));
+                }
+                if (ref.isBackpack()) {
+                    return ref.backpack().rename(name)
+                            ? OpResult.ok("informationera.msg.renamed", name)
+                            : OpResult.fail("informationera.msg.rename_rejected");
+                }
+                return ref.disk().renameDisk(name);
+            }
             case RequestType.MOVE:
-                return disk.transfer(tail(args), arg(args, 0, ""), false);
-            case RequestType.COPY:
-                return disk.transfer(tail(args), arg(args, 0, ""), true);
+            case RequestType.COPY: {
+                String target = arg(args, 0, DriveKey.rootKey(DriveKey.CARD));
+                List<String> nodes = tail(args);
+                if (!sameDrive(join(target, nodes))) {
+                    return OpResult.fail("informationera.msg.cross_drive");
+                }
+                DiskRef ref = resolveRef(player, store, device, target);
+                if (ref == null) {
+                    return missing(refDrive(target));
+                }
+                setInner(nodes);
+                return ref.disk().transfer(nodes, inner(target), packet.kind() == RequestType.COPY);
+            }
             case RequestType.TO_RECYCLE:
-                return disk.toRecycleBin(args);
             case RequestType.RESTORE:
-                return disk.restoreFromRecycleBin(args);
-            case RequestType.PURGE:
-                return disk.purge(args);
-            case RequestType.EMPTY_RECYCLE:
-                return disk.emptyRecycleBin();
-            case RequestType.DEPOSIT:
-                return deposit(player, disk, device, args);
-            case RequestType.WITHDRAW:
-                return withdraw(player, disk, device, args, info);
-            case RequestType.WITHDRAW_TO_INVENTORY:
-                return withdrawToInventory(player, disk, device, args, info);
-            case RequestType.WITHDRAW_CONFIRM:
-                return confirmWithdraw(player, disk, device, args, info);
+            case RequestType.PURGE: {
+                if (!sameDrive(args)) {
+                    return OpResult.fail("informationera.msg.cross_drive");
+                }
+                String first = arg(args, 0, DriveKey.rootKey(DriveKey.CARD));
+                DiskRef ref = resolveRef(player, store, device, first);
+                if (ref == null) {
+                    return missing(refDrive(first));
+                }
+                List<String> nodes = new ArrayList<>(args);
+                setInner(nodes);
+                if (packet.kind() == RequestType.TO_RECYCLE) {
+                    return ref.disk().toRecycleBin(nodes);
+                }
+                if (packet.kind() == RequestType.RESTORE) {
+                    return ref.disk().restoreFromRecycleBin(nodes);
+                }
+                return purge(ref, nodes);
+            }
+            case RequestType.EMPTY_RECYCLE: {
+                String drive = args.isEmpty() ? DriveKey.CARD : args.get(0);
+                DiskRef ref = resolveRef(player, store, device, drive);
+                if (ref == null) {
+                    return missing(refDrive(drive));
+                }
+                if (!ref.isBackpack()) {
+                    return ref.disk().emptyRecycleBin();
+                }
+                List<String> recycled = new ArrayList<>(
+                        ref.disk().childrenOf(cc.sighs.informationera.disk.DiskFolder.RECYCLE_ID));
+                if (recycled.isEmpty()) {
+                    return OpResult.fail("informationera.msg.recycle_empty");
+                }
+                return purge(ref, recycled);
+            }
+            case RequestType.DEPOSIT: {
+                String target = arg(args, 0, DriveKey.rootKey(DriveKey.CARD));
+                DiskRef ref = resolveRef(player, store, device, target);
+                if (ref == null) {
+                    return missing(refDrive(target));
+                }
+                if (ref.isBackpack()) {
+                    return depositBackpack(player, ref, args);
+                }
+                if (!DiskAccess.canConvert(player)) {
+                    return OpResult.fail("informationera.msg.no_reactor");
+                }
+                return deposit(player, ref.disk(), device, args);
+            }
+            case RequestType.WITHDRAW: {
+                String drive = arg(args, 6, DriveKey.CARD);
+                DiskRef ref = resolveRef(player, store, device, drive);
+                if (ref == null) {
+                    return missing(refDrive(drive));
+                }
+                if (ref.isBackpack()) {
+                    return withdrawBackpackToSlot(player, ref, args, info);
+                }
+                if (!DiskAccess.canConvert(player)) {
+                    return OpResult.fail("informationera.msg.no_reactor");
+                }
+                return withdraw(player, ref.disk(), device, args, info);
+            }
+            case RequestType.WITHDRAW_TO_INVENTORY: {
+                String drive = arg(args, 5, DriveKey.CARD);
+                DiskRef ref = resolveRef(player, store, device, drive);
+                if (ref == null) {
+                    return missing(refDrive(drive));
+                }
+                if (ref.isBackpack()) {
+                    return withdrawBackpackToInventory(player, ref, args, info);
+                }
+                if (!DiskAccess.canConvert(player)) {
+                    return OpResult.fail("informationera.msg.no_reactor");
+                }
+                return withdrawToInventory(player, ref.disk(), device, args, info);
+            }
             default:
                 return OpResult.fail("informationera.msg.unknown_request", String.valueOf(packet.kind()));
         }
+    }
+
+    private static String refDrive(String key) {
+        return normalizeDriveId(key);
+    }
+
+    private static OpResult missing(String driveId) {
+        return OpResult.fail(DriveKey.isBackpack(driveId)
+                ? "informationera.msg.backpack_missing" : "informationera.msg.no_card");
+    }
+
+    private static boolean isDriveToken(String raw) {
+        return DriveKey.CARD.equals(raw)
+                || (raw != null && raw.startsWith(DriveKey.BACKPACK)
+                && raw.indexOf(':', DriveKey.BACKPACK.length()) < 0);
+    }
+
+    private static List<String> join(String first, List<String> rest) {
+        List<String> all = new ArrayList<>((rest == null ? 0 : rest.size()) + 1);
+        all.add(first);
+        if (rest != null) {
+            all.addAll(rest);
+        }
+        return all;
+    }
+
+    private static void setInner(List<String> keys) {
+        for (int i = 0; i < keys.size(); i++) {
+            keys.set(i, inner(keys.get(i)));
+        }
+    }
+
+    /**
+     * 永久删除背包文件：先算清楚布局会丢失多少真实数量，再从真实 handler 丢弃同样的数量。
+     * 数量在丢弃前全部预检，避免删到一半才发现背包内容与布局不一致。
+     */
+    private static OpResult purge(DiskRef ref, List<String> nodeIds) {
+        if (!ref.isBackpack()) {
+            return ref.disk().purge(nodeIds);
+        }
+        java.util.Map<ItemKey, Long> before = new java.util.HashMap<>(ref.disk().inventory());
+        PlayerDisk.Snapshot snapshot = ref.disk().snapshot();
+        OpResult result = ref.disk().purge(nodeIds);
+        if (!result.isOk()) {
+            return result;
+        }
+        java.util.Map<ItemKey, Long> after = ref.disk().inventory();
+        for (java.util.Map.Entry<ItemKey, Long> entry : before.entrySet()) {
+            long lost = entry.getValue() - (after.getOrDefault(entry.getKey(), 0L));
+            if (lost <= 0L) {
+                continue;
+            }
+            if (ref.backpack().count(entry.getKey()) < lost) {
+                ref.disk().restore(snapshot);
+                return OpResult.fail("informationera.msg.backpack_unstable");
+            }
+        }
+        for (java.util.Map.Entry<ItemKey, Long> entry : before.entrySet()) {
+            long lost = entry.getValue() - (after.getOrDefault(entry.getKey(), 0L));
+            if (lost > 0L) {
+                ref.backpack().discard(entry.getKey(), lost);
+            }
+        }
+        ref.backpack().save();
+        return result;
     }
 
     /**
@@ -473,7 +714,7 @@ public final class DiskRequestDispatcher {
         String nbt = arg(args, 1, "");
         int slotIndex = parseInt(arg(args, 2, "-1"), -1);
         long wanted = parseLong(arg(args, 3, "1"), 1L);
-        String keepFileId = arg(args, 4, "");
+        String keepFileId = inner(arg(args, 4, ""));
         if (itemId.isEmpty() || wanted <= 0L) {
             return OpResult.fail("informationera.msg.invalid_amount");
         }
@@ -515,7 +756,7 @@ public final class DiskRequestDispatcher {
         WithdrawAliasConfirmation.Preflight preflight =
                 WithdrawAliasConfirmation.preflight(disk, key, keepFileId, want, room);
         if (preflight.needsConfirmation()) {
-            return issueWithdrawTicket(player, device, preflight, key,
+            return issueWithdrawTicket(player, device, DiskRef.card(disk), preflight, key,
                     WithdrawAliasConfirmation.Target.SLOT, slotIndex, menu.containerId, info);
         }
         if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
@@ -565,7 +806,7 @@ public final class DiskRequestDispatcher {
         info.requestId = arg(args, 4, "");
         String itemId = arg(args, 0, "");
         String nbt = arg(args, 1, "");
-        String keepFileId = arg(args, 3, "");
+        String keepFileId = inner(arg(args, 3, ""));
         if (itemId.isEmpty()) {
             return OpResult.fail("informationera.msg.invalid_amount");
         }
@@ -592,7 +833,7 @@ public final class DiskRequestDispatcher {
         WithdrawAliasConfirmation.Preflight preflight =
                 WithdrawAliasConfirmation.preflight(disk, key, keepFileId, takeLimit, room);
         if (preflight.needsConfirmation()) {
-            return issueWithdrawTicket(player, device, preflight, key,
+            return issueWithdrawTicket(player, device, DiskRef.card(disk), preflight, key,
                     WithdrawAliasConfirmation.Target.INVENTORY, -1, -1, info);
         }
         if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
@@ -620,18 +861,473 @@ public final class DiskRequestDispatcher {
         return OpResult.ok("informationera.msg.withdrawn", String.valueOf(taken));
     }
 
+    // ---------------------------------------------------------------- 背包磁盘库存
+
+    /** 一次背包入库的来源槽。 */
+    private record DepositSource(Slot slot, ItemKey key, String name, int count) {
+    }
+
+    /**
+     * 存入精妙背包：先让真实 handler 接收，只有实际接收的数量才从来源槽扣除并写入布局。
+     * 背包满/过滤导致只接收一部分时，剩余物品留在原槽，绝不伪造成功。
+     */
+    private static OpResult depositBackpack(ServerPlayer player, DiskRef ref, List<String> args) {
+        String folderKey = arg(args, 0, DriveKey.rootKey(ref.driveId()));
+        String folder = inner(folderKey);
+        if (folder.isEmpty() || !ref.disk().exists(folder)) {
+            folder = cc.sighs.informationera.disk.DiskFolder.ROOT_ID;
+        }
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu == null) {
+            return OpResult.fail("informationera.msg.no_container");
+        }
+        List<DepositSource> sources = new ArrayList<>();
+        for (int i = 1; i + 1 < args.size(); i += 2) {
+            int slotIndex = parseInt(args.get(i), -1);
+            if (slotIndex < 0 || slotIndex >= menu.slots.size()) {
+                continue;
+            }
+            Slot slot = menu.getSlot(slotIndex);
+            ItemStack stack = slot.getItem();
+            if (stack.isEmpty() || !slot.mayPickup(player)) {
+                continue;
+            }
+            ItemKey key = ItemStacks.keyOf(stack, player.registryAccess());
+            if (key == null) {
+                continue;
+            }
+            if (isSelfNesting(player, ref, stack)) {
+                return OpResult.fail("informationera.msg.backpack_self_nesting");
+            }
+            String displayName = i + 1 < args.size() ? args.get(i + 1) : null;
+            sources.add(new DepositSource(slot, key, displayName, stack.getCount()));
+        }
+        if (sources.isEmpty()) {
+            return OpResult.fail("informationera.msg.nothing_to_deposit");
+        }
+
+        int kinds = 0;
+        long total = 0L;
+        long acceptedTotal = 0L;
+        for (DepositSource source : sources) {
+            long accepted = ref.backpack().insert(source.key(), source.count(), source.name(), folder);
+            if (accepted <= 0L) {
+                continue;
+            }
+            ItemStack current = source.slot().getItem();
+            ItemKey currentKey = ItemStacks.keyOf(current, player.registryAccess());
+            if (currentKey == null || !currentKey.equals(source.key())
+                    || current.getCount() < accepted) {
+                // 同一 tick 内槽位被替换/减少：把刚存进去的数量退回，保持两边一致。
+                ref.backpack().reinsert(ItemStacks.stackOf(source.key(), accepted,
+                        player.registryAccess()));
+                continue;
+            }
+            current.shrink((int) accepted);
+            source.slot().setChanged();
+            acceptedTotal += accepted;
+            total += source.count();
+            kinds++;
+        }
+        if (acceptedTotal <= 0L) {
+            return OpResult.fail("informationera.msg.backpack_full");
+        }
+        ref.backpack().save();
+        menu.broadcastChanges();
+        if (acceptedTotal < total) {
+            return OpResult.ok("informationera.msg.backpack_partial",
+                    acceptedTotal + "|" + total);
+        }
+        return OpResult.ok("informationera.msg.deposited_kinds", acceptedTotal + "|" + kinds);
+    }
+
+    /** 取到容器槽位：只有真实取出并成功放入槽位后，才按实际数量扣布局。 */
+    private static OpResult withdrawBackpackToSlot(ServerPlayer player, DiskRef ref,
+                                                   List<String> args, ReplyInfo info) {
+        info.requestId = arg(args, 5, "");
+        String itemId = arg(args, 0, "");
+        String nbt = arg(args, 1, "");
+        int slotIndex = parseInt(arg(args, 2, "-1"), -1);
+        long wanted = parseLong(arg(args, 3, "1"), 1L);
+        String keepFileId = inner(arg(args, 4, ""));
+        if (itemId.isEmpty() || wanted <= 0L) {
+            return OpResult.fail("informationera.msg.invalid_amount");
+        }
+        ItemKey key = new ItemKey(itemId, nbt);
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu == null || slotIndex < 0 || slotIndex >= menu.slots.size()) {
+            return OpResult.fail("informationera.msg.no_container");
+        }
+        Slot slot = menu.getSlot(slotIndex);
+        if (!slot.isActive()) {
+            return OpResult.fail("informationera.msg.slot_rejected");
+        }
+        ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
+        if (probe.isEmpty()) {
+            return OpResult.fail("informationera.msg.unknown_item", itemId);
+        }
+        if (!slot.mayPlace(probe)) {
+            return OpResult.fail("informationera.msg.slot_rejected");
+        }
+        ItemStack existing = slot.getItem();
+        if (!existing.isEmpty()) {
+            ItemKey existingKey = ItemStacks.keyOf(existing, player.registryAccess());
+            if (existingKey == null || !existingKey.equals(key)) {
+                return OpResult.fail("informationera.msg.slot_occupied");
+            }
+        }
+        int max = slot.getMaxStackSize(existing.isEmpty() ? probe : existing);
+        int room = Math.max(0, max - existing.getCount());
+        if (room <= 0) {
+            return OpResult.fail("informationera.msg.slot_full");
+        }
+        long want = Math.min(wanted, room);
+        WithdrawAliasConfirmation.Preflight preflight =
+                WithdrawAliasConfirmation.preflight(ref.disk(), key, keepFileId, want, room);
+        if (preflight.needsConfirmation()) {
+            return issueWithdrawTicket(player, null, ref, preflight, key,
+                    WithdrawAliasConfirmation.Target.SLOT, slotIndex, menu.containerId, info);
+        }
+        if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
+            return OpResult.fail("informationera.msg.withdraw_alias_context_missing");
+        }
+
+        PlayerDisk.Snapshot snapshot = ref.disk().snapshot();
+        ItemStack taken = ref.backpack().extract(key, want);
+        if (taken.isEmpty()) {
+            ref.disk().restore(snapshot);
+            return OpResult.fail("informationera.msg.not_enough", key.itemId());
+        }
+        ItemStack current = slot.getItem();
+        if (!current.isEmpty()) {
+            ItemKey currentKey = ItemStacks.keyOf(current, player.registryAccess());
+            if (currentKey == null || !currentKey.equals(key)) {
+                ref.backpack().reinsert(taken);
+                ref.disk().restore(snapshot);
+                return OpResult.fail("informationera.msg.slot_occupied");
+            }
+            current.grow(taken.getCount());
+            slot.set(current);
+        } else {
+            slot.set(taken);
+        }
+        slot.setChanged();
+        menu.broadcastChanges();
+        ref.backpack().save();
+        return OpResult.ok("informationera.msg.withdrawn", String.valueOf(taken.getCount()));
+    }
+
+    /** 取到玩家物品栏：先按可放下的数量从真实背包取，放不下的部分原样退回。 */
+    private static OpResult withdrawBackpackToInventory(ServerPlayer player, DiskRef ref,
+                                                        List<String> args, ReplyInfo info) {
+        info.requestId = arg(args, 4, "");
+        String itemId = arg(args, 0, "");
+        String nbt = arg(args, 1, "");
+        String keepFileId = inner(arg(args, 3, ""));
+        if (itemId.isEmpty()) {
+            return OpResult.fail("informationera.msg.invalid_amount");
+        }
+        ItemKey key = new ItemKey(itemId, nbt);
+        ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
+        if (probe.isEmpty()) {
+            return OpResult.fail("informationera.msg.unknown_item", itemId);
+        }
+        int maxStack = Math.max(1, probe.getMaxStackSize());
+        long available = ref.disk().quantityOf(key);
+        if (available <= 0L) {
+            return OpResult.fail("informationera.msg.not_enough", key.itemId());
+        }
+        long requested = parseLong(arg(args, 2, "0"), 0L);
+        if (requested <= 0L) {
+            requested = maxStack;
+        }
+        long takeLimit = Math.min(requested, maxStack);
+        long room = inventoryRoom(player, key, probe, available);
+        WithdrawAliasConfirmation.Preflight preflight =
+                WithdrawAliasConfirmation.preflight(ref.disk(), key, keepFileId, takeLimit, room);
+        if (preflight.needsConfirmation()) {
+            return issueWithdrawTicket(player, null, ref, preflight, key,
+                    WithdrawAliasConfirmation.Target.INVENTORY, -1, -1, info);
+        }
+        if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
+            return OpResult.fail("informationera.msg.withdraw_alias_context_missing");
+        }
+
+        long wanted = Math.min(Math.min(takeLimit, available), room);
+        if (wanted <= 0L) {
+            return OpResult.fail("informationera.msg.inventory_full");
+        }
+        PlayerDisk.Snapshot snapshot = ref.disk().snapshot();
+        ItemStack extracted = ref.backpack().extract(key, wanted);
+        if (extracted.isEmpty()) {
+            ref.disk().restore(snapshot);
+            return OpResult.fail("informationera.msg.not_enough", key.itemId());
+        }
+        ItemStack remaining = extracted.copy();
+        player.addItem(remaining);
+        long moved = extracted.getCount() - remaining.getCount();
+        if (moved <= 0L) {
+            ref.backpack().reinsert(extracted);
+            ref.disk().restore(snapshot);
+            return OpResult.fail("informationera.msg.inventory_full");
+        }
+        if (moved < available) {
+            if (!remaining.isEmpty()) {
+                ref.backpack().reinsert(remaining);
+            }
+            ref.disk().restore(snapshot);
+            long taken = WithdrawAliasConfirmation.withdrawPartial(ref.disk(), key, moved);
+            if (taken != moved) {
+                ref.backpack().reinsert(extracted);
+                ref.disk().restore(snapshot);
+                return OpResult.fail("informationera.msg.internal_error");
+            }
+            player.getInventory().setChanged();
+            broadcastInventory(player);
+            ref.backpack().save();
+            return OpResult.ok("informationera.msg.withdraw_alias_partial", String.valueOf(taken));
+        }
+        player.getInventory().setChanged();
+        broadcastInventory(player);
+        ref.backpack().save();
+        return OpResult.ok("informationera.msg.withdrawn", String.valueOf(moved));
+    }
+
+    private static OpResult confirmBackpackInventory(ServerPlayer player, DiskRef ref,
+                                                     WithdrawAliasConfirmation.Ticket ticket,
+                                                     WithdrawAliasConfirmation.Choice choice,
+                                                     String keepFileId, ReplyInfo info) {
+        ItemKey key = ticket.key();
+        ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
+        if (probe.isEmpty()) {
+            return OpResult.fail("informationera.msg.unknown_item", key.itemId());
+        }
+        long available = ticket.available();
+        long room = inventoryRoom(player, key, probe, available);
+        if (room <= 0L) {
+            return OpResult.fail("informationera.msg.inventory_full");
+        }
+        PlayerDisk.Snapshot diskSnapshot = ref.disk().snapshot();
+        ItemStack[] inventorySnapshot = captureInventory(player);
+        long take = Math.min(available, room);
+        ItemStack extracted = ref.backpack().extractRaw(key, take);
+        if (extracted.isEmpty()) {
+            ref.disk().restore(diskSnapshot);
+            return OpResult.fail("informationera.msg.not_enough", key.itemId());
+        }
+        ItemStack remaining = extracted.copy();
+        player.addItem(remaining);
+        long moved = extracted.getCount() - remaining.getCount();
+        if (moved <= 0L) {
+            ref.backpack().reinsert(extracted);
+            restoreInventory(player, inventorySnapshot);
+            ref.disk().restore(diskSnapshot);
+            return OpResult.fail("informationera.msg.inventory_full");
+        }
+        if (moved < available) {
+            if (!remaining.isEmpty()) {
+                ref.backpack().reinsert(remaining);
+            }
+            // 物品已经真实放进物品栏，不能回滚物品栏；只回滚布局再按实际放入量部分取出，
+            // 这样多个别名不会被误清掉。
+            ref.disk().restore(diskSnapshot);
+            long taken = WithdrawAliasConfirmation.withdrawPartial(ref.disk(), key, moved);
+            if (taken != moved) {
+                ref.backpack().reinsert(extracted);
+                ref.disk().restore(diskSnapshot);
+                return OpResult.fail("informationera.msg.internal_error");
+            }
+            ref.backpack().save();
+            broadcastInventory(player);
+            return OpResult.ok("informationera.msg.withdraw_alias_partial", String.valueOf(taken));
+        }
+        int affected = WithdrawAliasConfirmation.settle(ref.disk(), ticket, choice, keepFileId);
+        if (affected < 0) {
+            restoreInventory(player, inventorySnapshot);
+            ref.backpack().reinsert(extracted);
+            ref.disk().restore(diskSnapshot);
+            return OpResult.fail(choice == WithdrawAliasConfirmation.Choice.KEEP_ONE
+                    ? "informationera.msg.withdraw_alias_mismatch"
+                    : "informationera.msg.withdraw_ticket_invalid");
+        }
+        info.aliasCount = ticket.aliasCount();
+        ref.backpack().save();
+        broadcastInventory(player);
+        return OpResult.ok(choice == WithdrawAliasConfirmation.Choice.KEEP_ONE
+                ? "informationera.msg.withdraw_alias_kept"
+                : "informationera.msg.withdraw_alias_removed", String.valueOf(moved));
+    }
+
+    private static OpResult confirmBackpackSlot(ServerPlayer player, DiskRef ref,
+                                                WithdrawAliasConfirmation.Ticket ticket,
+                                                WithdrawAliasConfirmation.Choice choice,
+                                                String keepFileId, ReplyInfo info) {
+        int slotIndex = ticket.slotIndex();
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu == null || menu.containerId != ticket.containerId()
+                || slotIndex < 0 || slotIndex >= menu.slots.size()) {
+            return OpResult.fail("informationera.msg.no_container");
+        }
+        Slot slot = menu.getSlot(slotIndex);
+        if (!slot.isActive()) {
+            return OpResult.fail("informationera.msg.slot_rejected");
+        }
+        ItemKey key = ticket.key();
+        ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
+        if (probe.isEmpty()) {
+            return OpResult.fail("informationera.msg.unknown_item", key.itemId());
+        }
+        if (!slot.mayPlace(probe)) {
+            return OpResult.fail("informationera.msg.slot_rejected");
+        }
+        ItemStack existing = slot.getItem();
+        if (!existing.isEmpty()) {
+            ItemKey existingKey = ItemStacks.keyOf(existing, player.registryAccess());
+            if (existingKey == null || !existingKey.equals(key)) {
+                return OpResult.fail("informationera.msg.slot_occupied");
+            }
+        }
+        int max = slot.getMaxStackSize(existing.isEmpty() ? probe : existing);
+        int room = Math.max(0, max - existing.getCount());
+        if (room <= 0) {
+            return OpResult.fail("informationera.msg.slot_full");
+        }
+        long available = ticket.available();
+        long take = Math.min(available, room);
+        PlayerDisk disk = ref.disk();
+
+        // 只能部分放入：按实际取出量走普通取出，库存不会被清空，别名全部保留。
+        if (take < available) {
+            ItemStack extracted = ref.backpack().extract(key, take);
+            if (extracted.isEmpty()) {
+                return OpResult.fail("informationera.msg.not_enough", key.itemId());
+            }
+            if (existing.isEmpty()) {
+                slot.set(extracted);
+            } else {
+                existing.grow(extracted.getCount());
+                slot.set(existing);
+            }
+            slot.setChanged();
+            menu.broadcastChanges();
+            ref.backpack().save();
+            return OpResult.ok("informationera.msg.withdraw_alias_partial",
+                    String.valueOf(extracted.getCount()));
+        }
+
+        // 完整取空：先把物品真实取出并放进槽位，再结算别名；任何失败原样退回。
+        PlayerDisk.Snapshot diskSnapshot = disk.snapshot();
+        ItemStack slotSnapshot = existing.copy();
+        ItemStack extracted = ref.backpack().extractRaw(key, available);
+        if (extracted.isEmpty()) {
+            disk.restore(diskSnapshot);
+            return OpResult.fail("informationera.msg.not_enough", key.itemId());
+        }
+        if (extracted.getCount() < available) {
+            // 真实库存与布局不同步（例如槽位被升级临时封住）：退回后按实际数量走部分取出，
+            // 绝不在只取出一部分时清掉全部别名。
+            ref.backpack().reinsert(extracted);
+            disk.restore(diskSnapshot);
+            ItemStack partial = ref.backpack().extract(key, extracted.getCount());
+            if (partial.isEmpty()) {
+                disk.restore(diskSnapshot);
+                return OpResult.fail("informationera.msg.not_enough", key.itemId());
+            }
+            if (existing.isEmpty()) {
+                slot.set(partial);
+            } else {
+                existing.grow(partial.getCount());
+                slot.set(existing);
+            }
+            slot.setChanged();
+            menu.broadcastChanges();
+            ref.backpack().save();
+            return OpResult.ok("informationera.msg.withdraw_alias_partial",
+                    String.valueOf(partial.getCount()));
+        }
+        if (existing.isEmpty()) {
+            slot.set(extracted);
+        } else {
+            existing.grow(extracted.getCount());
+            slot.set(existing);
+        }
+        slot.setChanged();
+
+        int affected = WithdrawAliasConfirmation.settle(disk, ticket, choice, keepFileId);
+        if (affected < 0) {
+            slot.set(slotSnapshot);
+            ref.backpack().reinsert(extracted);
+            disk.restore(diskSnapshot);
+            menu.broadcastChanges();
+            return OpResult.fail(choice == WithdrawAliasConfirmation.Choice.KEEP_ONE
+                    ? "informationera.msg.withdraw_alias_mismatch"
+                    : "informationera.msg.withdraw_ticket_invalid");
+        }
+        info.aliasCount = ticket.aliasCount();
+        menu.broadcastChanges();
+        ref.backpack().save();
+        return OpResult.ok(choice == WithdrawAliasConfirmation.Choice.KEEP_ONE
+                ? "informationera.msg.withdraw_alias_kept"
+                : "informationera.msg.withdraw_alias_removed", String.valueOf(extracted.getCount()));
+    }
+
+    private static boolean isSelfNesting(ServerPlayer player, DiskRef ref, ItemStack stack) {
+        if (ref == null || !ref.isBackpack()) {
+            return false;
+        }
+        String sourceDrive = BackpackDrives.driveIdForStack(stack);
+        if (sourceDrive == null) {
+            return false;
+        }
+        // 不同自定义 drive id 可能指向同一份精妙背包 contents，因此必须比较真实身份集合。
+        java.util.Set<String> sourceIdentities = BackpackDrives.identitiesForStack(stack);
+        java.util.Set<String> targetIdentities = ref.backpack().identities();
+        if (sourceIdentities == null || targetIdentities == null) {
+            // 无法证明安全：拒绝嵌套，不再 fail-open。
+            return true;
+        }
+        if (intersects(sourceIdentities, targetIdentities)) {
+            return true;
+        }
+        // 目标里是否已经有源背包（含更深的嵌套）。
+        if (ref.backpack().containsAny(sourceIdentities) != BackpackInventory.Nesting.ABSENT) {
+            return true;
+        }
+        // 源背包里是否已经有目标（或更深）。UNKNOWN 同样拒绝。
+        return BackpackDrives.contentsContainAny(stack, targetIdentities)
+                != BackpackInventory.Nesting.ABSENT;
+    }
+
+    private static boolean intersects(java.util.Set<String> first, java.util.Set<String> second) {
+        for (String value : first) {
+            if (second.contains(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static OpResult issueWithdrawTicket(ServerPlayer player, DeviceSlots device,
+                                                DiskRef ref,
                                                 WithdrawAliasConfirmation.Preflight preflight,
                                                 ItemKey key, WithdrawAliasConfirmation.Target target,
                                                 int slotIndex, int containerId, ReplyInfo info) {
-        UUID cardId = StorageCardItem.diskId(device.card());
-        if (cardId == null) {
-            return OpResult.fail("informationera.msg.no_card");
+        WithdrawAliasConfirmation.Ticket ticket;
+        if (ref.isBackpack()) {
+            ticket = WITHDRAW_TICKETS.issue(player.getUUID(), ref.driveId(), key,
+                    preflight.keepFileId(), preflight.available(), preflight.aliasCount(),
+                    preflight.fingerprint(), target, slotIndex, containerId,
+                    System.currentTimeMillis());
+        } else {
+            UUID cardId = StorageCardItem.diskId(device.card());
+            if (cardId == null) {
+                return OpResult.fail("informationera.msg.no_card");
+            }
+            ticket = WITHDRAW_TICKETS.issue(player.getUUID(), cardId, key,
+                    preflight.keepFileId(), preflight.available(), preflight.aliasCount(),
+                    preflight.fingerprint(), target, slotIndex, containerId,
+                    System.currentTimeMillis());
         }
-        WithdrawAliasConfirmation.Ticket ticket = WITHDRAW_TICKETS.issue(
-                player.getUUID(), cardId, key, preflight.keepFileId(),
-                preflight.available(), preflight.aliasCount(), preflight.fingerprint(),
-                target, slotIndex, containerId, System.currentTimeMillis());
         if (ticket == null) {
             return OpResult.fail("informationera.msg.internal_error");
         }
@@ -643,12 +1339,12 @@ public final class DiskRequestDispatcher {
     }
 
     /**
-     * 确认「取出并移出库存」：票据一次性、绑定玩家/储存卡/物品/点选文件。
+     * 确认「取出并移出库存」：票据一次性、绑定玩家/储存身份/物品/点选文件。
      *
      * <p>确认时重新读取库存与物品栏空间，并在磁盘快照中完成别名清理。若实际只能放进一部分，
      * 只执行部分取出并保留全部别名；任何失败都会回滚磁盘与已放入的物品。
      */
-    private static OpResult confirmWithdraw(ServerPlayer player, PlayerDisk disk, DeviceSlots device,
+    private static OpResult confirmWithdraw(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
                                             List<String> args, ReplyInfo info) {
         String token = arg(args, 0, "");
         WithdrawAliasConfirmation.Choice choice = parseWithdrawChoice(arg(args, 1, ""));
@@ -661,24 +1357,41 @@ public final class DiskRequestDispatcher {
         if (ticket == null) {
             return OpResult.fail("informationera.msg.withdraw_ticket_invalid");
         }
-        UUID cardId = StorageCardItem.diskId(device.card());
         if (choice == WithdrawAliasConfirmation.Choice.CANCEL) {
             // 取消永远无状态变化，也不因库存/切盘过期而报错；票据已经在这里作废。
             info.noMutation = true;
             return OpResult.ok("");
         }
-        if (player.isRemoved() || !player.isAlive() || cardId == null
-                || !ticket.cardId().equals(cardId)
-                || !WithdrawAliasConfirmation.matches(disk, ticket)) {
+        if (player.isRemoved() || !player.isAlive()) {
             return OpResult.fail("informationera.msg.withdraw_ticket_invalid");
         }
+        DiskRef ref = resolveRef(player, store, device, ticket.storageId());
+        if (ref == null || !WithdrawAliasConfirmation.matches(ref.disk(), ticket)) {
+            return OpResult.fail("informationera.msg.withdraw_ticket_invalid");
+        }
+        if (!ref.isBackpack()) {
+            UUID cardId = StorageCardItem.diskId(device.card());
+            if (cardId == null || !ticket.cardId().equals(cardId)) {
+                return OpResult.fail("informationera.msg.withdraw_ticket_invalid");
+            }
+            if (!DiskAccess.canConvert(player)) {
+                return OpResult.fail("informationera.msg.no_reactor");
+            }
+        }
         if (choice == WithdrawAliasConfirmation.Choice.KEEP_ONE
-                && !ticket.keepFileId().equals(keepFileId)) {
+                && !ticket.keepFileId().equals(ref.isBackpack() ? inner(keepFileId) : keepFileId)) {
             return OpResult.fail("informationera.msg.withdraw_alias_mismatch");
         }
+        String effectiveKeep = ref.isBackpack() ? inner(keepFileId) : keepFileId;
+        if (ref.isBackpack()) {
+            return ticket.target() == WithdrawAliasConfirmation.Target.SLOT
+                    ? confirmBackpackSlot(player, ref, ticket, choice, effectiveKeep, info)
+                    : confirmBackpackInventory(player, ref, ticket, choice, effectiveKeep, info);
+        }
+        PlayerDisk disk = ref.disk();
         return ticket.target() == WithdrawAliasConfirmation.Target.SLOT
-                ? confirmIntoSlot(player, disk, ticket, choice, keepFileId, info)
-                : confirmIntoInventory(player, disk, ticket, choice, keepFileId, info);
+                ? confirmIntoSlot(player, disk, ticket, choice, effectiveKeep, info)
+                : confirmIntoInventory(player, disk, ticket, choice, effectiveKeep, info);
     }
 
     private static OpResult confirmIntoInventory(ServerPlayer player, PlayerDisk disk,
@@ -905,9 +1618,30 @@ public final class DiskRequestDispatcher {
 
     // ---------------------------------------------------------------- 工具
 
-    private static void reply(ServerPlayer player, PlayerDisk disk, PlayerDiskStore store,
+    private static void reply(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
                               OpResult result, ReplyInfo info) {
-        String payload = disk == null ? "" : DiskPayload.encode(DiskCodec.encode(disk));
+        PlayerDisk cardDisk = null;
+        if (!info.skipCard && store != null && device != null && !device.card().isEmpty()) {
+            cardDisk = resolveDisk(player, store, device);
+            StorageCardItem.applyDiskName(device.card(), cardDisk.diskName());
+        }
+        String payload = cardDisk == null ? "" : DiskPayload.encode(DiskCodec.encode(cardDisk));
+        List<BackpackPayload.Drive> drives = new ArrayList<>();
+        if (store != null) {
+            try {
+                // 每次回包都重新读真实背包并同步布局：外部拾取/取出/管道输入都能立刻反映到界面。
+                for (BackpackDriveInfo drive : BackpackDrives.drives(player)) {
+                    BackpackDisk mounted = BackpackDisk.mount(player, store, drive);
+                    if (mounted != null) {
+                        drives.add(new BackpackPayload.Drive(drive.id(), drive.iconKey(),
+                                mounted.displayName(), mounted.disk()));
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // 单只背包数据异常不能连带储存卡/规则状态一起失效。
+            }
+        }
+        String backpacks = BackpackPayload.encode(drives);
         PathRuleStore pathStore = PathRuleStore.get(player.getServer());
         UUID chipId = store == null ? null : installedChipId(store.deviceOf(player.getUUID()));
         PathRuleStore.ChipState chipState = pathStore == null || chipId == null
@@ -918,20 +1652,24 @@ public final class DiskRequestDispatcher {
         boolean autoCreate = pathStore == null || chipId == null || pathStore.autoCreateFolders(chipId);
         int revision = pathStore == null || chipId == null ? 0 : pathStore.revision(chipId);
         // 设备插槽每次一并回推：客户端靠它渲染开始菜单、并决定资源管理器按钮是否出现。
-        String device = store == null ? "" : store.deviceOf(player.getUUID()).encode(player.registryAccess());
-        if (payload == null) {
-            // 超过网络字符串预算时绝不发送半截/违规快照；空 payload 让客户端保留上一份镜像，
-            // 规则状态仍然照常下发，不能因为磁盘太大就把规则面板清空。
-            NetworkManager.sendToPlayer(DiskStatePacket.of("", device, rules, chipId,
-                    chipState.initialized(), chipState.initMode(), automatic, autoCreate, revision, false,
+        String encodedDevice = store == null ? "" : store.deviceOf(player.getUUID()).encode(player.registryAccess());
+        boolean cardTooLarge = payload == null;
+        boolean backpacksTooLarge = backpacks == null;
+        if (cardTooLarge || backpacksTooLarge) {
+            // 超过网络字符串预算时绝不发送半截/违规快照。只丢掉超限的那一部分，
+            // 另一部分仍然下发；空 payload 让客户端保留上一份磁盘镜像。
+            NetworkManager.sendToPlayer(DiskStatePacket.of(cardTooLarge ? "" : payload,
+                    encodedDevice, rules, chipId, chipState.initialized(), chipState.initMode(),
+                    automatic, autoCreate, revision, false,
                     "informationera.msg.disk_state_too_large", "",
-                    info.ticket, info.aliasCount, info.requestId), player);
+                    info.ticket, info.aliasCount, info.requestId,
+                    backpacksTooLarge ? "" : backpacks), player);
             return;
         }
-        NetworkManager.sendToPlayer(DiskStatePacket.of(payload, device, rules, chipId,
+        NetworkManager.sendToPlayer(DiskStatePacket.of(payload, encodedDevice, rules, chipId,
                 chipState.initialized(), chipState.initMode(), automatic, autoCreate, revision,
                 result.isOk(), result.messageKey(), result.arg(),
-                info.ticket, info.aliasCount, info.requestId), player);
+                info.ticket, info.aliasCount, info.requestId, backpacks), player);
     }
 
     private static List<String> tail(List<String> args) {

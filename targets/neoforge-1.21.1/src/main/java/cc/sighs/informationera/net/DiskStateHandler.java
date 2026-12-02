@@ -1,6 +1,7 @@
 package cc.sighs.informationera.net;
 
 import cc.sighs.informationera.client.DiskClient;
+import cc.sighs.informationera.client.DriveMount;
 import cc.sighs.informationera.client.PathRuleChipInitPrompt;
 import cc.sighs.informationera.client.PathRulesController;
 import cc.sighs.informationera.disk.DiskCodec;
@@ -8,16 +9,25 @@ import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.util.DeviceSlots;
 import net.minecraft.client.Minecraft;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 客户端侧的权威状态接收端。
  *
- * <p>服务端每次操作成功后都会推一份完整状态：磁盘镜像 + 设备插槽。这里解码成本地只读镜像，
- * 再交给 {@link DiskClient} 重建所有已打开窗口的视图。不做增量猜测，避免界面与服务端不一致。
+ * <p>服务端每次操作成功后都会推一份完整状态：储存卡磁盘镜像、背包磁盘镜像 + 设备插槽。
+ * 这里解码成本地只读镜像，再交给 {@link DiskClient} 重建所有已打开窗口的视图。不做增量猜测，
+ * 避免界面与服务端不一致。
  */
 public final class DiskStateHandler {
 
     /** 当前客户端持有的磁盘镜像；没插卡或从未收到过状态时为 null。 */
     private static volatile PlayerDisk mirror;
+    /** 当前客户端持有的背包磁盘镜像；未安装精妙背包或身上没有背包时为空。 */
+    private static volatile List<DriveMount> backpackDrives = List.of();
+    /** 上一份成功应用的载荷，用于跳过没有变化的周期刷新，避免每秒重建界面/清空选择。 */
+    private static volatile String lastBackpacks = "";
+    private static volatile String lastDevice = "";
     /** 当前客户端持有的设备插槽镜像（插卡区的卡 + 功能模块）。 */
     private static volatile DeviceSlots device = new DeviceSlots();
 
@@ -38,13 +48,13 @@ public final class DiskStateHandler {
             String payload = DiskPayload.decode(packet.payload());
             if (payload == null) {
                 // 损坏、截断或超限的快照不能覆盖上一份有效镜像，也不能让界面误以为已更新。
-                DiskClient.onStateUpdated(mirror, false,
+                DiskClient.onStateUpdated(mirror, backpackDrives, false,
                         "informationera.msg.disk_state_invalid", "");
                 return;
             }
             PlayerDisk decoded = DiskCodec.decode(payload);
             if (decoded == null && !payload.isEmpty()) {
-                DiskClient.onStateUpdated(mirror, false,
+                DiskClient.onStateUpdated(mirror, backpackDrives, false,
                         "informationera.msg.disk_state_invalid", "");
                 return;
             }
@@ -54,11 +64,31 @@ public final class DiskStateHandler {
                 // 没插卡：镜像清掉，界面不该还挂着上一张卡的内容。
                 mirror = null;
             }
+            List<BackpackPayload.Drive> backpacks = BackpackPayload.decode(packet.backpacks());
+            if (backpacks != null) {
+                List<DriveMount> mounts = new ArrayList<>(backpacks.size());
+                for (BackpackPayload.Drive drive : backpacks) {
+                    mounts.add(new DriveMount(drive.driveId(), drive.iconKey(),
+                            drive.displayName(), drive.disk(), true));
+                }
+                backpackDrives = List.copyOf(mounts);
+                boolean unchanged = packet.ok() && packet.payload().isEmpty()
+                        && packet.backpacks().equals(lastBackpacks)
+                        && packet.device().equals(lastDevice)
+                        && (device.card().isEmpty() || mirror != null);
+                lastBackpacks = packet.backpacks();
+                lastDevice = packet.device();
+                if (unchanged) {
+                    // 周期刷新没有变化：不重建视图，避免每秒清空选择/滚动位置。
+                    return;
+                }
+            }
             // 插着卡但 payload 为空 = 这只是一次设备状态查询，磁盘镜像保持不动。
-            DiskClient.onStateUpdated(mirror, packet.ok(), packet.messageKey(), packet.messageArg());
+            DiskClient.onStateUpdated(mirror, backpackDrives, packet.ok(), packet.messageKey(),
+                    packet.messageArg());
             DiskClient.onWithdrawPromptState(packet.withdrawRequestId(),
                     packet.withdrawTicket(), packet.withdrawAliasCount());
-            if (device.card().isEmpty()) {
+            if (!hasAnyDrive()) {
                 DiskClient.forgetWithdrawPrompt();
             }
         });
@@ -69,6 +99,11 @@ public final class DiskStateHandler {
         return mirror;
     }
 
+    /** 当前背包磁盘镜像（只读）。 */
+    public static List<DriveMount> backpackDrives() {
+        return backpackDrives;
+    }
+
     /** 设备插槽镜像：开始菜单据此渲染插卡区与功能模块区。 */
     public static DeviceSlots device() {
         return device;
@@ -77,6 +112,24 @@ public final class DiskStateHandler {
     /** 设备里是否插着储存卡：资源管理器按钮与开窗都看它。 */
     public static boolean cardInserted() {
         return !device.card().isEmpty();
+    }
+
+    /** 是否至少有一块盘可看（卡或背包）。 */
+    public static boolean hasAnyDrive() {
+        return cardInserted() || !backpackDrives.isEmpty();
+    }
+
+    /** 当前默认磁盘根（优先卡，其次第一只背包），用于没有显式目标时的落点。 */
+    public static String defaultDriveRootKey() {
+        if (cardInserted()) {
+            return cc.sighs.informationera.disk.DriveKey.rootKey(
+                    cc.sighs.informationera.disk.DriveKey.CARD);
+        }
+        if (!backpackDrives.isEmpty()) {
+            return cc.sighs.informationera.disk.DriveKey.rootKey(backpackDrives.get(0).id());
+        }
+        return cc.sighs.informationera.disk.DriveKey.rootKey(
+                cc.sighs.informationera.disk.DriveKey.CARD);
     }
 
     public static boolean pathRuleChipInserted() {

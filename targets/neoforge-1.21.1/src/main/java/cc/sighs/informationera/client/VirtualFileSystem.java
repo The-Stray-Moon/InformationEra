@@ -2,6 +2,7 @@ package cc.sighs.informationera.client;
 
 import cc.sighs.informationera.disk.DiskFile;
 import cc.sighs.informationera.disk.DiskFolder;
+import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.util.ItemStacks;
@@ -17,21 +18,41 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 资源管理器的客户端视图模型：把服务端的 {@link PlayerDisk} 投影成界面用的条目树。
+ * 资源管理器的客户端视图模型：把服务端的储存卡磁盘和若干精妙背包磁盘投影成界面用的条目树。
  *
  * <h2>这里没有任何写操作</h2>
  * 所有变更都必须发请求给服务端（见 {@link DiskClient}），服务端执行后回推新的权威状态，
  * 本类被整体重建。因此客户端不可能出现「本地改了但服务端没改」的不一致，也无法凭空造出物品。
  *
- * <h2>文件 = 物品的别名</h2>
- * 文件条目展示的数量来自 {@link PlayerDisk#quantityOf(ItemKey)}，所以同一种物品的多个文件
- * 天然共享同一个数值——任何一处的数量变化都会同时反映到全部文件上。
+ * <h2>多磁盘与节点 key</h2>
+ * 储存卡磁盘沿用裸节点 id（{@code r_root}、{@code recyclebin}），保证旧配置仍能打开；
+ * 每只背包磁盘使用稳定身份前缀（{@code bp:<uuid>:r_root}）。前缀只用于区分界面/网络节点，
+ * 磁盘内部的父子关系、文件夹名和物品数量仍由服务端那份布局决定。
  */
 public final class VirtualFileSystem {
 
+    /** 一块已挂载磁盘在视图里的投影。 */
+    private static final class Drive {
+        private final String id;
+        private final String name;
+        private final ItemKey iconKey;
+        private final PlayerDisk disk;
+        private final String prefix;
+        private final String rootKey;
+
+        private Drive(String id, String name, ItemKey iconKey, PlayerDisk disk) {
+            this.id = id;
+            this.name = name;
+            this.iconKey = iconKey;
+            this.disk = disk;
+            this.prefix = DriveKey.CARD.equals(id) ? "" : id + ":";
+            this.rootKey = prefix + DiskFolder.ROOT_ID;
+        }
+    }
+
     /** 一个界面条目：文件夹或物品文件。 */
     public static final class Entry {
-        /** 节点稳定 id；文件夹与文件共用同一命名空间。 */
+        /** 节点稳定 id；文件夹与文件共用同一命名空间（含磁盘前缀）。 */
         public final String id;
         public final String name;
         public final boolean folder;
@@ -61,13 +82,18 @@ public final class VirtualFileSystem {
         public final String recycleOrigin;
         /** 该节点当前被剪切，用于虚化显示。 */
         public final boolean cut;
+        /** 所属磁盘身份；卡为 {@code card}，背包为 {@code bp:<uuid>}。 */
+        public final String driveId;
+        /** 磁盘根条目才有：背包物品图标；储存卡盘为 null。 */
+        public final ItemKey driveItemKey;
 
         /** 兼容旧调用点：文件的「大小」语义现在就是数量。 */
         public final long size;
 
         private Entry(String id, String name, boolean folder, int childCount, long count, ItemKey itemKey,
                       String itemId, String type, String modified, String created, String author,
-                      String childKey, String parentFolderKey, String recycleOrigin, boolean cut) {
+                      String childKey, String parentFolderKey, String recycleOrigin, boolean cut,
+                      String driveId, ItemKey driveItemKey) {
             this.id = id;
             this.name = name;
             this.folder = folder;
@@ -83,12 +109,19 @@ public final class VirtualFileSystem {
             this.parentFolderKey = parentFolderKey;
             this.recycleOrigin = recycleOrigin;
             this.cut = cut;
+            this.driveId = driveId;
+            this.driveItemKey = driveItemKey;
             this.size = folder ? -1L : count;
             this.shortcutTargetKey = null;
         }
 
         public boolean isRecycleEntry() {
             return recycleOrigin != null;
+        }
+
+        /** 是否是某块磁盘的根（磁盘驱动器）。 */
+        public boolean isDriveRoot() {
+            return folder && DriveKey.isRootKey(childKey);
         }
     }
 
@@ -108,6 +141,7 @@ public final class VirtualFileSystem {
 
     private final Map<String, Folder> folders = new LinkedHashMap<>();
     private final Map<String, String> parents = new LinkedHashMap<>();
+    private final Map<String, Drive> drives = new LinkedHashMap<>();
     private final Set<String> cutIds = new HashSet<>();
     private String diskName = "";
     private int recycleCount;
@@ -115,37 +149,42 @@ public final class VirtualFileSystem {
     private VirtualFileSystem() {
     }
 
-    /** 空盘：服务端状态尚未到达时的初始视图。 */
+    /** 空盘：服务端状态尚未到达时的初始视图（只有「玩家名」这一层）。 */
     public static VirtualFileSystem create() {
         VirtualFileSystem fs = new VirtualFileSystem();
-        String diskLabel = FileExplorerText.t("informationera.fe.disk_unnamed");
         fs.addHost();
-        fs.folders.put(DiskFolder.ROOT_ID, new Folder(DiskFolder.ROOT_ID, diskLabel, DiskFolder.HOST_ID));
-        for (String id : DiskFolder.PRESET_IDS) {
-            String key = DiskFolder.presetTranslationKey(id);
-            fs.folders.put(id, new Folder(id, key == null ? id : FileExplorerText.t(key), DiskFolder.ROOT_ID));
-        }
-        fs.folders.put(DiskFolder.RECYCLE_ID,
-                new Folder(DiskFolder.RECYCLE_ID, FileExplorerText.t("informationera.fe.recycle_bin"), DiskFolder.ROOT_ID));
-        fs.attachRootToHost(diskLabel, DiskFolder.PRESET_IDS.length + 1);
         return fs;
     }
 
-    /** 建一个「玩家名」虚拟目录：它不在磁盘数据里，只是把磁盘挂在更上一层。 */
-    private void addHost() {
-        folders.put(DiskFolder.HOST_ID, new Folder(DiskFolder.HOST_ID, hostName(), null));
+    /** 从服务端镜像构建视图模型：储存卡磁盘 + 全部背包磁盘。 */
+    public static VirtualFileSystem project(PlayerDisk disk, List<DriveMount> backpackDrives,
+                                            HolderLookup.Provider registries, Set<String> cut) {
+        VirtualFileSystem fs = new VirtualFileSystem();
+        if (cut != null) {
+            fs.cutIds.addAll(cut);
+        }
+        fs.addHost();
+        if (disk != null) {
+            fs.attachCard(disk);
+        }
+        if (backpackDrives != null) {
+            for (DriveMount mount : backpackDrives) {
+                if (mount != null && mount.disk() != null) {
+                    fs.attachBackpack(mount);
+                }
+            }
+        }
+        return fs;
     }
 
-    /** 把磁盘根挂到玩家名目录下——界面上最上层是玩家名，进去才是磁盘。 */
-    private void attachRootToHost(String diskLabel, int childCount) {
-        Folder host = folders.get(DiskFolder.HOST_ID);
-        if (host == null) {
-            return;
-        }
-        host.entries.add(new Entry(DiskFolder.ROOT_ID, diskLabel, true, childCount, -1L, null, null,
-                FileExplorerText.t("informationera.fe.folder_type"), "", "", null,
-                DiskFolder.ROOT_ID, DiskFolder.HOST_ID, null, false));
-        parents.put(DiskFolder.ROOT_ID, DiskFolder.HOST_ID);
+    /** 兼容旧调用点：只有储存卡磁盘。 */
+    public static VirtualFileSystem project(PlayerDisk disk, HolderLookup.Provider registries, Set<String> cut) {
+        return project(disk, List.of(), registries, cut);
+    }
+
+    /** 建一个「玩家名」虚拟目录：它不在磁盘数据里，只是把各块磁盘挂在更上一层。 */
+    private void addHost() {
+        folders.put(DiskFolder.HOST_ID, new Folder(DiskFolder.HOST_ID, hostName(), null));
     }
 
     /** 最上层那个目录的名字就是玩家名。 */
@@ -154,61 +193,104 @@ public final class VirtualFileSystem {
         return mc.player == null ? "" : mc.player.getName().getString();
     }
 
-    /** 从服务端镜像构建视图模型。 */
-    public static VirtualFileSystem project(PlayerDisk disk, HolderLookup.Provider registries, Set<String> cut) {
-        VirtualFileSystem fs = new VirtualFileSystem();
-        if (disk == null) {
-            return create();
+    private void attachCard(PlayerDisk disk) {
+        String id = DriveKey.CARD;
+        String rootKey = DiskFolder.ROOT_ID;
+        String name = disk.root() == null ? disk.diskName() : disk.root().name();
+        Drive drive = new Drive(id, name, null, disk);
+        drives.put(id, drive);
+        diskName = name;
+        Folder host = folders.get(DiskFolder.HOST_ID);
+        if (host != null) {
+            host.entries.add(new Entry(rootKey, name, true,
+                    disk.root() == null ? 0 : disk.childrenOf(DiskFolder.ROOT_ID).size(),
+                    -1L, null, null, FileExplorerText.t("informationera.fe.disk_type"),
+                    "", "", null, rootKey, DiskFolder.HOST_ID, null, false, id, null));
+            parents.put(rootKey, DiskFolder.HOST_ID);
         }
-        fs.diskName = disk.diskName();
-        if (cut != null) {
-            fs.cutIds.addAll(cut);
+        projectDrive(drive, name);
+        recycleCount = disk.recycleCount();
+    }
+
+    private void attachBackpack(DriveMount mount) {
+        String id = mount.id();
+        String prefix = id + ":";
+        String rootKey = prefix + DiskFolder.ROOT_ID;
+        String name = clientDriveName(mount);
+        Drive drive = new Drive(id, name, mount.iconKey(), mount.disk());
+        drives.put(id, drive);
+        Folder host = folders.get(DiskFolder.HOST_ID);
+        if (host != null) {
+            host.entries.add(new Entry(rootKey, name, true,
+                    mount.disk().root() == null ? 0 : mount.disk().childrenOf(DiskFolder.ROOT_ID).size(),
+                    -1L, null, null, FileExplorerText.t("informationera.fe.drive_type"),
+                    "", "", null, rootKey, DiskFolder.HOST_ID, null, false, id, mount.iconKey()));
+            parents.put(rootKey, DiskFolder.HOST_ID);
         }
-        fs.addHost();
+        projectDrive(drive, name);
+    }
+
+    /** 背包磁盘的显示名优先用客户端语言重算（自定义名仍在物品组件里，两种语言下都正确）。 */
+    private static String clientDriveName(DriveMount mount) {
+        if (mount.iconKey() != null) {
+            HolderLookup.Provider registries = DiskClient.registryProvider();
+            if (registries == null) {
+                return mount.name() == null || mount.name().isBlank() ? mount.id() : mount.name();
+            }
+            ItemStack stack = ItemStacks.stackOf(mount.iconKey(), 1L, registries);
+            if (!stack.isEmpty()) {
+                String hover = stack.getHoverName().getString();
+                if (hover != null && !hover.isBlank()) {
+                    return hover;
+                }
+            }
+        }
+        return mount.name() == null || mount.name().isBlank() ? mount.id() : mount.name();
+    }
+
+    private void projectDrive(Drive drive, String rootName) {
+        PlayerDisk disk = drive.disk;
         DiskFolder root = disk.root();
         if (root != null) {
-            // 磁盘自己也是一层：名字是磁盘名，父级是玩家名目录。
-            fs.folders.put(root.id(), new Folder(root.id(), root.name(), DiskFolder.HOST_ID));
+            folders.put(drive.rootKey, new Folder(drive.rootKey, rootName, DiskFolder.HOST_ID));
         }
         for (DiskFolder folder : disk.allFolders()) {
             if (root != null && folder.id().equals(root.id())) {
                 continue;
             }
-            // 走 displayFolderName：预置分类文件夹按玩家语言显示。
-            fs.folders.put(folder.id(), new Folder(folder.id(), displayFolderName(folder), folder.parentId()));
+            String key = drive.prefix + folder.id();
+            String parentKey = folder.parentId() == null ? null : drive.prefix + folder.parentId();
+            folders.put(key, new Folder(key, displayFolderName(folder), parentKey));
         }
         for (DiskFolder folder : disk.allFolders()) {
-            Folder target = fs.folders.get(folder.id());
+            String folderKey = drive.prefix + folder.id();
+            Folder target = folders.get(folderKey);
             if (target == null) {
                 continue;
             }
             for (String childId : disk.childrenOf(folder.id())) {
-                fs.parents.put(childId, folder.id());
+                String childKey = drive.prefix + childId;
+                parents.put(childKey, folderKey);
                 DiskFile file = disk.file(childId);
                 if (file != null) {
-                    target.entries.add(fs.fileEntry(disk, file, registries, folder.id()));
+                    target.entries.add(fileEntry(disk, drive, file, folderKey));
                 } else {
                     DiskFolder child = disk.folder(childId);
                     if (child != null) {
-                        target.entries.add(fs.folderEntry(disk, child, folder.id()));
+                        target.entries.add(folderEntry(disk, drive, child, folderKey));
                     }
                 }
             }
         }
-        fs.recycleCount = disk.recycleCount();
-        if (root != null) {
-            // 最后把磁盘挂到玩家名目录下：界面上的层级就是「玩家名 → 磁盘 → 磁盘内容」。
-            fs.attachRootToHost(root.name(), disk.childrenOf(root.id()).size());
-        }
-        return fs;
     }
 
-    private Entry folderEntry(PlayerDisk disk, DiskFolder folder, String parentFolderKey) {
-        String origin = disk.isInRecycleBin(folder.id()) ? parents.get(folder.id()) : null;
-        return new Entry(folder.id(), displayFolderName(folder), true, disk.childrenOf(folder.id()).size(), -1L, null, null,
+    private Entry folderEntry(PlayerDisk disk, Drive drive, DiskFolder folder, String parentFolderKey) {
+        String key = drive.prefix + folder.id();
+        String origin = disk.isInRecycleBin(folder.id()) ? parents.get(key) : null;
+        return new Entry(key, displayFolderName(folder), true, disk.childrenOf(folder.id()).size(), -1L, null, null,
                 FileExplorerText.t("informationera.fe.folder_type"),
                 formatTime(folder.updatedAt()), formatTime(folder.createdAt()), null,
-                folder.id(), parentFolderKey, origin, cutIds.contains(folder.id()));
+                key, parentFolderKey, origin, cutIds.contains(key), drive.id, null);
     }
 
     /**
@@ -230,20 +312,29 @@ public final class VirtualFileSystem {
         return folder.name();
     }
 
-    private Entry fileEntry(PlayerDisk disk, DiskFile file, HolderLookup.Provider registries, String parentFolderKey) {
+    private Entry fileEntry(PlayerDisk disk, Drive drive, DiskFile file, String parentFolderKey) {
+        String key = drive.prefix + file.id();
         long count = disk.quantityOf(file.key());
-        String origin = disk.isInRecycleBin(file.id()) ? parents.get(file.id()) : null;
+        String origin = disk.isInRecycleBin(file.id()) ? parents.get(key) : null;
         // 名字直接来自磁盘：入库时就写的是物品的显示名，所以这里原样显示。
-        return new Entry(file.id(), file.name(), false, 0, count, file.key(),
+        return new Entry(key, file.name(), false, 0, count, file.key(),
                 file.key().itemId(),
                 FileExplorerText.t("informationera.fe.item_type"),
                 formatTime(file.updatedAt()), formatTime(file.createdAt()), null,
-                null, parentFolderKey, origin, cutIds.contains(file.id()));
+                null, parentFolderKey, origin, cutIds.contains(key), drive.id, null);
     }
 
     /** 展示用物品栈：数量已夹到堆叠上限，真实数量由 {@link #overlayTextOf} 呈现。 */
     public ItemStack iconStackOf(Entry entry, HolderLookup.Provider registries) {
-        if (entry == null || entry.folder || entry.itemKey == null) {
+        if (entry == null) {
+            return ItemStack.EMPTY;
+        }
+        if (entry.folder) {
+            ItemKey icon = entry.driveItemKey != null
+                    ? entry.driveItemKey : driveIconKeyOf(entry.childKey);
+            return icon == null ? ItemStack.EMPTY : ItemStacks.displayStackOf(icon, 1L, registries);
+        }
+        if (entry.itemKey == null) {
             return ItemStack.EMPTY;
         }
         // 0 库存的保留文件也要有图标，真实数量由角标显示为 0。
@@ -271,7 +362,13 @@ public final class VirtualFileSystem {
     }
 
     public String diskName() {
-        return diskName;
+        if (!diskName.isEmpty()) {
+            return diskName;
+        }
+        for (Drive drive : drives.values()) {
+            return drive.name;
+        }
+        return "";
     }
 
     public int recycleCount() {
@@ -286,6 +383,13 @@ public final class VirtualFileSystem {
                 root.name = name;
             }
             this.diskName = name;
+            Drive drive = drives.get(DriveKey.CARD);
+            if (drive != null) {
+                Folder mounted = folders.get(drive.rootKey);
+                if (mounted != null) {
+                    mounted.name = name;
+                }
+            }
         }
     }
 
@@ -306,12 +410,66 @@ public final class VirtualFileSystem {
         return false;
     }
 
-    /**
-     * {@code key} 是否就是 {@code ancestor} 或位于它的子树里。
-     *
-     * <p>文件夹 id 不是路径，不能靠字符串前缀判断；这里沿 parentKey 向上走，
-     * 并用 visited 防住异常数据造成的循环。
-     */
+    // ---------------------------------------------------------------- 多磁盘
+
+    /** 节点 key 所属磁盘身份。 */
+    public String driveIdOf(String key) {
+        return DriveKey.driveIdOf(key);
+    }
+
+    /** 某块磁盘的根 key；未知磁盘返回 null。 */
+    public String driveRootKey(String driveId) {
+        Drive drive = drives.get(driveId);
+        return drive == null ? null : drive.rootKey;
+    }
+
+    /** 节点所在磁盘的根 key；未知节点返回 null。 */
+    public String driveRootKeyOf(String key) {
+        Drive drive = drives.get(driveIdOf(key));
+        return drive == null ? null : drive.rootKey;
+    }
+
+    /** 节点所在磁盘的回收站 key。 */
+    public String recycleKeyOf(String key) {
+        Drive drive = drives.get(driveIdOf(key));
+        return drive == null ? null : drive.prefix + DiskFolder.RECYCLE_ID;
+    }
+
+    /** 是否是某块磁盘的根。 */
+    public boolean isDriveRoot(String key) {
+        Drive drive = drives.get(driveIdOf(key));
+        return drive != null && drive.rootKey.equals(key);
+    }
+
+    /** 磁盘根对应的背包物品图标；卡磁盘/普通子文件夹返回 null（沿用原图标）。 */
+    public ItemKey driveIconKeyOf(String key) {
+        Drive drive = drives.get(driveIdOf(key));
+        if (drive == null || drive.iconKey == null || !drive.rootKey.equals(key)) {
+            return null;
+        }
+        return drive.iconKey;
+    }
+
+    public String driveName(String driveId) {
+        Drive drive = drives.get(driveId);
+        return drive == null ? "" : drive.name;
+    }
+
+    /** 当前视图里所有磁盘的根 key。 */
+    public List<String> driveRoots() {
+        List<String> roots = new ArrayList<>();
+        for (Drive drive : drives.values()) {
+            roots.add(drive.rootKey);
+        }
+        return roots;
+    }
+
+    /** 当前节点所属磁盘的根；节点未知时返回 null。 */
+    public String activeRootKey(String key) {
+        return driveRootKeyOf(key);
+    }
+
+    /** {@code key} 是否就是 {@code ancestor} 或位于它的子树里。 */
     public boolean isWithin(String key, String ancestor) {
         if (key == null || ancestor == null) {
             return false;
@@ -450,9 +608,6 @@ public final class VirtualFileSystem {
         if (delta < 60_000L) {
             return FileExplorerText.t("informationera.fe.just_now");
         }
-        if (delta < 86_400_000L) {
-            return String.format(Locale.ROOT, "%1$tY-%1$tm-%1$td %1$tH:%1$tM", millis);
-        }
         return String.format(Locale.ROOT, "%1$tY-%1$tm-%1$td %1$tH:%1$tM", millis);
     }
 
@@ -461,15 +616,26 @@ public final class VirtualFileSystem {
     }
 
     /**
-     * 全盘物品条目（跳过回收站子树）。
-     *
-     * <p>路径规则不绑定当前目录：候选全集与命中预览都以整个磁盘为准。递归带访问集合与深度
-     * 上限，异常父链不会把界面拖死。
+     * 全盘物品条目（跳过回收站子树）。默认覆盖所有已挂载磁盘，仅供需要全视图的调用方；
+     * 资源管理器筛选和路径规则应分别使用当前盘/卡盘的重载。
      */
     public List<Entry> allFileEntries() {
         List<Entry> out = new ArrayList<>();
-        collectFiles(DiskFolder.ROOT_ID, out, new HashSet<>(), 0);
+        for (Drive drive : drives.values()) {
+            collectFiles(drive.rootKey, out, new HashSet<>(), 0);
+        }
         return out;
+    }
+
+    /** 从指定磁盘根开始的物品条目；用于资源管理器当前盘筛选和路径规则卡盘。 */
+    public List<Entry> allFileEntries(String rootKey) {
+        List<Entry> out = new ArrayList<>();
+        collectFiles(rootKey, out, new HashSet<>(), 0);
+        return out;
+    }
+
+    public List<Entry> allFileEntriesForDrive(String driveId) {
+        return allFileEntries(driveRootKey(driveId));
     }
 
     private void collectFiles(String folderKey, List<Entry> out, Set<String> visited, int depth) {
@@ -483,7 +649,7 @@ public final class VirtualFileSystem {
         for (Entry entry : folder.entries) {
             if (entry.folder) {
                 String child = entry.childKey != null ? entry.childKey : entry.id;
-                if (DiskFolder.RECYCLE_ID.equals(child)) {
+                if (DriveKey.isRecycleKey(child)) {
                     continue;
                 }
                 collectFiles(child, out, visited, depth + 1);

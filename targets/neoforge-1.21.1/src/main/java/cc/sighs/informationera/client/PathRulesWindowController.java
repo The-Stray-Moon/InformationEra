@@ -2295,7 +2295,11 @@ final class PathRulesWindowController {
 
     private List<VirtualFileSystem.Entry> allItems() {
         VirtualFileSystem fs = fs();
-        return fs == null ? List.of() : fs.allFileEntries();
+        if (fs == null) {
+            return List.of();
+        }
+        // 路径规则只作用于储存卡磁盘；背包盘的文件夹/物品不能当规则路径。
+        return fs.allFileEntriesForDrive(cc.sighs.informationera.disk.DriveKey.CARD);
     }
 
     private boolean usableFolder(String key) {
@@ -2304,6 +2308,10 @@ final class PathRulesWindowController {
             return false;
         }
         String normalized = "/".equals(key.trim()) ? DiskFolder.ROOT_ID : key.trim();
+        if (!cc.sighs.informationera.disk.DriveKey.CARD.equals(
+                fs.driveIdOf(normalized))) {
+            return false;
+        }
         if (DiskFolder.HOST_ID.equals(normalized) || DiskFolder.RECYCLE_ID.equals(normalized)) {
             return false;
         }
