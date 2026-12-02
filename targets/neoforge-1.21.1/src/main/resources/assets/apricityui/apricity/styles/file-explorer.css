@@ -2712,34 +2712,51 @@
 }
 
 .fe-ui .fe-cross-drive-dialog.modal {
+    width: 440px;
+    max-width: calc(100vw - 24px);
+}
+
+.fe-ui .fe-cross-alias-dialog.modal {
     width: 560px;
     max-width: calc(100vw - 24px);
 }
 
-.fe-cross-drive-message {
-    margin-bottom: 4px;
+.fe-cross-drive-body {
+    padding: 6px 16px 2px;
+}
+
+.fe-cross-batch-hint {
+    padding: 4px 2px 10px;
+    color: var(--ink);
+    font-size: var(--font-sm);
     line-height: 1.5;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+/* AUI 的 item 图标/数量装饰在独立 GUI item 层绘制；确认框打开时隐藏源 item 元素。 */
+.fe-ui .fe-cross-modal-open .fe-item item {
+    display: none;
+}
+
+.fe-cross-drive-value-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 2px;
 }
 
 .fe-cross-drive-scale {
-    margin: 2px 6px 10px;
+    margin: 2px 4px 0;
 }
 
-.fe-cross-drive-alias-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 8px 0 4px;
+.fe-cross-drive-actions.modal-footer,
+.fe-cross-alias-actions.modal-footer {
+    justify-content: flex-end;
 }
 
-.fe-cross-drive-warning {
-    margin-top: 6px;
-    color: var(--gold);
-    font-size: var(--font-sm);
-}
-
-.fe-cross-drive-warning:empty {
-    display: none;
+.fe-cross-alias-body {
+    padding: 8px 16px 2px;
+    line-height: 1.5;
 }
 
 .fe-ui .fe-properties-titlebar.modal-header,
@@ -2948,22 +2965,49 @@
     gap: 6px;
     padding: 0 8px;
     border-bottom: 3px solid var(--edge);
+    overflow: hidden;
+}
+
+.pr-toolbar-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.pr-toolbar-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .pr-auto-switch {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 0 4px;
+    gap: 4px;
+    padding: 0 2px;
     cursor: pointer;
+    white-space: nowrap;
 }
 
 .pr-auto-label {
-    max-width: 320px;
+    max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-sm);
+    font-size: 11px;
+}
+
+.pr-footer-switches {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: 10px;
 }
 
 .pr-primary {
@@ -3076,10 +3120,10 @@
 
 .pr-rule-row {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 7px;
-    padding: 7px 6px;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 6px;
     background: var(--canvas);
     border: 2px solid var(--edge);
     border-left: 5px solid transparent;
@@ -3105,17 +3149,37 @@
 }
 
 .pr-rule-row.pr-rule-root {
-    grid-template-columns: 26px minmax(0, 1fr) auto;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+}
+
+/* 两条固定规则只占一行：名称/优先级与磁盘/路径并排，说明留在右侧详情。 */
+.pr-rule-root .pr-rule-body,
+.pr-rule-special .pr-rule-body {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+.pr-rule-root .pr-rule-line,
+.pr-rule-special .pr-rule-line {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.pr-rule-root .pr-rule-meta,
+.pr-rule-special .pr-rule-meta {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .pr-rule-toggle {
-    margin-top: 3px;
+    margin-top: 0;
     width: 16px;
     height: 16px;
 }
 
 .pr-rule-lock {
-    margin-top: 2px;
+    margin-top: 0;
     text-align: center;
     font-size: 12px;
     color: var(--gold);
@@ -3125,10 +3189,19 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 1px;
+}
+
+.pr-rule-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
 }
 
 .pr-rule-name {
+    flex: 1 1 auto;
+    min-width: 0;
     color: #ffffff;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3138,10 +3211,19 @@
 .pr-rule-meta {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
     min-width: 0;
     color: var(--ink-muted);
-    font-size: 11px;
+    font-size: 10.5px;
+}
+
+.pr-rule-disk {
+    flex: 0 0 auto;
+    max-width: 44%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--gold);
 }
 
 .pr-rule-dest {
@@ -3151,9 +3233,33 @@
     white-space: nowrap;
 }
 
+.pr-rule-base {
+    flex: 0 0 auto;
+    color: var(--ink-muted);
+    white-space: nowrap;
+}
+
 .pr-rule-priority {
     flex: 0 0 auto;
+    margin-left: auto;
     color: var(--gold);
+    font-size: 10.5px;
+}
+
+.pr-rule-flag {
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--gold);
+}
+
+.pr-rule-flag-error {
+    background: var(--red);
+}
+
+.pr-rule-flag-warn {
+    background: var(--gold);
 }
 
 .pr-rule-summary {
@@ -3872,6 +3978,8 @@
 .fe-withdraw-alias-dialog,
 .fe-cross-drive-overlay,
 .fe-cross-drive-dialog,
+.fe-cross-alias-overlay,
+.fe-cross-alias-dialog,
 .pr-folder-overlay,
 .pr-folder-dialog,
 .fe-filter-dialog,

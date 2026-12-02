@@ -1,6 +1,7 @@
 package cc.sighs.informationera.disk;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,6 +20,18 @@ public final class CrossDriveTransfer {
 
     /** 票据有效期：足够玩家拖动滑条，又短到换盘后不会留下可复用的旧票据。 */
     public static final long TICKET_TTL_MILLIS = 45_000L;
+    /** 批量选择/枚举上限：确保一次确认的工作量可预测，且不会把请求包撑爆。 */
+    public static final int MAX_BATCH_SELECTIONS = 64;
+    public static final int MAX_BATCH_LINES = 128;
+    public static final int MAX_BATCH_NODES = 4096;
+
+    /** 复制/拆半：每种物品转移 {@code ceil(available/2)}，1 个也转移 1 个。 */
+    public static long copyHalf(long available) {
+        if (available <= 0L) {
+            return 0L;
+        }
+        return available / 2L + available % 2L;
+    }
 
     /** 确认时对源别名的处理。 */
     public enum Choice {
@@ -219,6 +232,226 @@ public final class CrossDriveTransfer {
             if (ticket != null && Objects.equals(ticket.token, token)) {
                 active.remove(playerId);
             }
+        }
+
+        public synchronized void forget(UUID playerId) {
+            if (playerId != null) {
+                active.remove(playerId);
+            }
+        }
+
+        public synchronized void clear() {
+            active.clear();
+        }
+
+        public synchronized int size() {
+            return active.size();
+        }
+    }
+
+    /** 批量转移中的一种物品；同一源的同一 ItemKey 只出现一次。 */
+    public static final class BatchLine {
+        private final String sourceFileId;
+        private final ItemKey key;
+        private final String displayName;
+        private final long available;
+        private final long planned;
+        private final int aliasCount;
+        private final String fingerprint;
+        private final List<String> targetPath;
+
+        public BatchLine(String sourceFileId, ItemKey key, String displayName, long available,
+                         long planned, int aliasCount, String fingerprint, List<String> targetPath) {
+            this.sourceFileId = sourceFileId == null ? "" : sourceFileId;
+            this.key = key;
+            this.displayName = displayName == null ? "" : displayName;
+            this.available = Math.max(0L, available);
+            this.planned = Math.max(0L, planned);
+            this.aliasCount = Math.max(0, aliasCount);
+            this.fingerprint = fingerprint == null ? "" : fingerprint;
+            this.targetPath = targetPath == null ? List.of() : List.copyOf(targetPath);
+        }
+
+        /** 代表文件；用于确认时重新校验源节点仍然存在。 */
+        public String sourceFileId() {
+            return sourceFileId;
+        }
+
+        public ItemKey key() {
+            return key;
+        }
+
+        public String displayName() {
+            return displayName;
+        }
+
+        /** 预检时源盘该物品的真实数量。 */
+        public long available() {
+            return available;
+        }
+
+        /** 计划转移数量：复制为 ceil(available/2)，剪切为 available。 */
+        public long planned() {
+            return planned;
+        }
+
+        public int aliasCount() {
+            return aliasCount;
+        }
+
+        public String fingerprint() {
+            return fingerprint;
+        }
+
+        /** 目标盘内从目标根开始的相对文件夹名链；空表示目标文件夹本身。 */
+        public List<String> targetPath() {
+            return targetPath;
+        }
+    }
+
+    /** 多选/文件夹整批预检票据。确认时一次性执行，不做逐项弹窗。 */
+    public static final class BatchTicket {
+        private final String token;
+        private final UUID playerId;
+        private final String sourceDrive;
+        private final String targetDrive;
+        private final String sourceStorageId;
+        private final String targetStorageId;
+        private final String sourceStorageKey;
+        private final String targetStorageKey;
+        private final String targetFolderId;
+        private final boolean copy;
+        private final List<String> selectedKeys;
+        private final String sourceTreeFingerprint;
+        private final List<BatchLine> lines;
+        private final long expiresAt;
+
+        private BatchTicket(String token, UUID playerId, String sourceDrive, String targetDrive,
+                            String sourceStorageId, String targetStorageId,
+                            String sourceStorageKey, String targetStorageKey,
+                            String targetFolderId, boolean copy, List<String> selectedKeys,
+                            String sourceTreeFingerprint, List<BatchLine> lines, long expiresAt) {
+            this.token = token;
+            this.playerId = playerId;
+            this.sourceDrive = sourceDrive;
+            this.targetDrive = targetDrive;
+            this.sourceStorageId = sourceStorageId == null ? "" : sourceStorageId;
+            this.targetStorageId = targetStorageId == null ? "" : targetStorageId;
+            this.sourceStorageKey = sourceStorageKey;
+            this.targetStorageKey = targetStorageKey;
+            this.targetFolderId = targetFolderId == null ? "" : targetFolderId;
+            this.copy = copy;
+            this.selectedKeys = selectedKeys == null ? List.of() : List.copyOf(selectedKeys);
+            this.sourceTreeFingerprint = sourceTreeFingerprint == null ? "" : sourceTreeFingerprint;
+            this.lines = lines == null ? List.of() : List.copyOf(lines);
+            this.expiresAt = expiresAt;
+        }
+
+        public String token() {
+            return token;
+        }
+
+        public UUID playerId() {
+            return playerId;
+        }
+
+        public String sourceDrive() {
+            return sourceDrive;
+        }
+
+        public String targetDrive() {
+            return targetDrive;
+        }
+
+        public String sourceStorageId() {
+            return sourceStorageId;
+        }
+
+        public String targetStorageId() {
+            return targetStorageId;
+        }
+
+        public String sourceStorageKey() {
+            return sourceStorageKey;
+        }
+
+        public String targetStorageKey() {
+            return targetStorageKey;
+        }
+
+        public String targetFolderId() {
+            return targetFolderId;
+        }
+
+        public boolean copy() {
+            return copy;
+        }
+
+        public List<String> selectedKeys() {
+            return selectedKeys;
+        }
+
+        public String sourceTreeFingerprint() {
+            return sourceTreeFingerprint;
+        }
+
+        public List<BatchLine> lines() {
+            return lines;
+        }
+
+        public long expiresAt() {
+            return expiresAt;
+        }
+
+        public boolean isExpired(long now) {
+            return now >= expiresAt;
+        }
+    }
+
+    /** 批量票据表；和单项票据一样每个玩家同时只保留一张。 */
+    public static final class BatchTickets {
+        private final Map<UUID, BatchTicket> active = new HashMap<>();
+
+        public synchronized BatchTicket issue(UUID playerId, String sourceDrive, String targetDrive,
+                                               String sourceStorageId, String targetStorageId,
+                                               String sourceStorageKey, String targetStorageKey,
+                                               String targetFolderId, boolean copy,
+                                               List<String> selectedKeys, String sourceTreeFingerprint,
+                                               List<BatchLine> lines, long now) {
+            if (playerId == null || sourceDrive == null || sourceDrive.isEmpty()
+                    || targetDrive == null || targetDrive.isEmpty()
+                    || sourceStorageKey == null || targetStorageKey == null
+                    || targetFolderId == null || targetFolderId.isEmpty()
+                    || selectedKeys == null || selectedKeys.isEmpty()
+                    || selectedKeys.size() > MAX_BATCH_SELECTIONS
+                    || lines == null || lines.size() > MAX_BATCH_LINES) {
+                return null;
+            }
+            BatchTicket ticket = new BatchTicket(UUID.randomUUID().toString(), playerId,
+                    sourceDrive, targetDrive, sourceStorageId, targetStorageId, sourceStorageKey,
+                    targetStorageKey, targetFolderId, copy, selectedKeys, sourceTreeFingerprint,
+                    lines, now + TICKET_TTL_MILLIS);
+            active.put(playerId, ticket);
+            return ticket;
+        }
+
+        public synchronized BatchTicket take(UUID playerId, String token, long now) {
+            if (playerId == null || token == null || token.isEmpty()) {
+                return null;
+            }
+            BatchTicket ticket = active.get(playerId);
+            if (ticket == null) {
+                return null;
+            }
+            if (ticket.isExpired(now)) {
+                active.remove(playerId);
+                return null;
+            }
+            if (!Objects.equals(ticket.token, token)) {
+                return null;
+            }
+            active.remove(playerId);
+            return ticket;
         }
 
         public synchronized void forget(UUID playerId) {

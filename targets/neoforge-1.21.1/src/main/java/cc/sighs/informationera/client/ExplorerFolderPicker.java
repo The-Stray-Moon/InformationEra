@@ -1,6 +1,7 @@
 package cc.sighs.informationera.client;
 
 import cc.sighs.informationera.disk.DiskFolder;
+import cc.sighs.informationera.disk.DriveKey;
 import com.sighs.apricityui.event.KeyEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
@@ -14,7 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import static cc.sighs.informationera.client.FileExplorerText.t;
 
@@ -35,7 +36,8 @@ final class ExplorerFolderPicker {
 
     private final Document document;
     private VirtualFileSystem fs;
-    private Consumer<String> onPick;
+    private BiConsumer<String, String> onPick;
+    private String diskId = DriveKey.CARD;
     private String selectedKey = DiskFolder.ROOT_ID;
     private String query = "";
     private final Set<String> expanded = new LinkedHashSet<>();
@@ -144,14 +146,21 @@ final class ExplorerFolderPicker {
         }
     }
 
-    /** 打开选择器；{@code currentKey} 非法（回收站、虚拟目录、已删除）时从根目录开始。 */
-    void open(VirtualFileSystem fs, String currentKey, Consumer<String> onPick) {
+    /**
+     * 打开选择器。
+     *
+     * @param diskId     当前规则绑定的磁盘身份；不可用时退回第一块可见磁盘，但不会自动改规则
+     * @param currentKey 当前目标文件夹 id（磁盘内部 id）
+     * @param onPick     回调参数为选中的 {@code (diskId, folderId)}
+     */
+    void open(VirtualFileSystem fs, String diskId, String currentKey, BiConsumer<String, String> onPick) {
         this.fs = fs == null ? VirtualFileSystem.create() : fs;
         this.onPick = onPick;
         this.query = "";
         this.expanded.clear();
         this.backStack.clear();
         this.forwardStack.clear();
+        this.diskId = resolveDisk(diskId);
         this.selectedKey = normalize(currentKey);
         expandAncestors();
         bind();
@@ -166,7 +175,7 @@ final class ExplorerFolderPicker {
         }
         Size viewport = document.getViewportSize();
         double width = Math.min(620, Math.max(360, viewport.width() - 80));
-        double height = Math.min(600, Math.max(300, viewport.height() - 120));
+        double height = Math.min(620, Math.max(320, viewport.height() - 120));
         dialog.setInlineStyleProperty("left", FileExplorerController.px(Math.max(8, (viewport.width() - width) / 2)));
         dialog.setInlineStyleProperty("top", FileExplorerController.px(Math.max(8, (viewport.height() - height) / 2)));
         dialog.setInlineStyleProperty("width", FileExplorerController.px(width));
@@ -222,10 +231,11 @@ final class ExplorerFolderPicker {
         if (onPick == null || selectedKey == null) {
             return;
         }
-        String picked = selectedKey;
-        Consumer<String> callback = onPick;
+        String picked = DriveKey.strip(selectedKey);
+        String pickedDisk = diskId;
+        BiConsumer<String, String> callback = onPick;
         close();
-        callback.accept(picked);
+        callback.accept(pickedDisk, picked);
     }
 
     private Element dialog() {
@@ -234,19 +244,52 @@ final class ExplorerFolderPicker {
 
     private String normalize(String key) {
         if (key == null || key.isBlank()) {
+            return rootKey(diskId);
+        }
+        String candidate = key.trim();
+        if (fs != null && !diskId.equals(fs.driveIdOf(candidate))) {
+            // 规则保存的是磁盘内部 id；界面/树使用带磁盘前缀的 key。
+            candidate = DriveKey.key(diskId, DriveKey.strip(candidate));
+        }
+        if (!usable(candidate)) {
+            return rootKey(diskId);
+        }
+        return candidate;
+    }
+
+    private String rootKey(String forDisk) {
+        if (fs == null) {
             return DiskFolder.ROOT_ID;
         }
-        if (!usable(key)) {
-            return DiskFolder.ROOT_ID;
+        String root = fs.driveRootKey(forDisk);
+        return root == null ? DiskFolder.ROOT_ID : root;
+    }
+
+    /** 当前磁盘不可用时退回第一块可见磁盘；只影响本次选择，不改写规则。 */
+    private String resolveDisk(String requested) {
+        if (fs == null) {
+            return DriveKey.CARD;
         }
-        return key;
+        if (requested != null && !requested.isBlank() && fs.driveRootKey(requested) != null) {
+            return requested;
+        }
+        for (String root : fs.driveRoots()) {
+            String drive = fs.driveIdOf(root);
+            if (drive != null) {
+                return drive;
+            }
+        }
+        return DriveKey.CARD;
     }
 
     private boolean usable(String key) {
-        if (key == null || DiskFolder.HOST_ID.equals(key) || DiskFolder.RECYCLE_ID.equals(key)) {
+        if (key == null || DiskFolder.HOST_ID.equals(key) || DriveKey.isRecycleKey(key)) {
             return false;
         }
         if (fs == null || fs.folder(key) == null) {
+            return false;
+        }
+        if (!diskId.equals(fs.driveIdOf(key))) {
             return false;
         }
         return !containsRecycle(key);
@@ -256,7 +299,7 @@ final class ExplorerFolderPicker {
         String cursor = key;
         Set<String> visited = new HashSet<>();
         while (cursor != null && visited.add(cursor)) {
-            if (DiskFolder.RECYCLE_ID.equals(cursor)) {
+            if (DriveKey.isRecycleKey(cursor)) {
                 return true;
             }
             VirtualFileSystem.Folder folder = fs.folder(cursor);
@@ -285,6 +328,7 @@ final class ExplorerFolderPicker {
         if (document == null) {
             return;
         }
+        renderDisks();
         renderBreadcrumb();
         renderTree();
         Element path = document.getElementById("pr-folder-path");
@@ -394,6 +438,81 @@ final class ExplorerFolderPicker {
         return tag.equals("input") || tag.equals("textarea") || tag.equals("select");
     }
 
+    /** 磁盘选择行：先选磁盘，再显示该盘目录树；切换磁盘不会把已选路径带到别的盘。 */
+    private void renderDisks() {
+        Element row = document.getElementById("pr-folder-disks");
+        if (row == null || fs == null) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        List<String> roots = new ArrayList<>(fs.driveRoots());
+        roots.sort((left, right) -> {
+            String leftDrive = fs.driveIdOf(left);
+            String rightDrive = fs.driveIdOf(right);
+            boolean leftCard = DriveKey.CARD.equals(leftDrive);
+            boolean rightCard = DriveKey.CARD.equals(rightDrive);
+            if (leftCard != rightCard) {
+                return leftCard ? -1 : 1;
+            }
+            return driveLabel(leftDrive).compareToIgnoreCase(driveLabel(rightDrive));
+        });
+        for (String root : roots) {
+            String drive = fs.driveIdOf(root);
+            if (drive == null) {
+                continue;
+            }
+            sb.append("<button class=\"pr-folder-disk button button-normal button-small")
+              .append(drive.equals(diskId) ? " active" : "")
+              .append("\" type=\"button\" data-disk=\"").append(FileExplorerController.escape(drive))
+              .append("\" role=\"option\" aria-selected=\"")
+              .append(drive.equals(diskId) ? "true" : "false").append("\">")
+              .append(FileExplorerController.escape(driveLabel(drive)))
+              .append("</button>");
+        }
+        row.setInnerHTML(sb.toString());
+        for (Element button : row.querySelectorAll("[data-disk]")) {
+            String drive = button.getAttribute("data-disk");
+            button.addEventListener("click", e -> {
+                e.stopPropagation();
+                if (drive != null) {
+                    selectDisk(drive);
+                }
+            });
+        }
+    }
+
+    private void selectDisk(String nextDisk) {
+        if (nextDisk == null || nextDisk.isBlank() || nextDisk.equals(diskId)) {
+            return;
+        }
+        String root = rootKey(nextDisk);
+        if (fs == null || fs.folder(root) == null) {
+            return;
+        }
+        diskId = nextDisk;
+        selectedKey = root;
+        expanded.clear();
+        expanded.add(root);
+        backStack.clear();
+        forwardStack.clear();
+        render();
+    }
+
+    private String driveLabel(String drive) {
+        if (fs == null || drive == null) {
+            return "";
+        }
+        String name = fs.driveName(drive);
+        if (name != null && !name.isBlank()) {
+            return name;
+        }
+        VirtualFileSystem.Folder root = fs.folder(fs.driveRootKey(drive));
+        if (root != null && root.name != null && !root.name.isBlank()) {
+            return root.name;
+        }
+        return DriveKey.CARD.equals(drive) ? t("informationera.fe.disk_type") : drive;
+    }
+
     private void renderBreadcrumb() {
         Element crumb = document.getElementById("pr-folder-crumb");
         if (crumb == null) {
@@ -430,7 +549,7 @@ final class ExplorerFolderPicker {
         }
         double scroll = tree.getScrollTop();
         StringBuilder sb = new StringBuilder();
-        appendNode(sb, DiskFolder.ROOT_ID, 0, query);
+        appendNode(sb, rootKey(diskId), 0, query);
         if (sb.length() == 0) {
             sb.append("<div class=\"pr-folder-empty\">").append(FileExplorerController.escape(t("informationera.rules.folder_no_match")))
               .append("</div>");
@@ -544,7 +663,7 @@ final class ExplorerFolderPicker {
                 continue;
             }
             String childKey = entry.childKey != null ? entry.childKey : entry.id;
-            if (DiskFolder.RECYCLE_ID.equals(childKey) || containsRecycle(childKey)) {
+            if (DriveKey.isRecycleKey(childKey) || containsRecycle(childKey)) {
                 continue;
             }
             result.add(entry);
@@ -555,18 +674,19 @@ final class ExplorerFolderPicker {
 
     private List<String> chain(String key) {
         List<String> chain = new ArrayList<>();
+        String stop = rootKey(diskId);
         String cursor = key;
         Set<String> visited = new HashSet<>();
         while (cursor != null && visited.add(cursor) && fs.folder(cursor) != null) {
             chain.add(0, cursor);
-            if (DiskFolder.ROOT_ID.equals(cursor)) {
+            if (cursor.equals(stop)) {
                 break;
             }
             VirtualFileSystem.Folder folder = fs.folder(cursor);
             cursor = folder == null ? null : folder.parentKey;
         }
         if (chain.isEmpty()) {
-            chain.add(DiskFolder.ROOT_ID);
+            chain.add(stop);
         }
         return chain;
     }

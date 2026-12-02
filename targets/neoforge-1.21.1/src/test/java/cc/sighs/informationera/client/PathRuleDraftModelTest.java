@@ -1,5 +1,6 @@
 package cc.sighs.informationera.client;
 
+import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.server.PathRule;
 import cc.sighs.informationera.server.PathRuleSpecial;
@@ -154,6 +155,22 @@ class PathRuleDraftModelTest {
         assertTrue(model.redo());
         assertFalse(model.autoCreateFolders());
         assertTrue(model.specialEnabled());
+    }
+
+    @Test
+    void setEnabledIsIdempotentAndUndoableForTheListCheckbox() {
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        model.add(template("A", "stone"), "blocks", 10);
+        model.markSaved(0);
+        assertFalse(model.canUndo());
+        assertTrue(model.setEnabled(0, true), "selecting the current value is accepted");
+        assertFalse(model.canUndo(), "a no-op selection must not add an undo step");
+
+        assertTrue(model.setEnabled(0, false));
+        assertFalse(model.rule(0).enabled);
+        assertTrue(model.canUndo());
+        assertTrue(model.undo());
+        assertTrue(model.rule(0).enabled);
     }
 
     @Test
@@ -370,5 +387,67 @@ class PathRuleDraftModelTest {
         model.updateTemplate(0, template("Renamed", "stone"));
         assertNotEquals(before, model.currentSignature(), "the name is part of the snapshot");
         assertTrue(PathRuleDraftModel.hasCondition(model.rule(0).template));
+    }
+
+    @Test
+    void diskSelectionIsPartOfTheDraftAndTheSignature() {
+        String bp = DiskId.backpack(UUID.fromString("44444444-5555-6666-7777-888888888888")).wire();
+        UUID chip = UUID.randomUUID();
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        PathRule boundRoot = new PathRule(PathRule.ROOT_ID, PathRuleStore.rootTemplate(), "food",
+                PathRuleStore.ROOT_PRIORITY, true, null, List.of("Food"), bp);
+        PathRule boundSpecial = new PathRule(PathRule.SPECIAL_ID, PathRuleStore.specialTemplate(), "/",
+                PathRuleStore.SPECIAL_PRIORITY, true,
+                new PathRuleSpecial(PathRuleSpecial.TAG, false), List.of(), bp);
+        PathRule bound = new PathRule("r1", PathRuleDraftModel.serverTemplate(template("Bound", "stone")),
+                "blocks", 5, true, null, List.of("Blocks"), bp);
+        load(model, chip, true, true, true, 3, "food",
+                List.of(bound, boundSpecial, boundRoot));
+
+        assertEquals(bp, model.rootDiskId());
+        assertEquals(bp, model.specialDiskId());
+        assertEquals(bp, model.rule(0).diskId);
+        assertFalse(model.isDirty());
+        assertEquals(bp, model.toServerRules().get(0).diskId());
+
+        model.markSaved(3);
+        model.setDestination(0, DiskId.CARD.wire(), "blocks", List.of());
+        assertTrue(model.isDirty(), "switching only the disk must still be a real change");
+        assertEquals(DiskId.CARD.wire(), model.rule(0).diskId);
+        assertTrue(model.undo());
+        assertEquals(bp, model.rule(0).diskId);
+        assertFalse(model.isDirty());
+
+        assertTrue(model.setSpecialDisk(DiskId.CARD.wire()));
+        assertTrue(model.isDirty());
+        assertTrue(model.undo());
+
+        model.setRootTarget(bp, "food", List.of("Food"));
+        assertFalse(model.isDirty());
+        model.setRootTarget(DiskId.CARD.wire(), "food", List.of("Food"));
+        assertTrue(model.isDirty());
+    }
+
+    @Test
+    void serverStateWithTheSameDiskContentIsNotTreatedAsDirtyOrConflicting() {
+        String bp = DiskId.backpack(UUID.fromString("55555555-6666-7777-8888-999999999999")).wire();
+        UUID chip = UUID.randomUUID();
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        List<PathRule> rules = List.of(
+                new PathRule("r1", PathRuleDraftModel.serverTemplate(template("Bound", "stone")),
+                        "blocks", 5, true, null, List.of("Blocks"), bp),
+                new PathRule(PathRule.SPECIAL_ID, PathRuleStore.specialTemplate(), "/",
+                        PathRuleStore.SPECIAL_PRIORITY, true,
+                        new PathRuleSpecial(PathRuleSpecial.TAG, false), List.of(), bp),
+                new PathRule(PathRule.ROOT_ID, PathRuleStore.rootTemplate(), "/",
+                        PathRuleStore.ROOT_PRIORITY, true, null, List.of(), bp));
+        load(model, chip, true, false, true, 1, "/", rules);
+
+        PathRuleDraftModel.Sync sync = model.serverState(chip, true, PathRuleSpecial.TAG,
+                false, true, 2, "/", rules, true);
+
+        assertEquals(PathRuleDraftModel.Sync.RELOADED, sync);
+        assertEquals(bp, model.rule(0).diskId);
+        assertFalse(model.isDirty());
     }
 }

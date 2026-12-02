@@ -32,7 +32,13 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -55,6 +61,8 @@ public final class DiskRequestDispatcher {
             new WithdrawAliasConfirmation.Tickets();
     private static final CrossDriveTransfer.Tickets CROSS_DRIVE_TICKETS =
             new CrossDriveTransfer.Tickets();
+    private static final CrossDriveTransfer.BatchTickets CROSS_DRIVE_BATCH_TICKETS =
+            new CrossDriveTransfer.BatchTickets();
 
     private DiskRequestDispatcher() {
     }
@@ -253,6 +261,12 @@ public final class DiskRequestDispatcher {
             return preflightCrossDrive(player, packet.kind() == RequestType.CROSS_DRIVE_TRANSFER,
                     args, info);
         }
+        if (packet.kind() == RequestType.CROSS_DRIVE_BATCH_COPY
+                || packet.kind() == RequestType.CROSS_DRIVE_BATCH_TRANSFER) {
+            info.noMutation = true;
+            return preflightCrossDriveBatch(player,
+                    packet.kind() == RequestType.CROSS_DRIVE_BATCH_TRANSFER, args, info);
+        }
         if (packet.kind() == RequestType.CROSS_DRIVE_CONFIRM) {
             return confirmCrossDrive(player, args, info);
         }
@@ -447,16 +461,46 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.no_disk");
         }
         pathStore.migrateLegacy(installed, player.getUUID());
-        PlayerDisk disk = resolveCardDisk(player);
-        if (disk == null) {
-            return OpResult.fail("informationera.msg.no_disk");
+        // 每条规则按自己绑定的稳定磁盘身份重新解析；不可用的盘返回 null，绝不改绑到卡或别的盘。
+        Map<String, DiskBackend> resolved = new HashMap<>();
+        java.util.function.Function<String, DiskBackend> backends = raw -> {
+            DiskId id = DiskId.parse(raw);
+            if (id == null) {
+                return null;
+            }
+            String key = id.wire();
+            if (resolved.containsKey(key)) {
+                return resolved.get(key);
+            }
+            DiskBackend backend = PlayerDiskService.resolve(player, id);
+            resolved.put(key, backend);
+            return backend;
+        };
+        java.util.function.Function<String, PlayerDisk> disks = raw -> {
+            DiskBackend backend = backends.apply(raw);
+            return backend == null ? null : backend.disk();
+        };
+        boolean filled = pathStore.fillPaths(installed, disks);
+        boolean saved = pathStore.update(installed, disks, parsed.enabled(), parsed.autoCreateFolders(),
+                parsed.revision(), parsed.rootDiskId(), parsed.rootDestination(), parsed.rootPath(),
+                parsed.specialEnabled(), parsed.specialMode(),
+                parsed.specialUseAutoCategorizationFolder(), parsed.specialDiskId(), parsed.rules());
+        if (!saved) {
+            if (filled) {
+                for (DiskBackend backend : resolved.values()) {
+                    if (backend != null) {
+                        backend.save();
+                    }
+                }
+            }
+            return OpResult.fail("informationera.msg.rules_rejected");
         }
-        pathStore.fillPaths(installed, disk);
-        return pathStore.update(installed, disk, parsed.enabled(), parsed.autoCreateFolders(),
-                parsed.revision(), parsed.rootDestination(), parsed.rootPath(), parsed.specialEnabled(),
-                parsed.specialMode(), parsed.specialUseAutoCategorizationFolder(), parsed.rules())
-                ? OpResult.ok("informationera.msg.rules_saved")
-                : OpResult.fail("informationera.msg.rules_rejected");
+        for (DiskBackend backend : resolved.values()) {
+            if (backend != null) {
+                backend.save();
+            }
+        }
+        return OpResult.ok("informationera.msg.rules_saved");
     }
 
     /**
@@ -1377,6 +1421,7 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.cross_drive_nesting");
         }
 
+        CROSS_DRIVE_BATCH_TICKETS.forget(player.getUUID());
         CrossDriveTransfer.Ticket ticket = CROSS_DRIVE_TICKETS.issue(player.getUUID(),
                 sourceDrive, targetDrive, source.ticketStorageId(), target.ticketStorageId(),
                 sourceStorageKey, targetStorageKey, sourceFolderId, targetFolderId, sourceFileId,
@@ -1391,6 +1436,420 @@ public final class DiskRequestDispatcher {
     }
 
     /**
+     * 多选/文件夹整批预检：服务端重新枚举真实子树，按源盘 + ItemKey 去重，只签发票据。
+     *
+     * <p>复制只保留目标盘真实数量为 0 的种类，每种计划 {@code ceil(n/2)}；剪切/拖动
+     * 请求全部数量，不因目标已有而跳过。文件夹会按相对目录链重新创建目标文件夹，
+     * 但这里不写入任何布局或库存。
+     */
+    private static OpResult preflightCrossDriveBatch(ServerPlayer player, boolean transferAll,
+                                                     List<String> args, ReplyInfo info) {
+        String requestId = arg(args, 3, "");
+        info.crossRequestId = requestId;
+        String sourceDrive = PlayerDiskService.normalizeDriveId(arg(args, 0, ""));
+        String targetDrive = PlayerDiskService.normalizeDriveId(arg(args, 1, ""));
+        String targetFolderKey = arg(args, 2, DriveKey.rootKey(targetDrive == null
+                ? DriveKey.CARD : targetDrive));
+        if (requestId.isEmpty() || sourceDrive == null || targetDrive == null
+                || args.size() <= 5) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+        if (sourceDrive.equals(targetDrive)) {
+            return OpResult.fail("informationera.msg.cross_drive_same_disk");
+        }
+        if (!targetDrive.equals(PlayerDiskService.normalizeDriveId(targetFolderKey))) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+        DiskBackend source = PlayerDiskService.resolveByDriveKey(player, sourceDrive);
+        DiskBackend target = PlayerDiskService.resolveByDriveKey(player, targetDrive);
+        if (source == null) {
+            return missing(sourceDrive);
+        }
+        if (target == null) {
+            return missing(targetDrive);
+        }
+        if (source.driveId().equals(target.driveId())) {
+            return OpResult.fail("informationera.msg.cross_drive_same_disk");
+        }
+        String sourceStorageKey = source.storageKey();
+        String targetStorageKey = target.storageKey();
+        if (sourceStorageKey == null || targetStorageKey == null) {
+            return OpResult.fail("informationera.msg.cross_drive_unknown_identity");
+        }
+        if (intersects(source.storageIdentities(), target.storageIdentities())) {
+            return OpResult.fail("informationera.msg.cross_drive_same_storage");
+        }
+
+        Set<String> selectedIds = new LinkedHashSet<>();
+        for (int i = 5; i < args.size(); i++) {
+            String raw = arg(args, i, "");
+            if (raw.isBlank()) {
+                continue;
+            }
+            if (!sourceDrive.equals(PlayerDiskService.normalizeDriveId(raw))) {
+                return OpResult.fail("informationera.msg.cross_drive_invalid");
+            }
+            selectedIds.add(DriveKey.strip(raw));
+            if (selectedIds.size() > CrossDriveTransfer.MAX_BATCH_SELECTIONS) {
+                return OpResult.fail("informationera.msg.cross_drive_too_many");
+            }
+        }
+        if (selectedIds.isEmpty()) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+        BatchSourceScan scan = scanBatchSource(source.disk(), new ArrayList<>(selectedIds));
+        if (scan == null) {
+            return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+
+        String targetFolderId = DriveKey.strip(targetFolderKey);
+        DiskFolder targetFolder = target.disk().folder(targetFolderId);
+        if (targetFolder == null || targetFolder.isRecycleBin()
+                || target.disk().isInRecycleBin(targetFolderId)) {
+            return OpResult.fail("informationera.msg.cross_drive_target_invalid");
+        }
+
+        Map<ItemKey, CrossDriveTransfer.BatchLine> lines = new LinkedHashMap<>();
+        Set<ItemKey> seenKinds = new HashSet<>();
+        int existingKinds = 0;
+        long plannedTotal = 0L;
+        long availableTotal = 0L;
+        for (BatchSourceFile sourceFile : scan.files()) {
+            ItemKey key = sourceFile.key();
+            if (!seenKinds.add(key)) {
+                continue;
+            }
+            long available = realQuantity(source, key);
+            if (available < 0L) {
+                return OpResult.fail("informationera.msg.cross_drive_unknown_identity");
+            }
+            if (available <= 0L) {
+                continue;
+            }
+            long targetHas = realQuantity(target, key);
+            if (targetHas < 0L) {
+                return OpResult.fail("informationera.msg.cross_drive_unknown_identity");
+            }
+            if (!transferAll && targetHas > 0L) {
+                existingKinds++;
+                continue;
+            }
+            long planned = transferAll ? available : CrossDriveTransfer.copyHalf(available);
+            if (lines.size() >= CrossDriveTransfer.MAX_BATCH_LINES) {
+                return OpResult.fail("informationera.msg.cross_drive_too_many");
+            }
+            ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
+            if (probe.isEmpty()) {
+                return OpResult.fail("informationera.msg.unknown_item", key.itemId());
+            }
+            if (!target.allowsDeposit(player, probe)) {
+                return OpResult.fail("informationera.msg.cross_drive_nesting");
+            }
+            lines.put(key, new CrossDriveTransfer.BatchLine(sourceFile.fileId(), key,
+                    sourceFile.name(), available, planned, source.disk().aliasCount(key),
+                    source.disk().aliasFingerprint(key), sourceFile.targetPath()));
+            plannedTotal = saturatingAdd(plannedTotal, planned);
+            availableTotal = saturatingAdd(availableTotal, available);
+        }
+
+        CROSS_DRIVE_TICKETS.forget(player.getUUID());
+        CrossDriveTransfer.BatchTicket ticket = CROSS_DRIVE_BATCH_TICKETS.issue(
+                player.getUUID(), sourceDrive, targetDrive, source.ticketStorageId(),
+                target.ticketStorageId(), sourceStorageKey, targetStorageKey, targetFolderId,
+                !transferAll, new ArrayList<>(selectedIds), scan.fingerprint(),
+                new ArrayList<>(lines.values()), System.currentTimeMillis());
+        if (ticket == null) {
+            return OpResult.fail("informationera.msg.internal_error");
+        }
+        info.crossTicket = ticket.token();
+        info.crossPlan = "b1|" + (transferAll ? 0 : 1) + "|" + lines.size() + "|"
+                + existingKinds + "|" + plannedTotal + "|" + availableTotal + "|"
+                + scan.files().size();
+        return OpResult.ok("");
+    }
+
+    private static CrossDriveTransfer.BatchTicket takeBatchTicket(UUID playerId, String token) {
+        return CROSS_DRIVE_BATCH_TICKETS.take(playerId, token, System.currentTimeMillis());
+    }
+
+    private static OpResult confirmCrossDriveBatch(ServerPlayer player,
+                                                   CrossDriveTransfer.BatchTicket ticket,
+                                                   CrossDriveTransfer.Choice choice,
+                                                   ReplyInfo info) {
+        if (choice == CrossDriveTransfer.Choice.CANCEL) {
+            info.noMutation = true;
+            return OpResult.ok("");
+        }
+        DiskBackend source = PlayerDiskService.resolveByDriveKey(player, ticket.sourceDrive());
+        DiskBackend target = PlayerDiskService.resolveByDriveKey(player, ticket.targetDrive());
+        if (source == null || target == null
+                || !source.matchesTicketStorage(ticket.sourceStorageId())
+                || !target.matchesTicketStorage(ticket.targetStorageId())) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+        if (source.driveId().equals(target.driveId())) {
+            return OpResult.fail("informationera.msg.cross_drive_same_disk");
+        }
+        String sourceStorageKey = source.storageKey();
+        String targetStorageKey = target.storageKey();
+        if (sourceStorageKey == null || targetStorageKey == null
+                || !sourceStorageKey.equals(ticket.sourceStorageKey())
+                || !targetStorageKey.equals(ticket.targetStorageKey())
+                || intersects(source.storageIdentities(), target.storageIdentities())) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_invalid");
+        }
+        DiskFolder targetFolder = target.disk().folder(ticket.targetFolderId());
+        if (targetFolder == null || targetFolder.isRecycleBin()
+                || target.disk().isInRecycleBin(ticket.targetFolderId())) {
+            return OpResult.fail("informationera.msg.cross_drive_target_invalid");
+        }
+        BatchSourceScan scan = scanBatchSource(source.disk(), ticket.selectedKeys());
+        if (scan == null || !scan.fingerprint().equals(ticket.sourceTreeFingerprint())) {
+            return OpResult.fail("informationera.msg.cross_drive_ticket_stale");
+        }
+        for (CrossDriveTransfer.BatchLine line : ticket.lines()) {
+            DiskFile file = source.disk().file(line.sourceFileId());
+            if (file == null || !file.key().equals(line.key())) {
+                return OpResult.fail("informationera.msg.cross_drive_ticket_stale");
+            }
+            long available = realQuantity(source, line.key());
+            if (available != line.available()
+                    || source.disk().aliasCount(line.key()) != line.aliasCount()
+                    || !source.disk().aliasFingerprint(line.key()).equals(line.fingerprint())) {
+                return OpResult.fail("informationera.msg.cross_drive_ticket_stale");
+            }
+        }
+
+        long remainingCapacity = target.hasItemHandler()
+                ? Long.MAX_VALUE
+                : Math.max(0L, cardCapacity(player) - target.disk().totalQuantity());
+        long totalAccepted = 0L;
+        long totalPlanned = 0L;
+        int acceptedKinds = 0;
+        int skippedExisting = 0;
+        boolean capacityBlocked = false;
+        for (CrossDriveTransfer.BatchLine line : ticket.lines()) {
+            if (ticket.copy()) {
+                long targetHas = realQuantity(target, line.key());
+                if (targetHas < 0L) {
+                    continue;
+                }
+                if (targetHas > 0L) {
+                    skippedExisting++;
+                    continue;
+                }
+            }
+            long desired = line.planned();
+            if (remainingCapacity != Long.MAX_VALUE) {
+                desired = Math.min(desired, remainingCapacity);
+            }
+            if (desired <= 0L) {
+                if (remainingCapacity != Long.MAX_VALUE && remainingCapacity <= 0L) {
+                    capacityBlocked = true;
+                }
+                continue;
+            }
+            totalPlanned = saturatingAdd(totalPlanned, desired);
+            PlayerDisk.Snapshot targetSnapshot = target.snapshot();
+            String folderId = ensureBatchTargetPath(target.disk(), ticket.targetFolderId(),
+                    line.targetPath());
+            if (folderId == null) {
+                target.restore(targetSnapshot);
+                continue;
+            }
+            long accepted;
+            try {
+                accepted = target.insert(line.key(), desired, line.displayName(), folderId);
+            } catch (RuntimeException | LinkageError failure) {
+                target.restore(targetSnapshot);
+                continue;
+            }
+            if (accepted <= 0L) {
+                target.restore(targetSnapshot);
+                continue;
+            }
+            PlayerDisk.Snapshot sourceSnapshot = source.snapshot();
+            ItemStack removed = ItemStack.EMPTY;
+            long actual = accepted;
+            if (source.hasItemHandler()) {
+                try {
+                    removed = source.extractRaw(line.key(), accepted);
+                } catch (RuntimeException | LinkageError failure) {
+                    rollbackTarget(target, targetSnapshot, line.key(), accepted);
+                    source.restore(sourceSnapshot);
+                    continue;
+                }
+                actual = removed.getCount();
+                if (actual <= 0L) {
+                    rollbackTarget(target, targetSnapshot, line.key(), accepted);
+                    source.restore(sourceSnapshot);
+                    continue;
+                }
+                if (actual < accepted) {
+                    target.restore(targetSnapshot);
+                    if (target.hasItemHandler()) {
+                        target.discard(line.key(), accepted - actual);
+                    }
+                    target.disk().deposit(folderId, line.key(), actual, line.displayName());
+                    accepted = actual;
+                }
+            }
+            long withdrawn;
+            try {
+                withdrawn = source.disk().withdraw(line.key(), actual);
+            } catch (RuntimeException failure) {
+                withdrawn = 0L;
+            }
+            if (withdrawn != actual) {
+                source.restore(sourceSnapshot);
+                if (source.hasItemHandler() && !removed.isEmpty()) {
+                    source.reinsert(removed);
+                }
+                rollbackTarget(target, targetSnapshot, line.key(), accepted);
+                continue;
+            }
+            source.save();
+            target.save();
+            totalAccepted = saturatingAdd(totalAccepted, actual);
+            acceptedKinds++;
+            if (remainingCapacity != Long.MAX_VALUE) {
+                remainingCapacity = Math.max(0L, remainingCapacity - actual);
+            }
+        }
+        if (totalAccepted <= 0L) {
+            info.noMutation = true;
+            if (capacityBlocked) {
+                return OpResult.fail("informationera.msg.disk_target_full");
+            }
+            return OpResult.ok("informationera.msg.cross_drive_batch_none");
+        }
+        if (totalAccepted < totalPlanned) {
+            return OpResult.ok("informationera.msg.cross_drive_batch_partial",
+                    totalAccepted + "|" + totalPlanned);
+        }
+        return OpResult.ok("informationera.msg.cross_drive_batch_transferred",
+                totalAccepted + "|" + acceptedKinds);
+    }
+
+    record BatchSourceFile(String fileId, ItemKey key, String name,
+                           List<String> targetPath) {
+    }
+
+    record BatchSourceScan(List<BatchSourceFile> files, String fingerprint) {
+    }
+
+    static BatchSourceScan scanBatchSource(PlayerDisk disk, List<String> selectedIds) {
+        List<BatchSourceFile> files = new ArrayList<>();
+        Set<String> seenFiles = new HashSet<>();
+        List<String> fingerprintIds = new ArrayList<>();
+        int[] budget = new int[]{0};
+        for (String id : selectedIds) {
+            if (!scanBatchNode(disk, id, List.of(), files, seenFiles, fingerprintIds, budget)) {
+                return null;
+            }
+        }
+        fingerprintIds.sort(String::compareTo);
+        return new BatchSourceScan(List.copyOf(files),
+                String.join("\u001f", fingerprintIds));
+    }
+
+    private static boolean scanBatchNode(PlayerDisk disk, String id, List<String> path,
+                                         List<BatchSourceFile> files, Set<String> seenFiles,
+                                         List<String> fingerprintIds, int[] budget) {
+        if (id == null || id.isBlank() || ++budget[0] > CrossDriveTransfer.MAX_BATCH_NODES
+                || DiskFolder.RECYCLE_ID.equals(id) || disk.isInRecycleBin(id)) {
+            return false;
+        }
+        DiskFolder folder = disk.folder(id);
+        if (folder != null) {
+            List<String> nextPath = path;
+            if (!DiskFolder.ROOT_ID.equals(id)) {
+                String name = folder.name();
+                if (name == null || name.isBlank() || ".".equals(name) || "..".equals(name)) {
+                    return false;
+                }
+                nextPath = appendPath(path, name);
+                if (nextPath.size() > 32) {
+                    return false;
+                }
+            }
+            for (String child : disk.childrenOf(id)) {
+                if (DiskFolder.RECYCLE_ID.equals(child) || disk.isInRecycleBin(child)) {
+                    continue;
+                }
+                if (!scanBatchNode(disk, child, nextPath, files, seenFiles, fingerprintIds, budget)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        DiskFile file = disk.file(id);
+        if (file == null) {
+            return false;
+        }
+        if (seenFiles.add(id)) {
+            files.add(new BatchSourceFile(id, file.key(), file.name(), List.copyOf(path)));
+            fingerprintIds.add(id + "\u001e" + String.join("/", path));
+        }
+        return true;
+    }
+
+    private static List<String> appendPath(List<String> path, String name) {
+        List<String> result = new ArrayList<>(path.size() + 1);
+        result.addAll(path);
+        result.add(name);
+        return result;
+    }
+
+    private static long realQuantity(DiskBackend backend, ItemKey key) {
+        if (backend == null || key == null) {
+            return -1L;
+        }
+        try {
+            return backend.hasItemHandler()
+                    ? backend.count(key) : backend.disk().quantityOf(key);
+        } catch (RuntimeException | LinkageError failure) {
+            return -1L;
+        }
+    }
+
+    private static long saturatingAdd(long current, long amount) {
+        if (amount <= 0L) {
+            return current;
+        }
+        return current > Long.MAX_VALUE - amount ? Long.MAX_VALUE : current + amount;
+    }
+
+    private static String ensureBatchTargetPath(PlayerDisk disk, String base, List<String> path) {
+        if (disk == null || base == null || path == null) {
+            return null;
+        }
+        String current = base;
+        if (disk.folder(current) == null) {
+            return null;
+        }
+        for (String name : path) {
+            if (name == null || name.isBlank() || ".".equals(name) || "..".equals(name)
+                    || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
+                return null;
+            }
+            String child = PathRuleRouter.findChildFolder(disk, current, name);
+            if (child == null) {
+                OpResult created = disk.createFolder(current, name);
+                if (!created.isOk()) {
+                    return null;
+                }
+                child = PathRuleRouter.findChildFolder(disk, current, name);
+                if (child == null) {
+                    return null;
+                }
+            }
+            current = child;
+        }
+        return current;
+    }
+
+    /**
      * 确认跨盘票据。数量与别名选择由客户端提交，但每个字段都按票据快照重新校验；
      * 任何过期、换盘、换文件、数量/别名变化、目标容量变化都不会写入。
      *
@@ -1402,6 +1861,10 @@ public final class DiskRequestDispatcher {
         CrossDriveTransfer.Choice choice = parseCrossChoice(arg(args, 2, ""));
         if (choice == null) {
             return OpResult.fail("informationera.msg.cross_drive_invalid");
+        }
+        CrossDriveTransfer.BatchTicket batch = takeBatchTicket(player.getUUID(), token);
+        if (batch != null) {
+            return confirmCrossDriveBatch(player, batch, choice, info);
         }
         CrossDriveTransfer.Ticket ticket = CROSS_DRIVE_TICKETS.take(player.getUUID(), token,
                 System.currentTimeMillis());
@@ -1845,12 +2308,14 @@ public final class DiskRequestDispatcher {
         if (player != null) {
             WITHDRAW_TICKETS.forget(player.getUUID());
             CROSS_DRIVE_TICKETS.forget(player.getUUID());
+            CROSS_DRIVE_BATCH_TICKETS.forget(player.getUUID());
         }
     }
 
     public static void clearWithdrawTickets() {
         WITHDRAW_TICKETS.clear();
         CROSS_DRIVE_TICKETS.clear();
+        CROSS_DRIVE_BATCH_TICKETS.clear();
     }
 
     // ---------------------------------------------------------------- 工具

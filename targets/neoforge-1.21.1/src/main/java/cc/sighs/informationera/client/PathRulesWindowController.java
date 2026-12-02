@@ -1,7 +1,8 @@
 package cc.sighs.informationera.client;
 
+import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.disk.DiskFolder;
-import cc.sighs.informationera.net.DiskStateHandler;
+import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.server.PathRule;
 import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
@@ -394,8 +395,16 @@ final class PathRulesWindowController {
         setText("pr-save-label", t("informationera.rules.save"));
         setText("pr-cancel-label", t("informationera.rules.discard"));
         setText("pr-list-title", t("informationera.rules.list_title"));
-        setText("pr-automatic-label", t("informationera.rules.automatic"));
-        setText("pr-auto-create-label", t("informationera.rules.auto_create"));
+        setText("pr-automatic-label", t("informationera.rules.automatic_short"));
+        setText("pr-auto-create-label", t("informationera.rules.auto_create_short"));
+        Element automaticSwitch = document.getElementById("pr-automatic");
+        if (automaticSwitch != null) {
+            automaticSwitch.setAttribute("title", t("informationera.rules.automatic"));
+        }
+        Element autoCreateSwitch = document.getElementById("pr-auto-create");
+        if (autoCreateSwitch != null) {
+            autoCreateSwitch.setAttribute("title", t("informationera.rules.auto_create"));
+        }
         setText("pr-chip-label", t("informationera.rules.chip_label"));
         setText("pr-init-title", t("informationera.rules.init_title"));
         setText("pr-init-desc", t("informationera.rules.init_desc"));
@@ -860,6 +869,14 @@ final class PathRulesWindowController {
         }
     }
 
+    /** 列表里的启用状态：复用项目/AUI 的 checkbox 外观，单击勾选/取消。 */
+    private void appendRuleStateCheckbox(StringBuilder sb, String dataAttribute, boolean enabled) {
+        sb.append("<span class=\"pr-rule-check checkbox").append(enabled ? " on" : "")
+          .append("\" ").append(dataAttribute).append(" role=\"checkbox\" aria-checked=\"")
+          .append(enabled ? "true" : "false").append("\" title=\"")
+          .append(escape(t("informationera.rules.enable_tooltip"))).append("\"></span>");
+    }
+
     private void appendRuleRow(StringBuilder sb, int index) {
         PathRuleDraftModel.Rule rule = model.rule(index);
         if (rule == null) {
@@ -868,50 +885,33 @@ final class PathRulesWindowController {
         boolean invalid = !ruleDestinationUsable(rule)
                 || rule.template.name.isBlank()
                 || !PathRuleDraftModel.hasCondition(rule.template);
-        boolean missingButRecoverable = !usableFolder(rule.destination)
+        boolean missingButRecoverable = diskAvailable(rule.diskId)
+                && !usableFolder(rule.diskId, rule.destination)
                 && !rule.destinationPath.isEmpty();
-        boolean duplicatePriority = model.hasDuplicatePriority(index);
-        boolean shadowed = model.hasShadowingRule(index);
         sb.append("<div class=\"pr-rule-row").append(index == selected ? " selected" : "")
           .append(rule.enabled ? " enabled" : " disabled")
           .append(invalid ? " invalid" : "")
-          .append("\" data-index=\"").append(index).append("\" role=\"option\" tabindex=\"0\">");
-        sb.append("<span class=\"pr-rule-toggle switch").append(rule.enabled ? " on" : "")
-          .append("\" data-toggle=\"").append(index).append("\" role=\"switch\" aria-checked=\"")
-          .append(rule.enabled ? "true" : "false").append("\" title=\"")
-          .append(escape(t(rule.enabled ? "informationera.rules.disable_tooltip" : "informationera.rules.enable_tooltip")))
-          .append("\"></span>");
+          .append("\" data-index=\"").append(index).append("\" role=\"option\" tabindex=\"0\" title=\"")
+          .append(escape(rule.template.name)).append("\">");
+        appendRuleStateCheckbox(sb, "data-check-index=\"" + index + "\"", rule.enabled);
         sb.append("<div class=\"pr-rule-body\">");
-        sb.append("<div class=\"pr-rule-name\">").append(escape(ruleName(rule))).append("</div>");
-        sb.append("<div class=\"pr-rule-meta\">")
-          .append("<span class=\"pr-rule-dest\">")
-          .append(escape(destinationText(rule.destination, rule.destinationPath)))
-          .append("</span>")
-          .append("<span class=\"pr-rule-priority\">").append(escape(t("informationera.rules.priority_value", rule.priority)))
-          .append("</span></div>");
-        sb.append("<div class=\"pr-rule-summary\">").append(conditionsSummaryHtml(rule.template)).append("</div>");
-        sb.append("<div class=\"pr-rule-badges\">");
-        if (!rule.enabled) {
-            sb.append("<span class=\"pr-badge\">").append(escape(t("informationera.rules.badge_disabled"))).append("</span>");
-        }
+        sb.append("<div class=\"pr-rule-line\">");
+        sb.append("<span class=\"pr-rule-name\">").append(escape(ruleName(rule))).append("</span>");
         if (invalid) {
-            sb.append("<span class=\"pr-badge pr-badge-error\">").append(escape(t("informationera.rules.badge_invalid"))).append("</span>");
+            sb.append("<span class=\"pr-rule-flag pr-rule-flag-error\" title=\"")
+              .append(escape(t("informationera.rules.badge_invalid"))).append("\"></span>");
+        } else if (missingButRecoverable) {
+            sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
+              .append(escape(t("informationera.rules.badge_recreate"))).append("\"></span>");
         }
-        if (missingButRecoverable) {
-            sb.append("<span class=\"pr-badge pr-badge-warn\">")
-              .append(escape(t("informationera.rules.badge_recreate"))).append("</span>");
-        }
-        if (duplicatePriority) {
-            sb.append("<span class=\"pr-badge pr-badge-warn\" title=\"")
-              .append(escape(t("informationera.rules.issue_duplicate_priority_help")))
-              .append("\">").append(escape(t("informationera.rules.badge_duplicate"))).append("</span>");
-        }
-        if (shadowed) {
-            sb.append("<span class=\"pr-badge pr-badge-warn\" title=\"")
-              .append(escape(t("informationera.rules.issue_shadowed_help")))
-              .append("\">").append(escape(t("informationera.rules.badge_shadowed"))).append("</span>");
-        }
+        sb.append("<span class=\"pr-rule-priority\">")
+          .append(escape(t("informationera.rules.priority_short", rule.priority))).append("</span>");
         sb.append("</div>");
+        sb.append("<div class=\"pr-rule-meta\">")
+          .append("<span class=\"pr-rule-disk\">").append(escape(diskLabel(rule.diskId))).append("</span>")
+          .append("<span class=\"pr-rule-dest\">")
+          .append(escape(destinationText(rule.diskId, rule.destination, rule.destinationPath)))
+          .append("</span></div>");
         sb.append("</div>");
         sb.append("<div class=\"pr-rule-actions\">");
         sb.append("<button class=\"pr-rule-btn\" type=\"button\" data-move=\"").append(index).append(":-1\" title=\"")
@@ -925,7 +925,7 @@ final class PathRulesWindowController {
     }
 
     /**
-     * 特殊动态分类规则：条件/目标/优先级由服务端固定，分类方式与分类树基准可编辑。
+     * 特殊动态分类规则：条件/目标/优先级由服务端固定，分类方式、分类树基准与绑定磁盘可编辑。
      * 它的优先级低于所有用户规则、高于根兜底，因此用户规则可以覆盖特定物品。
      */
     private void appendSpecialRow(StringBuilder sb) {
@@ -933,62 +933,56 @@ final class PathRulesWindowController {
         sb.append("<div class=\"pr-rule-row pr-rule-special").append(selected == SPECIAL ? " selected" : "")
           .append(enabled ? " enabled" : " disabled")
           .append("\" data-index=\"").append(SPECIAL).append("\" role=\"option\" tabindex=\"0\">");
-        sb.append("<span class=\"pr-rule-toggle switch").append(enabled ? " on" : "")
-          .append("\" data-toggle-special=\"1\" role=\"switch\" aria-checked=\"")
-          .append(enabled ? "true" : "false").append("\" title=\"")
-          .append(escape(t(enabled ? "informationera.rules.disable_tooltip" : "informationera.rules.enable_tooltip")))
-          .append("\"></span>");
+        appendRuleStateCheckbox(sb, "data-check-special=\"1\"", enabled);
         sb.append("<div class=\"pr-rule-body\">");
-        sb.append("<div class=\"pr-rule-name\">").append(escape(t("informationera.rules.special.name"))).append("</div>");
-        sb.append("<div class=\"pr-rule-meta\"><span class=\"pr-rule-dest\">")
-          .append(escape(specialModeLabel(model.initMode()))).append("</span>")
-          .append("<span class=\"pr-rule-base\">")
-          .append(escape(specialBaseLabel(model.specialUseAutoCategorizationFolder()))).append("</span>")
-          .append("<span class=\"pr-rule-priority\">")
-          .append(escape(t("informationera.rules.priority_value", PathRuleStore.SPECIAL_PRIORITY)))
+        sb.append("<div class=\"pr-rule-line\">");
+        sb.append("<span class=\"pr-rule-name\">").append(escape(t("informationera.rules.special.name"))).append("</span>");
+        sb.append("<span class=\"pr-rule-priority\">")
+          .append(escape(t("informationera.rules.priority_short", PathRuleStore.SPECIAL_PRIORITY)))
           .append("</span></div>");
-        sb.append("<div class=\"pr-rule-summary\">")
-          .append(escape(t("informationera.rules.special.summary"))).append("</div>");
-        sb.append("<div class=\"pr-rule-badges\"><span class=\"pr-badge pr-badge-special\">")
-          .append(escape(t("informationera.rules.badge_special"))).append("</span>");
-        if (!enabled) {
-            sb.append("<span class=\"pr-badge\">").append(escape(t("informationera.rules.badge_disabled"))).append("</span>");
-        }
-        sb.append("</div></div><div class=\"pr-rule-actions\"></div></div>");
+        sb.append("<div class=\"pr-rule-meta\">")
+          .append("<span class=\"pr-rule-disk\">").append(escape(diskLabel(model.specialDiskId()))).append("</span>")
+          .append("<span class=\"pr-rule-dest\">").append(escape(specialModeLabel(model.initMode()))).append("</span>")
+          .append("<span class=\"pr-rule-base\">")
+          .append(escape(specialBaseLabel(model.specialUseAutoCategorizationFolder()))).append("</span></div>");
+        sb.append("</div><div class=\"pr-rule-actions\"></div></div>");
     }
 
     private void appendRootRow(StringBuilder sb) {
-        boolean usable = usableFolder(model.rootDestination());
-        boolean exists = folderExists(model.rootDestination());
-        boolean recoverable = !usable && !exists && !model.rootDestinationPath().isEmpty();
-        boolean invalid = !usable && !recoverable;
+        String diskId = model.rootDiskId();
+        boolean diskMissing = !diskAvailable(diskId);
+        boolean exists = folderExists(diskId, model.rootDestination());
+        boolean usable = usableFolder(diskId, model.rootDestination());
+        boolean recoverable = !diskMissing && !usable && !exists
+                && !model.rootDestinationPath().isEmpty();
+        boolean invalid = !diskMissing && !usable && !recoverable;
         sb.append("<div class=\"pr-rule-row pr-rule-root").append(selected == ROOT ? " selected" : "")
           .append(invalid ? " invalid" : "")
           .append("\" data-index=\"").append(ROOT).append("\" role=\"option\" tabindex=\"0\">");
         sb.append("<span class=\"pr-rule-lock\" title=\"").append(escape(t("informationera.rules.root_locked")))
           .append("\">🔒</span>");
         sb.append("<div class=\"pr-rule-body\">");
-        sb.append("<div class=\"pr-rule-name\">").append(escape(t("informationera.rules.root_name"))).append("</div>");
-        sb.append("<div class=\"pr-rule-meta\">")
-          .append("<span class=\"pr-rule-dest\">")
-          .append(escape(destinationText(model.rootDestination(), model.rootDestinationPath())))
-          .append("</span>")
-          .append("<span class=\"pr-rule-priority\">")
-          .append(escape(t("informationera.rules.priority_value", PathRuleStore.ROOT_PRIORITY)))
-          .append("</span></div>");
-        sb.append("<div class=\"pr-rule-summary\">")
-          .append(escape(t("informationera.rules.root_summary"))).append("</div>");
-        sb.append("<div class=\"pr-rule-badges\"><span class=\"pr-badge pr-badge-root\">")
-          .append(escape(t("informationera.rules.badge_root"))).append("</span>");
-        if (invalid) {
-            sb.append("<span class=\"pr-badge pr-badge-warn\">")
-              .append(escape(t("informationera.rules.badge_root_reset"))).append("</span>");
+        sb.append("<div class=\"pr-rule-line\">");
+        sb.append("<span class=\"pr-rule-name\">").append(escape(t("informationera.rules.root_name"))).append("</span>");
+        if (diskMissing) {
+            sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
+              .append(escape(t("informationera.rules.issue_disk_missing", diskLabel(diskId)))).append("\"></span>");
+        } else if (invalid) {
+            sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
+              .append(escape(t("informationera.rules.badge_root_reset"))).append("\"></span>");
         } else if (recoverable) {
-            sb.append("<span class=\"pr-badge pr-badge-warn\">")
-              .append(escape(t("informationera.rules.badge_recreate"))).append("</span>");
+            sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
+              .append(escape(t("informationera.rules.badge_recreate"))).append("\"></span>");
         }
-        sb.append("</div></div>");
-        sb.append("<div class=\"pr-rule-actions\"></div></div>");
+        sb.append("<span class=\"pr-rule-priority\">")
+          .append(escape(t("informationera.rules.priority_short", PathRuleStore.ROOT_PRIORITY)))
+          .append("</span></div>");
+        sb.append("<div class=\"pr-rule-meta\">")
+          .append("<span class=\"pr-rule-disk\">").append(escape(diskLabel(diskId))).append("</span>")
+          .append("<span class=\"pr-rule-dest\">")
+          .append(escape(destinationText(diskId, model.rootDestination(), model.rootDestinationPath())))
+          .append("</span></div>");
+        sb.append("</div><div class=\"pr-rule-actions\"></div></div>");
     }
 
     private void bindListRows(Element list) {
@@ -1006,20 +1000,22 @@ final class PathRulesWindowController {
                 }
             });
         }
-        for (Element toggle : list.querySelectorAll("[data-toggle]")) {
-            int index = parseInt(toggle.getAttribute("data-toggle"), NONE);
-            toggle.addEventListener("click", e -> {
+        for (Element check : list.querySelectorAll("[data-check-index]")) {
+            int index = parseInt(check.getAttribute("data-check-index"), NONE);
+            check.addEventListener("click", e -> {
                 e.stopPropagation();
-                if (index >= 0 && model.toggleEnabled(index)) {
+                boolean next = !"true".equals(check.getAttribute("aria-checked"));
+                if (index >= 0 && model.setEnabled(index, next)) {
                     closeArmed = false;
                     renderAll();
                 }
             });
         }
-        for (Element toggle : list.querySelectorAll("[data-toggle-special]")) {
-            toggle.addEventListener("click", e -> {
+        for (Element check : list.querySelectorAll("[data-check-special]")) {
+            check.addEventListener("click", e -> {
                 e.stopPropagation();
-                if (model.toggleSpecialEnabled()) {
+                boolean next = !"true".equals(check.getAttribute("aria-checked"));
+                if (model.setSpecialEnabled(next)) {
                     closeArmed = false;
                     renderAll();
                 }
@@ -1207,6 +1203,12 @@ final class PathRulesWindowController {
         sb.append("</div>");
         sb.append("<div class=\"pr-root-note\">").append(escape(t("informationera.rules.special.help"))).append("</div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
+          .append(escape(t("informationera.rules.disk_title"))).append("</div>")
+          .append("<div class=\"pr-disk-options\" id=\"pr-special-disks\" role=\"radiogroup\">");
+        appendDiskOptions(sb, model.specialDiskId());
+        sb.append("</div><div class=\"pr-card-help\">")
+          .append(escape(t("informationera.rules.special.disk_help"))).append("</div></div>");
+        sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
           .append(escape(t("informationera.rules.special.mode_title"))).append("</div>")
           .append("<div class=\"segmented pr-special-mode-options\" role=\"radiogroup\" aria-label=\"")
           .append(escape(t("informationera.rules.special.mode_title"))).append("\">");
@@ -1233,7 +1235,7 @@ final class PathRulesWindowController {
           .append(escape(t("informationera.rules.special.default_destination",
                   model.specialUseAutoCategorizationFolder()
                           ? t("informationera.rules.special.auto_folder")
-                          : destinationText("/"))))
+                          : destinationText(model.specialDiskId(), "/"))))
           .append("</div><div class=\"pr-card-help\">")
           .append(escape(t("informationera.rules.special.no_preview"))).append("</div></div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
@@ -1253,6 +1255,39 @@ final class PathRulesWindowController {
           .append(selected ? "true" : "false").append("\" aria-pressed=\"")
           .append(selected ? "true" : "false").append("\">")
           .append(escape(t(PathRuleSpecial.decode(mode).labelKey()))).append("</button>");
+    }
+
+    private void appendDiskOptions(StringBuilder sb, String selectedDisk) {
+        VirtualFileSystem fs = fs();
+        if (fs == null) {
+            sb.append("<span class=\"pr-disk-empty\">")
+              .append(escape(t("informationera.rules.disk_none"))).append("</span>");
+            return;
+        }
+        List<String> drives = new ArrayList<>();
+        for (String root : fs.driveRoots()) {
+            String drive = fs.driveIdOf(root);
+            if (drive != null) {
+                drives.add(drive);
+            }
+        }
+        drives.sort((left, right) -> {
+            boolean leftCard = DiskId.CARD.wire().equals(left);
+            boolean rightCard = DiskId.CARD.wire().equals(right);
+            if (leftCard != rightCard) {
+                return leftCard ? -1 : 1;
+            }
+            return diskLabel(left).compareToIgnoreCase(diskLabel(right));
+        });
+        for (String drive : drives) {
+            boolean active = drive.equals(selectedDisk);
+            sb.append("<button class=\"segmented-item pr-disk-option")
+              .append(active ? " active" : "").append("\" type=\"button\" data-special-disk=\"")
+              .append(escape(drive)).append("\" role=\"radio\" aria-checked=\"")
+              .append(active ? "true" : "false").append("\" aria-selected=\"")
+              .append(active ? "true" : "false").append("\">")
+              .append(escape(diskLabel(drive))).append("</button>");
+        }
     }
 
     private void bindSpecialEditor() {
@@ -1279,6 +1314,16 @@ final class PathRulesWindowController {
             option.addEventListener("click", e -> {
                 e.stopPropagation();
                 if (model.setSpecialMode(option.getAttribute("data-special-mode"))) {
+                    closeArmed = false;
+                    pendingTextUndo = true;
+                    renderAll();
+                }
+            });
+        }
+        for (Element option : document.querySelectorAll(".pr-disk-option")) {
+            option.addEventListener("click", e -> {
+                e.stopPropagation();
+                if (model.setSpecialDisk(option.getAttribute("data-special-disk"))) {
                     closeArmed = false;
                     pendingTextUndo = true;
                     renderAll();
@@ -1485,8 +1530,8 @@ final class PathRulesWindowController {
         Element dest = document.getElementById("pr-destination-path");
         if (dest != null) {
             dest.setTextContent(selected == ROOT
-                    ? destinationText(model.rootDestination(), model.rootDestinationPath())
-                    : rule == null ? "/" : destinationText(rule.destination, rule.destinationPath));
+                    ? destinationText(model.rootDiskId(), model.rootDestination(), model.rootDestinationPath())
+                    : rule == null ? "/" : destinationText(rule.diskId, rule.destination, rule.destinationPath));
         }
         Element issues = document.getElementById("pr-issues");
         if (issues != null) {
@@ -1499,15 +1544,26 @@ final class PathRulesWindowController {
     }
 
     private void openFolderPicker() {
-        String current = selected == ROOT ? model.rootDestination()
-                : model.rule(selected) == null ? "/" : model.rule(selected).destination;
+        String diskId;
+        String folderId;
+        if (selected == ROOT) {
+            diskId = model.rootDiskId();
+            folderId = model.rootDestination();
+        } else {
+            PathRuleDraftModel.Rule rule = model.rule(selected);
+            if (rule == null) {
+                return;
+            }
+            diskId = rule.diskId;
+            folderId = rule.destination;
+        }
         filterPanel.closeDialogs();
-        folderPicker.open(fs(), current, key -> {
-            List<String> path = folderPath(fs(), key);
+        folderPicker.open(fs(), diskId, folderId, (pickedDisk, pickedFolder) -> {
+            List<String> path = folderPath(fs(), pickedDisk, pickedFolder);
             if (selected == ROOT) {
-                model.setRootDestination(key, path);
+                model.setRootTarget(pickedDisk, pickedFolder, path);
             } else if (selected >= 0) {
-                model.setDestination(selected, key, path);
+                model.setDestination(selected, pickedDisk, pickedFolder, path);
             }
             closeArmed = false;
             refreshEditorMeta();
@@ -1517,24 +1573,22 @@ final class PathRulesWindowController {
         });
     }
 
-    /** 选中文件夹的显示名链（从磁盘根开始，不含根）；根目录返回空列表。 */
-    private static List<String> folderPath(VirtualFileSystem fs, String key) {
-        if (fs == null || key == null || key.isBlank() || "/".equals(key)) {
+    /** 选中文件夹的显示名链（从该磁盘根开始，不含根）；根目录返回空列表。 */
+    private static List<String> folderPath(VirtualFileSystem fs, String diskId, String folderId) {
+        if (fs == null || diskId == null || folderId == null || folderId.isBlank()
+                || DiskFolder.ROOT_ID.equals(folderId) || "/".equals(folderId)) {
             return List.of();
         }
-        String normalized = DiskFolder.ROOT_ID.equals(key.trim()) ? DiskFolder.ROOT_ID : key.trim();
-        if (DiskFolder.ROOT_ID.equals(normalized)) {
-            return List.of();
-        }
+        String normalized = DriveKey.key(diskId, folderId);
         List<String> names = new ArrayList<>();
         Set<String> visited = new HashSet<>();
         String cursor = normalized;
         while (cursor != null && visited.add(cursor)) {
             VirtualFileSystem.Folder folder = fs.folder(cursor);
-            if (folder == null) {
+            if (folder == null || !diskId.equals(fs.driveIdOf(cursor))) {
                 return List.of();
             }
-            if (DiskFolder.ROOT_ID.equals(cursor)) {
+            if (DriveKey.isRootKey(cursor)) {
                 break;
             }
             names.add(0, folder.name);
@@ -1572,7 +1626,8 @@ final class PathRulesWindowController {
                     + escape(t("informationera.rules.issue_condition")) + "</div>");
             return;
         }
-        List<VirtualFileSystem.Entry> all = allItems();
+        List<VirtualFileSystem.Entry> all = allItemsForDisk(
+                fallback ? model.rootDiskId() : rule == null ? DiskId.CARD.wire() : rule.diskId);
         List<VirtualFileSystem.Entry> matches = new ArrayList<>();
         // 同一种物品在多个文件夹里会有多个文件条目；规则按物品匹配，预览也按 ItemKey 去重。
         Set<cc.sighs.informationera.disk.ItemKey> seen = new HashSet<>();
@@ -1736,8 +1791,11 @@ final class PathRulesWindowController {
             return issues;
         }
         if (index == ROOT) {
-            if (!usableFolder(model.rootDestination())) {
-                if (!folderExists(model.rootDestination()) && !model.rootDestinationPath().isEmpty()) {
+            if (!diskAvailable(model.rootDiskId())) {
+                issues.add(t("informationera.rules.issue_disk_missing", diskLabel(model.rootDiskId())));
+            } else if (!usableFolder(model.rootDiskId(), model.rootDestination())) {
+                if (!folderExists(model.rootDiskId(), model.rootDestination())
+                        && !model.rootDestinationPath().isEmpty()) {
                     issues.add(t("informationera.rules.issue_root_recreate"));
                 } else {
                     issues.add(t("informationera.rules.issue_root_missing"));
@@ -1755,9 +1813,12 @@ final class PathRulesWindowController {
         if (!PathRuleDraftModel.hasCondition(rule.template)) {
             issues.add(t("informationera.rules.issue_condition"));
         }
-        if (!ruleDestinationUsable(rule)) {
-            issues.add(t("informationera.rules.issue_folder", destinationText(rule.destination)));
-        } else if (!usableFolder(rule.destination)) {
+        if (!diskAvailable(rule.diskId)) {
+            issues.add(t("informationera.rules.issue_disk_missing", diskLabel(rule.diskId)));
+        } else if (!ruleDestinationUsable(rule)) {
+            issues.add(t("informationera.rules.issue_folder",
+                    destinationText(rule.diskId, rule.destination)));
+        } else if (!usableFolder(rule.diskId, rule.destination)) {
             issues.add(t("informationera.rules.issue_folder_recreate"));
         }
         if (model.hasDuplicatePriority(index)) {
@@ -1787,7 +1848,8 @@ final class PathRulesWindowController {
                 problems.add(t("informationera.rules.issue_condition"));
             }
             if (!ruleDestinationUsable(rule)) {
-                problems.add(t("informationera.rules.issue_folder", destinationText(rule.destination)));
+                problems.add(t("informationera.rules.issue_folder",
+                        destinationText(rule.diskId, rule.destination)));
             }
         }
         if (model.size() > PathRuleDraftModel.MAX_RULES) {
@@ -1988,11 +2050,6 @@ final class PathRulesWindowController {
             setStatus(t("informationera.rules.waiting_state"), Status.ERROR);
             return;
         }
-        if (!DiskStateHandler.cardInserted()) {
-            // 规则目标都在储存卡提供的磁盘上；没插卡时服务端必定拒绝，本地先拦住。
-            setStatus(t("informationera.msg.no_card"), Status.ERROR);
-            return;
-        }
         List<String> problems = blockingProblems();
         if (!problems.isEmpty()) {
             setStatus(problems.get(0), Status.ERROR);
@@ -2001,9 +2058,10 @@ final class PathRulesWindowController {
         }
         List<PathRule> serverRules = model.toServerRules();
         List<PathRule> budgetRules = new ArrayList<>(serverRules);
-        budgetRules.add(PathRuleStore.specialRule(model.initMode(), model.specialEnabled(),
-                model.specialUseAutoCategorizationFolder()));
-        budgetRules.add(PathRuleStore.rootRule(model.rootDestination(), model.rootDestinationPath()));
+        budgetRules.add(PathRuleStore.specialRule(model.specialDiskId(), model.initMode(),
+                model.specialEnabled(), model.specialUseAutoCategorizationFolder()));
+        budgetRules.add(PathRuleStore.rootRule(model.rootDiskId(), model.rootDestination(),
+                model.rootDestinationPath()));
         if (!PathRuleStore.fitsBudget(budgetRules)) {
             // 服务端也会拒绝；这里先拦住，避免把超预算的模板塞进单个请求包。
             setStatus(t("informationera.rules.issue_too_large_data", PathRuleStore.MAX_TOTAL_ENCODED_RULES),
@@ -2018,9 +2076,9 @@ final class PathRulesWindowController {
         setStatus(t("informationera.rules.saving"), Status.NORMAL);
         renderToolbar();
         DiskClient.updatePathRules(model.chipId(), model.automatic(), model.autoCreateFolders(),
-                model.revision(), model.rootDestination(), model.rootDestinationPath(),
-                model.specialEnabled(), model.initMode(), model.specialUseAutoCategorizationFolder(),
-                model.toServerRules());
+                model.revision(), model.rootDiskId(), model.rootDestination(),
+                model.rootDestinationPath(), model.specialEnabled(), model.initMode(),
+                model.specialUseAutoCategorizationFolder(), model.specialDiskId(), serverRules);
     }
 
     private void discard() {
@@ -2298,62 +2356,101 @@ final class PathRulesWindowController {
         if (fs == null) {
             return List.of();
         }
-        // 路径规则只作用于储存卡磁盘；背包盘的文件夹/物品不能当规则路径。
-        return fs.allFileEntriesForDrive(cc.sighs.informationera.disk.DriveKey.CARD);
+        // 规则可以指向任意已挂载磁盘；筛选候选项取全部磁盘，预览再按规则绑定的磁盘过滤。
+        return fs.allFileEntries();
     }
 
-    private boolean usableFolder(String key) {
+    private List<VirtualFileSystem.Entry> allItemsForDisk(String diskId) {
         VirtualFileSystem fs = fs();
-        if (fs == null || key == null || key.isBlank()) {
+        if (fs == null || !diskAvailable(diskId)) {
+            return List.of();
+        }
+        return fs.allFileEntriesForDrive(diskId);
+    }
+
+    private boolean diskAvailable(String diskId) {
+        VirtualFileSystem fs = fs();
+        return fs != null && diskId != null && !diskId.isBlank() && fs.driveRootKey(diskId) != null;
+    }
+
+    private String diskLabel(String diskId) {
+        VirtualFileSystem fs = fs();
+        if (diskId == null || diskId.isBlank()) {
+            return t("informationera.rules.disk_none");
+        }
+        if (fs != null && fs.driveRootKey(diskId) != null) {
+            String name = fs.driveName(diskId);
+            if (name != null && !name.isBlank()) {
+                return name;
+            }
+            VirtualFileSystem.Folder root = fs.folder(fs.driveRootKey(diskId));
+            if (root != null && root.name != null && !root.name.isBlank()) {
+                return root.name;
+            }
+            return DiskId.CARD.wire().equals(diskId) ? t("informationera.fe.disk_type") : diskId;
+        }
+        return t("informationera.rules.disk_missing_short", shortDisk(diskId));
+    }
+
+    private static String shortDisk(String diskId) {
+        if (diskId == null || diskId.isBlank()) {
+            return "?";
+        }
+        return diskId.length() <= 18 ? diskId : diskId.substring(0, 8) + "…" + diskId.substring(diskId.length() - 6);
+    }
+
+    private boolean usableFolder(String diskId, String folderId) {
+        VirtualFileSystem fs = fs();
+        if (fs == null || !diskAvailable(diskId) || folderId == null || folderId.isBlank()) {
             return false;
         }
-        String normalized = "/".equals(key.trim()) ? DiskFolder.ROOT_ID : key.trim();
-        if (!cc.sighs.informationera.disk.DriveKey.CARD.equals(
-                fs.driveIdOf(normalized))) {
+        String normalized = "/".equals(folderId.trim()) ? DiskFolder.ROOT_ID : folderId.trim();
+        String key = DriveKey.key(diskId, normalized);
+        if (fs.folder(key) == null || !diskId.equals(fs.driveIdOf(key))) {
             return false;
         }
-        if (DiskFolder.HOST_ID.equals(normalized) || DiskFolder.RECYCLE_ID.equals(normalized)) {
-            return false;
+        if (DriveKey.isRootKey(key)) {
+            return true;
         }
-        if (fs.folder(normalized) == null) {
-            return false;
-        }
-        return !fs.isWithin(normalized, DiskFolder.RECYCLE_ID);
+        String recycle = fs.recycleKeyOf(key);
+        return recycle == null || !fs.isWithin(key, recycle);
     }
 
     /** 目标有效，或保存了安全的恢复名称链；自动建目录开关只影响执行时是否创建。 */
     private boolean ruleDestinationUsable(PathRuleDraftModel.Rule rule) {
-        if (rule == null) {
+        if (rule == null || !diskAvailable(rule.diskId)) {
+            // 绑定磁盘当前不可用：本地直接阻断保存，服务端也不会把目标改绑到别的盘。
             return false;
         }
-        if (usableFolder(rule.destination)) {
+        if (usableFolder(rule.diskId, rule.destination)) {
             return true;
         }
-        if (folderExists(rule.destination)) {
+        if (folderExists(rule.diskId, rule.destination)) {
             // 文件夹仍存在但位于回收站树/不是普通目标：名称链不能绕过服务端的拒绝。
             return false;
         }
         return !rule.destinationPath.isEmpty();
     }
 
-    private boolean folderExists(String key) {
+    private boolean folderExists(String diskId, String folderId) {
         VirtualFileSystem fs = fs();
-        if (fs == null || key == null || key.isBlank()) {
+        if (fs == null || !diskAvailable(diskId) || folderId == null || folderId.isBlank()) {
             return false;
         }
-        String normalized = "/".equals(key.trim()) ? DiskFolder.ROOT_ID : key.trim();
-        return fs.folder(normalized) != null;
+        String normalized = "/".equals(folderId.trim()) ? DiskFolder.ROOT_ID : folderId.trim();
+        return fs.folder(DriveKey.key(diskId, normalized)) != null;
     }
 
-    private String destinationText(String key) {
+    private String destinationText(String diskId, String folderId) {
         VirtualFileSystem fs = fs();
-        if (key == null || key.isBlank() || "/".equals(key)) {
-            VirtualFileSystem.Folder root = fs == null ? null : fs.folder(DiskFolder.ROOT_ID);
-            return root == null ? "/" : root.name;
+        String prefix = diskLabel(diskId);
+        if (folderId == null || folderId.isBlank() || "/".equals(folderId)) {
+            return prefix + " › /";
         }
+        String key = DriveKey.key(diskId, folderId.trim());
         VirtualFileSystem.Folder folder = fs == null ? null : fs.folder(key);
         if (folder == null) {
-            return t("informationera.rules.folder_missing_short", key);
+            return prefix + " › " + t("informationera.rules.folder_missing_short", folderId);
         }
         List<String> names = new ArrayList<>();
         Set<String> visited = new HashSet<>();
@@ -2363,24 +2460,25 @@ final class PathRulesWindowController {
             if (current == null) {
                 break;
             }
-            names.add(0, current.name);
-            if (DiskFolder.ROOT_ID.equals(cursor)) {
+            if (DriveKey.isRootKey(cursor)) {
                 break;
             }
+            names.add(0, current.name);
             cursor = current.parentKey;
         }
-        return String.join(" › ", names);
+        return prefix + " › " + String.join(" › ", names);
     }
 
     /** 目标存在时显示真实路径；已删除但保留恢复名称链时显示候选路径并标注缺失。 */
-    private String destinationText(String key, List<String> path) {
-        if (usableFolder(key)) {
-            return destinationText(key);
+    private String destinationText(String diskId, String folderId, List<String> path) {
+        if (usableFolder(diskId, folderId)) {
+            return destinationText(diskId, folderId);
         }
         if (path != null && !path.isEmpty()) {
-            return String.join(" › ", path) + " · " + t("informationera.rules.folder_missing_short", key);
+            return diskLabel(diskId) + " › " + String.join(" › ", path)
+                    + " · " + t("informationera.rules.folder_missing_short", folderId);
         }
-        return destinationText(key);
+        return destinationText(diskId, folderId);
     }
 
     private String ruleName(PathRuleDraftModel.Rule rule) {

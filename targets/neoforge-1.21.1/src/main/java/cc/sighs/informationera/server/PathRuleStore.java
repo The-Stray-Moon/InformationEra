@@ -1,5 +1,6 @@
 package cc.sighs.informationera.server;
 
+import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.PlayerDisk;
 import net.minecraft.nbt.CompoundTag;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * 路径规则集、自动整理开关与自动建目录设置，按**芯片 UUID** 分片的服务端权威持久化。
@@ -43,8 +45,8 @@ public final class PathRuleStore extends SavedData {
     private static final String TAG_VERSION = "version";
     private static final String TAG_CHIPS = "chips";
     private static final String TAG_LEGACY_PLAYERS = "players";
-    /** 3 新增特殊规则分类树基准；旧 2 存档缺少该键时按 false（磁盘根）恢复。 */
-    private static final int FORMAT_VERSION = 3;
+    /** 4 规则显式绑定 DiskId；旧 3 存档缺少磁盘字段时按储存卡恢复。 */
+    private static final int FORMAT_VERSION = 4;
 
     /** 每枚芯片除特殊规则与根兜底外的用户规则上限。 */
     public static final int MAX_RULES = 16;
@@ -124,9 +126,17 @@ public final class PathRuleStore extends SavedData {
     }
 
     public static PathRule rootRule(String destination, List<String> path) {
+        return rootRule(DiskId.CARD.wire(), destination, path);
+    }
+
+    public static PathRule rootRule(String diskId, String destination, List<String> path) {
+        String disk = normalizeDisk(diskId);
+        if (disk == null) {
+            disk = DiskId.CARD.wire();
+        }
         return new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE,
                 destination == null || destination.isBlank() ? DiskFolder.ROOT_ID : destination,
-                ROOT_PRIORITY, true, null, path);
+                ROOT_PRIORITY, true, null, path, disk);
     }
 
     public static PathRule specialRule(String mode, boolean enabled) {
@@ -134,14 +144,32 @@ public final class PathRuleStore extends SavedData {
     }
 
     public static PathRule specialRule(String mode, boolean enabled, boolean useAutoCategorizationFolder) {
+        return specialRule(DiskId.CARD.wire(), mode, enabled, useAutoCategorizationFolder);
+    }
+
+    public static PathRule specialRule(String diskId, String mode, boolean enabled,
+                                       boolean useAutoCategorizationFolder) {
+        String disk = normalizeDisk(diskId);
+        if (disk == null) {
+            disk = DiskId.CARD.wire();
+        }
         return new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, DiskFolder.ROOT_ID,
-                SPECIAL_PRIORITY, enabled, new PathRuleSpecial(mode, useAutoCategorizationFolder), List.of());
+                SPECIAL_PRIORITY, enabled, new PathRuleSpecial(mode, useAutoCategorizationFolder),
+                List.of(), disk);
     }
 
     public static PathRule specialRule(PathRuleSpecial special, boolean enabled) {
         return special == null
                 ? specialRule("", enabled, false)
                 : specialRule(special.mode(), enabled, special.useAutoCategorizationFolder());
+    }
+
+    private static String normalizeDisk(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        DiskId parsed = DiskId.parse(raw);
+        return parsed == null ? null : parsed.wire();
     }
 
     // ---------------------------------------------------------------- 查询
@@ -251,15 +279,25 @@ public final class PathRuleStore extends SavedData {
     }
 
     /** 磁盘可用时补齐旧规则缺失的恢复路径；id 仍有效的规则保持原 id。 */
-    public void fillPaths(UUID chipId, PlayerDisk disk) {
+    public boolean fillPaths(UUID chipId, PlayerDisk disk) {
+        return fillPaths(chipId, diskId -> DiskId.CARD.wire().equals(diskId) ? disk : null);
+    }
+
+    /** 按每条规则绑定的磁盘补齐恢复路径；绑定盘当前不可用时保持原样，不重定向。 */
+    public boolean fillPaths(UUID chipId, Function<String, PlayerDisk> disks) {
         ChipRules chip = chips.get(chipId);
-        if (chip == null || disk == null) {
-            return;
+        if (chip == null || disks == null) {
+            return false;
         }
         List<PathRule> filled = new ArrayList<>(chip.rules.size());
         boolean changed = false;
         for (PathRule rule : chip.rules) {
             if (rule.isSpecial()) {
+                filled.add(rule);
+                continue;
+            }
+            PlayerDisk disk = disks.apply(rule.diskId());
+            if (disk == null) {
                 filled.add(rule);
                 continue;
             }
@@ -278,6 +316,7 @@ public final class PathRuleStore extends SavedData {
             chip.rules = List.copyOf(filled);
             setDirty();
         }
+        return changed;
     }
 
     // ---------------------------------------------------------------- 保存
@@ -300,17 +339,28 @@ public final class PathRuleStore extends SavedData {
                 specialEnabled, null, null, incoming);
     }
 
-    /**
-     * 保存整份快照，并同步特殊规则的分类方式与分类树基准。
-     *
-     * @param specialMode                   新的分类方式；null 表示保留服务端当前值（兼容旧协议）
-     * @param specialUseAutoCategorization 新的分类树基准；null 表示保留服务端当前值
-     */
     public boolean update(UUID chipId, PlayerDisk disk, boolean enabled, boolean autoCreateFolders,
                           int baseRevision, String rootDestination, List<String> rootPath,
                           boolean specialEnabled, String specialMode,
                           Boolean specialUseAutoCategorization, List<PathRule> incoming) {
-        if (chipId == null || disk == null || incoming == null) {
+        return update(chipId, diskId -> DiskId.CARD.wire().equals(diskId) ? disk : null,
+                enabled, autoCreateFolders, baseRevision, DiskId.CARD.wire(), rootDestination, rootPath,
+                specialEnabled, specialMode, specialUseAutoCategorization, null, incoming);
+    }
+
+    /**
+     * 保存整份快照，规则目标按各自绑定的磁盘解析。
+     *
+     * @param disks                        磁盘身份 -> 当前可用的磁盘；不可用时返回 null
+     * @param rootDiskId                   根兜底绑定磁盘
+     * @param specialDiskId                特殊规则绑定磁盘；null 表示保留服务端当前值
+     */
+    public boolean update(UUID chipId, Function<String, PlayerDisk> disks, boolean enabled,
+                          boolean autoCreateFolders, int baseRevision, String rootDiskId,
+                          String rootDestination, List<String> rootPath, boolean specialEnabled,
+                          String specialMode, Boolean specialUseAutoCategorization,
+                          String specialDiskId, List<PathRule> incoming) {
+        if (chipId == null || disks == null || incoming == null) {
             return false;
         }
         String requestedMode = specialMode == null ? "" : PathRuleSpecial.normalize(specialMode);
@@ -325,22 +375,34 @@ public final class PathRuleStore extends SavedData {
             // 面板基于旧快照：整份拒绝，客户端保留草稿并提示重新载入，不做“猜意图”的合并。
             return false;
         }
-        List<PathRule> accepted = validateRules(incoming, knownIds(chip), (destination, path) ->
-                resolveTarget(disk, destination, path));
+        DiskTargetResolver resolver = (diskId, destination, path) ->
+                resolveTarget(disks.apply(diskId), destination, path);
+        List<PathRule> accepted = validateRules(incoming, knownIds(chip), resolver);
         if (accepted == null) {
             return false;
         }
-        PathRulePath.Target rootTarget = resolveTarget(disk, rootDestination, rootPath);
+        String rootDisk;
+        if (rootDiskId == null || rootDiskId.isBlank()) {
+            rootDisk = DiskId.CARD.wire();
+        } else {
+            rootDisk = normalizeDisk(rootDiskId);
+            if (rootDisk == null) {
+                // 非法磁盘身份直接拒绝，不能把根兜底悄悄改绑到储存卡。
+                return false;
+            }
+        }
+        PathRulePath.Target rootTarget = resolver.resolve(rootDisk, rootDestination, rootPath);
         if (rootTarget == null) {
+            // 根兜底永久存在：目标无效时回到同一绑定磁盘的根，绝不改绑到别的盘。
             rootTarget = new PathRulePath.Target(DiskFolder.ROOT_ID, List.of());
         }
         PathRule root = new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE, rootTarget.folderId(),
-                ROOT_PRIORITY, true, null, rootTarget.path());
+                ROOT_PRIORITY, true, null, rootTarget.path(), rootDisk);
         List<PathRule> assigned = new ArrayList<>(accepted.size() + 2);
         for (PathRule rule : accepted) {
             String id = rule.id().isBlank() ? nextRuleId(chip) : rule.id();
             assigned.add(new PathRule(id, rule.template(), rule.destination(),
-                    rule.priority(), rule.enabled(), null, rule.destinationPath()));
+                    rule.priority(), rule.enabled(), null, rule.destinationPath(), rule.diskId()));
         }
         assigned.sort(Comparator.comparingInt(PathRule::priority).reversed());
         PathRule existingSpecial = specialOf(chip.rules);
@@ -355,7 +417,13 @@ public final class PathRuleStore extends SavedData {
         if (nextMode.isEmpty()) {
             return false;
         }
-        PathRule special = specialRule(nextMode, specialEnabled, nextAutoFolder);
+        String nextSpecialDisk = specialDiskId == null
+                ? existingSpecial != null ? existingSpecial.diskId() : DiskId.CARD.wire()
+                : normalizeDisk(specialDiskId);
+        if (nextSpecialDisk == null) {
+            return false;
+        }
+        PathRule special = specialRule(nextSpecialDisk, nextMode, specialEnabled, nextAutoFolder);
         List<PathRule> rebuilt = rebuild(chip, assigned, root);
         rebuilt = insertSpecial(rebuilt, special);
         if (!fitsBudget(rebuilt)) {
@@ -378,6 +446,15 @@ public final class PathRuleStore extends SavedData {
      * 根/特殊规则不允许出现在提交列表里（它们由服务端单独维护）。
      */
     static List<PathRule> validateRules(List<PathRule> incoming, Set<String> knownIds, TargetResolver resolver) {
+        if (resolver == null) {
+            return null;
+        }
+        return validateRules(incoming, knownIds, (diskId, destination, path) ->
+                resolver.resolve(destination, path));
+    }
+
+    static List<PathRule> validateRules(List<PathRule> incoming, Set<String> knownIds,
+                                        DiskTargetResolver resolver) {
         if (incoming == null || incoming.size() > MAX_RULES || knownIds == null || resolver == null) {
             return null;
         }
@@ -397,6 +474,10 @@ public final class PathRuleStore extends SavedData {
                     return null;
                 }
             }
+            String diskId = normalizeDisk(rule.diskId());
+            if (diskId == null) {
+                return null;
+            }
             PathRuleTemplate template = rule.template();
             if (template.name.isBlank() || !template.hasCondition()) {
                 return null;
@@ -407,12 +488,12 @@ public final class PathRuleStore extends SavedData {
             if (rule.priority() < -MAX_PRIORITY || rule.priority() > MAX_PRIORITY) {
                 return null;
             }
-            PathRulePath.Target target = resolver.resolve(rule.destination(), rule.destinationPath());
+            PathRulePath.Target target = resolver.resolve(diskId, rule.destination(), rule.destinationPath());
             if (target == null || target.folderId().isEmpty()) {
                 return null;
             }
             accepted.add(new PathRule(id, template, target.folderId(), rule.priority(), rule.enabled(),
-                    null, target.path()));
+                    null, target.path(), diskId));
         }
         return accepted;
     }
@@ -420,6 +501,11 @@ public final class PathRuleStore extends SavedData {
     @FunctionalInterface
     interface TargetResolver {
         PathRulePath.Target resolve(String destination, List<String> path);
+    }
+
+    @FunctionalInterface
+    interface DiskTargetResolver {
+        PathRulePath.Target resolve(String diskId, String destination, List<String> path);
     }
 
     /**
@@ -599,7 +685,8 @@ public final class PathRuleStore extends SavedData {
                 + '\t' + rule.destination()
                 + '\t' + PathRulePath.encode(rule.destinationPath())
                 + '\t' + (rule.isSpecial() ? rule.special().encode() : "")
-                + '\t' + rule.template().encode();
+                + '\t' + rule.template().encode()
+                + '\t' + rule.diskId();
     }
 
     /**
@@ -706,6 +793,7 @@ public final class PathRuleStore extends SavedData {
                 item.putString("template", r.template().encode());
                 item.putString("destination", r.destination());
                 item.putString("path", PathRulePath.encode(r.destinationPath()));
+                item.putString("disk", r.diskId());
                 if (r.isSpecial()) {
                     item.putString("special", r.special().encode());
                 }
@@ -796,18 +884,19 @@ public final class PathRuleStore extends SavedData {
             List<String> path = PathRulePath.decode(item.getString("path"));
             int priority = item.getInt("priority");
             boolean enabled = !item.contains("enabled") || item.getBoolean("enabled");
+            String diskId = loadDisk(item);
             if (PathRule.ROOT_ID.equals(ruleId)) {
-                if (destination != null) {
+                if (destination != null && diskId != null) {
                     root = new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE, destination, ROOT_PRIORITY,
-                            true, null, path == null ? List.of() : path);
+                            true, null, path == null ? List.of() : path, diskId);
                 }
                 continue;
             }
             PathRuleSpecial specialConfig = PathRuleSpecial.decode(item.getString("special"));
             if (specialConfig != null || PathRule.SPECIAL_ID.equals(ruleId)) {
-                if (specialConfig != null) {
+                if (specialConfig != null && diskId != null) {
                     special = new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, DiskFolder.ROOT_ID,
-                            SPECIAL_PRIORITY, enabled, specialConfig, List.of());
+                            SPECIAL_PRIORITY, enabled, specialConfig, List.of(), diskId);
                     // 分类方式与分类树基准以特殊规则自身编码为准；旧编码（无 :auto）自动为 false。
                     chip.initMode = specialConfig.mode();
                     chip.specialUseAutoCategorizationFolder =
@@ -820,7 +909,8 @@ public final class PathRuleStore extends SavedData {
                     || template.encode().length() > MAX_ENCODED_TEMPLATE) {
                 continue;
             }
-            if (destination == null || destination.isEmpty() || DiskFolder.RECYCLE_ID.equals(destination)
+            if (diskId == null || destination == null || destination.isEmpty()
+                    || DiskFolder.RECYCLE_ID.equals(destination)
                     || priority < -MAX_PRIORITY || priority > MAX_PRIORITY) {
                 continue;
             }
@@ -844,7 +934,7 @@ public final class PathRuleStore extends SavedData {
                 }
             }
             users.add(new PathRule(ruleId, template, destination, priority, enabled, null,
-                    path == null ? List.of() : path));
+                    path == null ? List.of() : path, diskId));
         }
         users.sort(Comparator.comparingInt(PathRule::priority).reversed());
         if (users.size() > MAX_RULES) {
@@ -886,6 +976,17 @@ public final class PathRuleStore extends SavedData {
         withinBudget.add(fixedRoot);
         chip.rules = List.copyOf(withinBudget);
         return chip;
+    }
+
+    /**
+     * 读取规则绑定的磁盘身份。旧存档没有该字段时按储存卡恢复；字段存在但无法解析时返回
+     * null，让调用方丢弃该条规则，绝不把损坏身份猜成卡或别的盘。
+     */
+    private static String loadDisk(CompoundTag item) {
+        if (item == null || !item.contains("disk")) {
+            return DiskId.CARD.wire();
+        }
+        return normalizeDisk(item.getString("disk"));
     }
 
     private static LegacyRules loadLegacy(CompoundTag player) {

@@ -1,5 +1,6 @@
 package cc.sighs.informationera.net;
 
+import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.server.PathRule;
 import cc.sighs.informationera.server.PathRulePath;
 import cc.sighs.informationera.server.PathRuleSpecial;
@@ -98,12 +99,12 @@ class PathRuleRequestTest {
     void version3RejectsAnUnknownSpecialModeOrMalformedBaseFlag() {
         List<String> args = new ArrayList<>(PathRuleRequest.encode(true, true, 0, CHIP, "/", List.of(),
                 true, PathRuleSpecial.TAG, true, List.of()));
-        args.set(8, "not-a-mode");
+        args.set(9, "not-a-mode");
         assertNull(PathRuleRequest.decode(args));
 
         List<String> badFlag = new ArrayList<>(PathRuleRequest.encode(true, true, 0, CHIP, "/",
                 List.of(), true, PathRuleSpecial.TAG, true, List.of()));
-        badFlag.set(9, "yes");
+        badFlag.set(10, "yes");
         assertNull(PathRuleRequest.decode(badFlag));
     }
 
@@ -145,10 +146,8 @@ class PathRuleRequestTest {
 
     @Test
     void rejectsRecycleBinDestinationAndTraversalPaths() {
-        List<String> recycle = new ArrayList<>(encode(true, true, 0, "/", List.of(), true, List.of()));
-        recycle.addAll(List.of("", "1", "0", "recyclebin", "", "", template("Blocks").encode()));
-        recycle.set(10, "1");
-        assertNull(PathRuleRequest.decode(recycle));
+        assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true,
+                List.of(rule("", "Bad", "recyclebin", 0, true)))));
 
         // 原始编码里带 .. 的恢复路径必须被拒绝，不能交给服务端当目录名。
         assertNull(PathRuleRequest.decode(List.of("2", "1", "1", "0", CHIP.toString(), "/", "Li4", "1", "0")));
@@ -160,8 +159,8 @@ class PathRuleRequestTest {
     void rejectsRootSpecialDuplicateAndMalformedIds() {
         String template = template("Blocks").encode();
         List<String> rootRule = new ArrayList<>(encode(true, true, 0, "/", List.of(), true, List.of()));
-        rootRule.addAll(List.of(PathRule.ROOT_ID, "1", "0", "blocks", "", "", template));
-        rootRule.set(10, "1");
+        rootRule.addAll(List.of(PathRule.ROOT_ID, "1", "0", "card", "blocks", "", "", template));
+        rootRule.set(12, "1");
         assertNull(PathRuleRequest.decode(rootRule));
         assertNull(PathRuleRequest.decode(encode(true, true, 0, "/", List.of(), true, List.of(
                 new PathRule(PathRule.SPECIAL_ID, template("special"), "blocks", 0, true)))));
@@ -193,6 +192,58 @@ class PathRuleRequestTest {
         assertEquals(path, parsed.rules().get(0).destinationPath());
         assertEquals(path, parsed.rootPath());
         assertFalse(parsed.enabled());
+    }
+
+    @Test
+    void version4CarriesPerRuleAndFixedRuleDisks() {
+        String backpack = DiskId.backpack(UUID.fromString("22222222-3333-4444-5555-666666666666")).wire();
+        PathRule root = new PathRule(PathRule.ROOT_ID,
+                new PathRuleTemplate("Auto", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false),
+                "food", -10001, true, null, List.of("Food"), backpack);
+        PathRule special = new PathRule(PathRule.SPECIAL_ID,
+                new PathRuleTemplate("Auto", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false),
+                "/", -10000, true, new PathRuleSpecial(PathRuleSpecial.MOD, true), List.of(), backpack);
+        PathRule user = new PathRule("", template("Blocks"), "blocks", 5, true, null,
+                List.of("Blocks"), backpack);
+        List<String> args = PathRuleRequest.encode(true, true, 4, CHIP, DiskId.CARD.wire(), "/",
+                List.of(), true, PathRuleSpecial.TAG, true, backpack, List.of(root, special, user));
+
+        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
+
+        assertEquals(DiskId.CARD.wire(), parsed.rootDiskId());
+        assertEquals(backpack, parsed.specialDiskId());
+        assertEquals(1, parsed.rules().size());
+        assertEquals(backpack, parsed.rules().get(0).diskId());
+        assertEquals("blocks", parsed.rules().get(0).destination());
+    }
+
+    @Test
+    void version3DefaultsEveryDiskToTheStorageCard() {
+        PathRuleRequest.Parsed parsed = PathRuleRequest.decode(List.of("3", "1", "1", "0",
+                CHIP.toString(), "/", "", "1", "tag", "1", "1",
+                "", "1", "0", "blocks", "", "", template("Blocks").encode()));
+
+        assertEquals(DiskId.CARD.wire(), parsed.rootDiskId());
+        assertEquals(DiskId.CARD.wire(), parsed.specialDiskId());
+        assertEquals(DiskId.CARD.wire(), parsed.rules().get(0).diskId());
+    }
+
+    @Test
+    void version4RejectsUnknownDiskIdentitiesInsteadOfFallingBack() {
+        List<String> args = new ArrayList<>(PathRuleRequest.encode(true, true, 0, CHIP,
+                DiskId.CARD.wire(), "/", List.of(), true, PathRuleSpecial.TAG, true,
+                DiskId.CARD.wire(), List.of()));
+        args.set(5, "");
+        assertNull(PathRuleRequest.decode(args));
+        args.set(5, "not a disk");
+        assertNull(PathRuleRequest.decode(args));
+
+        List<String> badRule = new ArrayList<>(PathRuleRequest.encode(true, true, 0, CHIP,
+                DiskId.CARD.wire(), "/", List.of(), true, PathRuleSpecial.TAG, true,
+                DiskId.CARD.wire(), List.of()));
+        badRule.addAll(List.of("", "1", "0", "not a disk", "blocks", "", "", template("Blocks").encode()));
+        badRule.set(12, "1");
+        assertNull(PathRuleRequest.decode(badRule));
     }
 
     /** 小工具：避免直接依赖 PathRuleStore 的常量初始化顺序。 */

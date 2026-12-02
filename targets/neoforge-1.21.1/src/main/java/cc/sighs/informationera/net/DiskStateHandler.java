@@ -45,9 +45,7 @@ public final class DiskStateHandler {
             PathRulesController.apply(packet.pathRules(), packet.chipId(), packet.chipInitialized(),
                     packet.chipInitMode(), packet.automaticRules(), packet.autoCreateFolders(),
                     packet.rulesRevision(), packet.ok(), packet.messageKey(), packet.messageArg());
-            // 跨盘票据必须在周期刷新提前返回之前处理，否则拖滑条期间的状态包会吞掉确认框。
-            DiskClient.onCrossDrivePromptState(packet.crossRequestId(), packet.crossTicket(),
-                    packet.crossPlan());            String payload = DiskPayload.decode(packet.payload());
+            String payload = DiskPayload.decode(packet.payload());
             if (payload == null) {
                 // 损坏、截断或超限的快照不能覆盖上一份有效镜像，也不能让界面误以为已更新。
                 DiskClient.onStateUpdated(mirror, extraDrives, false,
@@ -80,7 +78,8 @@ public final class DiskStateHandler {
                         && (device.card().isEmpty() || mirror != null);
                 lastExtraDrives = packet.backpacks();
                 lastDevice = packet.device();
-                if (unchanged) {
+                if (unchanged && (packet.crossRequestId() == null
+                        || packet.crossRequestId().isEmpty())) {
                     // 周期刷新没有变化：不重建视图，避免每秒清空选择/滚动位置。
                     return;
                 }
@@ -88,6 +87,9 @@ public final class DiskStateHandler {
             // 插着卡但 payload 为空 = 这只是一次设备状态查询，磁盘镜像保持不动。
             DiskClient.onStateUpdated(mirror, extraDrives, packet.ok(), packet.messageKey(),
                     packet.messageArg());
+            // 先应用同一份状态包里的卡/背包镜像，确认框标题才能拿到最新实际磁盘名。
+            DiskClient.onCrossDrivePromptState(packet.crossRequestId(), packet.crossTicket(),
+                    packet.crossPlan());
             DiskClient.onWithdrawPromptState(packet.withdrawRequestId(),
                     packet.withdrawTicket(), packet.withdrawAliasCount());
             if (!hasAnyDrive()) {

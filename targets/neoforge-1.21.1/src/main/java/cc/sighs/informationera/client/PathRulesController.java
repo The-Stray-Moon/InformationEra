@@ -1,5 +1,6 @@
 package cc.sighs.informationera.client;
 
+import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.net.DiskStateHandler;
 import cc.sighs.informationera.server.PathRule;
@@ -199,9 +200,13 @@ public final class PathRulesController {
         List<PathRule> rules = new ArrayList<>();
         if (encoded != null && !encoded.isEmpty()) {
             for (String line : encoded.split("\n")) {
-                String[] parts = line.split("\t", 7);
-                if (parts.length != 7) {
-                    continue;
+                String[] parts = line.split("\t", 8);
+                if (parts.length != 8) {
+                    // 旧服务端/旧存档回包只有 7 个字段，按储存卡兼容。
+                    parts = line.split("\t", 7);
+                    if (parts.length != 7) {
+                        continue;
+                    }
                 }
                 String id = parts[0];
                 if (!id.matches(PathRule.ID_PATTERN)) {
@@ -214,6 +219,7 @@ public final class PathRulesController {
                     List<String> path = PathRulePath.decode(parts[4]);
                     PathRuleSpecial special = PathRuleSpecial.decode(parts[5]);
                     PathRuleTemplate template = PathRuleTemplate.decode(parts[6]);
+                    String diskId = parts.length == 8 ? parts[7] : DiskId.CARD.wire();
                     if (path == null || template == null) {
                         continue;
                     }
@@ -223,7 +229,7 @@ public final class PathRulesController {
                     if (special != null && !PathRule.SPECIAL_ID.equals(id)) {
                         continue;
                     }
-                    rules.add(new PathRule(id, template, destination, priority, enabled, special, path));
+                    rules.add(new PathRule(id, template, destination, priority, enabled, special, path, diskId));
                 } catch (NumberFormatException ignored) {
                     // 单条坏数据只丢弃这一条，不影响其它规则。
                 }

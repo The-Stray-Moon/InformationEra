@@ -261,6 +261,48 @@ public final class DiskClient {
                 requestId, sourceFileKey));
     }
 
+    /** 多选/文件夹整批复制预检；服务端枚举子树并返回一个批量票据。 */
+    public static void crossDriveBatchCopy(String sourceDrive, String targetDrive,
+                                           String targetFolderKey, String requestId,
+                                           List<String> sourceKeys) {
+        crossDriveBatchPreflight(RequestType.CROSS_DRIVE_BATCH_COPY, sourceDrive, targetDrive,
+                targetFolderKey, requestId, sourceKeys);
+    }
+
+    /** 多选/文件夹整批剪切/拖动预检；一次确认，不逐项提示。 */
+    public static void crossDriveBatchTransfer(String sourceDrive, String targetDrive,
+                                               String targetFolderKey, String requestId,
+                                               List<String> sourceKeys) {
+        crossDriveBatchPreflight(RequestType.CROSS_DRIVE_BATCH_TRANSFER, sourceDrive, targetDrive,
+                targetFolderKey, requestId, sourceKeys);
+    }
+
+    private static void crossDriveBatchPreflight(int kind, String sourceDrive, String targetDrive,
+                                                 String targetFolderKey, String requestId,
+                                                 List<String> sourceKeys) {
+        if (sourceDrive == null || sourceDrive.isEmpty() || targetDrive == null
+                || targetDrive.isEmpty() || targetFolderKey == null || targetFolderKey.isEmpty()
+                || requestId == null || requestId.isEmpty()
+                || sourceKeys == null || sourceKeys.isEmpty()) {
+            return;
+        }
+        List<String> args = new ArrayList<>(5 + sourceKeys.size());
+        args.add(sourceDrive);
+        args.add(targetDrive);
+        args.add(targetFolderKey);
+        args.add(requestId);
+        args.add("");
+        for (String key : sourceKeys) {
+            if (key != null && !key.isEmpty()) {
+                args.add(key);
+            }
+        }
+        if (args.size() <= 5) {
+            return;
+        }
+        send(new DiskRequestPacket(kind, args));
+    }
+
     /**
      * 确认跨盘票据。
      *
@@ -316,13 +358,14 @@ public final class DiskClient {
      * @param rootPath         根目标的恢复名称链
      */
     public static void updatePathRules(UUID chipId, boolean enabled, boolean autoCreateFolders,
-                                       int revision, String rootDestination, List<String> rootPath,
-                                       boolean specialEnabled, String specialMode,
-                                       boolean specialUseAutoCategorizationFolder,
+                                       int revision, String rootDiskId, String rootDestination,
+                                       List<String> rootPath, boolean specialEnabled, String specialMode,
+                                       boolean specialUseAutoCategorizationFolder, String specialDiskId,
                                        List<PathRule> rules) {
         send(new DiskRequestPacket(RequestType.PATH_RULES,
-                PathRuleRequest.encode(enabled, autoCreateFolders, revision, chipId, rootDestination,
-                        rootPath, specialEnabled, specialMode, specialUseAutoCategorizationFolder, rules)));
+                PathRuleRequest.encode(enabled, autoCreateFolders, revision, chipId, rootDiskId,
+                        rootDestination, rootPath, specialEnabled, specialMode,
+                        specialUseAutoCategorizationFolder, specialDiskId, rules)));
     }
 
     /** 初始化当前已装空白芯片；chip id 必须来自服务端下发的设备状态。 */
@@ -406,6 +449,8 @@ public final class DiskClient {
     /** 离开世界/拔卡时丢弃尚未完成的确认上下文。 */
     public static void forgetWithdrawPrompt() {
         WithdrawAliasPrompt.forget();
+        CrossDrivePrompt.forget();
+        FileExplorerWindow.discardCrossDrivePrompts();
     }
 
     /** 提示消息：优先走 AUI 的 Toast，避免依赖界面是否打开。 */

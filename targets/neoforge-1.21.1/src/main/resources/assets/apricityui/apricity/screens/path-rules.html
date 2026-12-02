@@ -34,45 +34,40 @@
             </div>
         </div>
 
-        <div class="pr-toolbar toolbar">
-            <div class="pr-auto-switch" id="pr-automatic" role="switch" aria-checked="false">
-                <span class="fe-filter-switch switch" aria-checked="false"></span>
-                <span class="pr-auto-label" id="pr-automatic-label"></span>
+        <div class="pr-toolbar toolbar" id="pr-toolbar">
+            <div class="pr-toolbar-scroll">
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-add" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span id="pr-add-label"></span>
+                </button>
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-duplicate" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg><span id="pr-duplicate-label"></span>
+                </button>
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-delete" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg><span id="pr-delete-label"></span>
+                </button>
+                <span class="fe-cmd-sep toolbar-separator"></span>
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-undo" type="button" aria-label="撤销">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,10 9,10 9,5"/><path d="M4 10a8 8 0 1 1 2.3 5.7"/></svg><span id="pr-undo-label"></span>
+                </button>
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-redo" type="button" aria-label="重做">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20,10 15,10 15,5"/><path d="M20 10a8 8 0 1 0-2.3 5.7"/></svg><span id="pr-redo-label"></span>
+                </button>
+                <span class="fe-cmd-sep toolbar-separator"></span>
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-reload" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,10 9,10 9,5"/><path d="M4 10a8 8 0 1 1 2.3 5.7"/></svg><span id="pr-reload-label"></span>
+                </button>
             </div>
-            <div class="pr-auto-switch" id="pr-auto-create" role="switch" aria-checked="false">
-                <span class="fe-filter-switch switch" aria-checked="false"></span>
-                <span class="pr-auto-label" id="pr-auto-create-label"></span>
+            <div class="pr-toolbar-actions">
+                <button class="fe-cmd-btn button button-normal button-small pr-primary" id="pr-save" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><rect x="8" y="13" width="8" height="8"/></svg><span id="pr-save-label"></span>
+                </button>
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-cancel" type="button">
+                    <span id="pr-cancel-label"></span>
+                </button>
             </div>
-            <span class="fe-cmd-sep toolbar-separator"></span>
-            <button class="fe-cmd-btn button button-normal button-small" id="pr-add" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span id="pr-add-label"></span>
-            </button>
-            <button class="fe-cmd-btn button button-normal button-small" id="pr-duplicate" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg><span id="pr-duplicate-label"></span>
-            </button>
-            <button class="fe-cmd-btn button button-normal button-small" id="pr-delete" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg><span id="pr-delete-label"></span>
-            </button>
-            <span class="fe-cmd-sep toolbar-separator"></span>
-            <button class="fe-cmd-btn button button-normal button-small" id="pr-undo" type="button" aria-label="撤销">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,10 9,10 9,5"/><path d="M4 10a8 8 0 1 1 2.3 5.7"/></svg><span id="pr-undo-label"></span>
-            </button>
-            <button class="fe-cmd-btn button button-normal button-small" id="pr-redo" type="button" aria-label="重做">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20,10 15,10 15,5"/><path d="M20 10a8 8 0 1 0-2.3 5.7"/></svg><span id="pr-redo-label"></span>
-            </button>
-            <span class="fe-cmd-spacer toolbar-spacer"></span>
-            <button class="fe-cmd-btn button button-normal button-small" id="pr-reload" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,10 9,10 9,5"/><path d="M4 10a8 8 0 1 1 2.3 5.7"/></svg><span id="pr-reload-label"></span>
-            </button>
-            <button class="fe-cmd-btn button button-normal button-small pr-primary" id="pr-save" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><rect x="8" y="13" width="8" height="8"/></svg><span id="pr-save-label"></span>
-            </button>
-            <button class="fe-cmd-btn button button-normal button-small" id="pr-cancel" type="button">
-                <span id="pr-cancel-label"></span>
-            </button>
         </div>
 
-        <div class="pr-main">
+        <div class="pr-main" id="pr-main">
             <section class="pr-list-pane" id="pr-list-pane">
                 <div class="pr-list-head">
                     <span class="pr-list-head-icon">
@@ -88,10 +83,22 @@
             <section class="pr-detail-pane" id="pr-detail"></section>
         </div>
 
-        <div class="pr-footer">
+        <div class="pr-footer" id="pr-footer">
             <span class="pr-status-dot" id="pr-status-dot"></span>
             <span class="pr-status" id="pr-status"></span>
             <span class="fe-status-spacer"></span>
+            <div class="pr-footer-switches">
+                <div class="pr-auto-switch" id="pr-automatic" role="switch" aria-checked="false"
+                     title="">
+                    <span class="fe-filter-switch switch" aria-checked="false"></span>
+                    <span class="pr-auto-label" id="pr-automatic-label"></span>
+                </div>
+                <div class="pr-auto-switch" id="pr-auto-create" role="switch" aria-checked="false"
+                     title="">
+                    <span class="fe-filter-switch switch" aria-checked="false"></span>
+                    <span class="pr-auto-label" id="pr-auto-create-label"></span>
+                </div>
+            </div>
             <span class="pr-issue-count" id="pr-issue-count"></span>
         </div>
 
@@ -146,6 +153,7 @@
             </button>
         </div>
         <div class="pr-folder-body modal-body">
+            <div class="pr-folder-disks" id="pr-folder-disks" role="listbox"></div>
             <div class="pr-folder-nav">
                 <button class="pr-folder-nav-btn icon-button" id="pr-folder-back" type="button" title="后退">
                     <svg viewBox="0 0 24 24"><polyline points="15,4 7,12 15,20" fill="none" stroke="currentColor" stroke-width="2"/></svg>

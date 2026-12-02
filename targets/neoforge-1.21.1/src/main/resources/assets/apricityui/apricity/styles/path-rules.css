@@ -52,6 +52,70 @@
     min-height: 36px;
 }
 
+.pr-disk-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.fe-ui .pr-disk-options .pr-disk-option.segmented-item {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pr-folder-disks {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--edge);
+}
+
+/* 列表里的启用状态：复用主题 checkbox，单击勾选/取消。 */
+.pr-rule-row .pr-rule-check {
+    flex: 0 0 auto;
+    align-self: center;
+    margin: 0;
+}
+
+.fe-ui .pr-folder-disk.button {
+    min-height: 24px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fe-ui .pr-folder-disk.button.active {
+    color: #1b1204;
+    background: var(--gold);
+    border-color: var(--gold);
+}
+
+@media (max-width: 760px) {
+    /* 窄窗口保留所有操作按钮；只收起文字，图标 + title 仍可辨认。 */
+    .pr-toolbar-scroll .fe-cmd-btn span {
+        display: none;
+    }
+
+    .pr-toolbar-scroll .fe-cmd-btn {
+        width: 28px;
+        min-width: 28px;
+        padding: 0;
+        justify-content: center;
+    }
+
+    .pr-auto-label {
+        max-width: 84px;
+    }
+}
+
 .pr-init-auto-row {
     display: flex;
     align-items: flex-start;

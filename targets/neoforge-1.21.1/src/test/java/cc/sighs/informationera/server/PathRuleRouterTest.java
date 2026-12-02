@@ -394,6 +394,24 @@ class PathRuleRouterTest {
         assertNull(PathRuleRouter.ensurePath(disk, DiskFolder.ROOT_ID, List.of("A"), false));
     }
 
+    @Test
+    void routingUsesOnlyTheDiskPassedForTheRule() {
+        PlayerDisk card = new PlayerDisk("Card Disk");
+        PlayerDisk backpack = new PlayerDisk("Backpack Disk");
+        int cardChildren = card.childrenOf(DiskFolder.ROOT_ID).size();
+        PathRule rule = new PathRule("r1", template("Blocks"), "f_deleted", 5, true,
+                List.of("Nested", "Blocks"),
+                cc.sighs.informationera.api.disk.DiskId.backpack(
+                        java.util.UUID.fromString("66666666-7777-8888-9999-000000000000")).wire());
+
+        String destination = PathRuleRouter.route(rule, null, backpack, true);
+
+        assertNotNull(destination, "the rule must be resolved against its bound disk");
+        assertNotNull(backpack.folder(destination));
+        assertEquals(cardChildren, card.childrenOf(DiskFolder.ROOT_ID).size(),
+                "routing one disk must never create folders on another");
+    }
+
     private static String create(PlayerDisk disk, String parent, String name) {
         if (!disk.createFolder(parent, name).isOk()) {
             return null;

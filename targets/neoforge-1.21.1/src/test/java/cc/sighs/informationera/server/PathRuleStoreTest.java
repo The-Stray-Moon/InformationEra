@@ -1,5 +1,6 @@
 package cc.sighs.informationera.server;
 
+import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.PlayerDisk;
 import net.minecraft.nbt.CompoundTag;
@@ -146,6 +147,76 @@ class PathRuleStoreTest {
         PathRule special = state.rules().get(1);
         assertTrue(special.isSpecial());
         assertFalse(special.enabled());
+    }
+
+    @Test
+    void saveAndLoadKeepPerRuleAndFixedRuleDisks() {
+        PathRuleStore store = new PathRuleStore();
+        UUID chip = UUID.randomUUID();
+        PlayerDisk card = new PlayerDisk("Card Disk");
+        PlayerDisk backpack = new PlayerDisk("Backpack Disk");
+        String cardBlocks = DiskFolder.BLOCKS_ID;
+        String backpackBlocks = DiskFolder.BLOCKS_ID;
+        String bp = DiskId.backpack(UUID.fromString("22222222-3333-4444-5555-666666666666")).wire();
+        store.initializeChip(chip, PathRuleSpecial.TAG);
+
+        java.util.function.Function<String, PlayerDisk> disks = diskId ->
+                bp.equals(diskId) ? backpack : card;
+        assertTrue(store.update(chip, disks, true, false, store.revision(chip), bp,
+                backpackBlocks, List.of("Blocks"), true, PathRuleSpecial.MOD, true, bp, List.of(
+                        new PathRule("", template("Backpack"), backpackBlocks, 5, true,
+                                List.of("Blocks"), bp),
+                        new PathRule("", template("Card"), cardBlocks, 4, true,
+                                List.of("Blocks"), DiskId.CARD.wire()))));
+
+        PathRuleStore loaded = PathRuleStore.loadForTest(store.save(new CompoundTag(), null), null);
+        List<PathRule> rules = loaded.rules(chip);
+        PathRule root = rules.get(rules.size() - 1);
+        assertEquals(bp, root.diskId());
+        assertEquals(backpackBlocks, root.destination());
+        PathRule special = rules.stream().filter(PathRule::isSpecial).findFirst().orElseThrow();
+        assertEquals(bp, special.diskId());
+        assertEquals(bp, rules.stream().filter(rule -> "Backpack".equals(rule.template().name))
+                .findFirst().orElseThrow().diskId());
+        assertEquals(DiskId.CARD.wire(),
+                rules.stream().filter(rule -> "Card".equals(rule.template().name))
+                        .findFirst().orElseThrow().diskId());
+    }
+
+    @Test
+    void unavailableDiskRejectsUserTargetsAndNeverRedirectsTheRoot() {
+        PathRuleStore store = new PathRuleStore();
+        UUID chip = UUID.randomUUID();
+        PlayerDisk card = new PlayerDisk("Card Disk");
+        String cardBlocks = DiskFolder.BLOCKS_ID;
+        String bp = DiskId.backpack(UUID.fromString("33333333-4444-5555-6666-777777777777")).wire();
+        store.initializeChip(chip, PathRuleSpecial.TAG);
+
+        java.util.function.Function<String, PlayerDisk> onlyCard = diskId ->
+                bp.equals(diskId) ? null : card;
+        assertFalse(store.update(chip, onlyCard, true, true, store.revision(chip), bp,
+                DiskFolder.ROOT_ID, List.of(), true, PathRuleSpecial.TAG, false, bp,
+                List.of(new PathRule("", template("Wrong disk"), cardBlocks, 5, true,
+                        List.of("Blocks"), bp))),
+                "a rule whose bound disk is unavailable must be rejected, not resolved against the card");
+
+        assertTrue(store.update(chip, onlyCard, true, true, store.revision(chip), bp,
+                "f_missing", List.of("Missing"), true, PathRuleSpecial.TAG, false, bp, List.of()));
+        PathRule root = store.rules(chip).get(store.rules(chip).size() - 1);
+        assertEquals(bp, root.diskId(), "the root fallback keeps its binding instead of moving to the card");
+        assertEquals(DiskFolder.ROOT_ID, root.destination(),
+                "an unavailable root target resets to that disk's root");
+
+        PathRule bound = new PathRule("r1", template("Bound"), "f_deleted", 5, true,
+                List.of("Kept"), bp);
+        store.setRulesForTest(chip, List.of(bound, PathRuleStore.rootRule(bp,
+                DiskFolder.ROOT_ID, List.of())));
+        assertFalse(store.fillPaths(chip, onlyCard));
+        PathRule after = store.rules(chip).stream()
+                .filter(rule -> "Bound".equals(rule.template().name)).findFirst().orElseThrow();
+        assertEquals(bp, after.diskId());
+        assertEquals("f_deleted", after.destination());
+        assertEquals(List.of("Kept"), after.destinationPath());
     }
 
     @Test
@@ -386,18 +457,19 @@ class PathRuleStoreTest {
         String wire = PathRuleStore.wireText(rules);
         assertTrue(wire.length() <= PathRuleStore.MAX_WIRE_RULES);
         String[] lines = wire.split("\n");
-        String[] first = lines[0].split("\t", 7);
+        String[] first = lines[0].split("\t", 8);
         assertEquals("r0", first[0]);
         assertEquals("0", first[1]);
         assertEquals("0", first[2]);
         assertEquals("blocks", first[3]);
         assertEquals(List.of("Blocks", "Sub"), PathRulePath.decode(first[4]));
         assertEquals("", first[5]);
-        String[] special = lines[lines.length - 2].split("\t", 7);
+        assertEquals("card", first[7]);
+        String[] special = lines[lines.length - 2].split("\t", 8);
         assertEquals(PathRule.SPECIAL_ID, special[0]);
         assertEquals(PathRuleSpecial.TAB, PathRuleSpecial.decode(special[5]).mode());
         assertTrue(PathRuleSpecial.decode(special[5]).useAutoCategorizationFolder());
-        String[] root = lines[lines.length - 1].split("\t", 7);
+        String[] root = lines[lines.length - 1].split("\t", 8);
         assertEquals(PathRule.ROOT_ID, root[0]);
         assertEquals(List.of("Blocks"), PathRulePath.decode(root[4]));
     }

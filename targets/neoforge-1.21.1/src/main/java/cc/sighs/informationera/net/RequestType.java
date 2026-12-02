@@ -52,6 +52,10 @@ public final class RequestType {
     public static final int CROSS_DRIVE_TRANSFER = 21;
     /** Confirm a cross-drive ticket with the chosen quantity and source-alias choice. */
     public static final int CROSS_DRIVE_CONFIRM = 22;
+    /** Preflight a multi-selection/folder cross-drive copy; one batch ticket, never mutates. */
+    public static final int CROSS_DRIVE_BATCH_COPY = 23;
+    /** Preflight a multi-selection/folder cross-drive cut/drag; one batch ticket, never mutates. */
+    public static final int CROSS_DRIVE_BATCH_TRANSFER = 24;
 
     private RequestType() {
     }
