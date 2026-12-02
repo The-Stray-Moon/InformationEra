@@ -13,7 +13,7 @@ import java.util.Map;
 /**
  * 一只背包磁盘的服务端视图：真实背包库存 + 持久化的文件夹/文件布局。
  *
- * <p>每次进资源管理器或发请求前都先 {@link #sync()}：把背包真实内容精确写成布局的数量，
+ * <p>每次进资源管理器或发请求前都先完整读取背包真实内容，再写成布局的数量，
  * 为从未见过的新物品种类在根目录建一个文件。布局本身（文件夹、文件名、文件位置）只增不删，
  * 因此外部的拾取/取出/管道输入不会把玩家的分类整理冲掉。
  */
@@ -51,9 +51,18 @@ public final class BackpackDisk {
         if (player == null || store == null || drive == null) {
             return null;
         }
-        BackpackDisk mounted = new BackpackDisk(player, store, drive);
-        mounted.sync();
-        return mounted;
+        try {
+            // 先完整读取真实库存；读失败时不创建/不更新布局，也不把它当空库存。
+            BackpackInventory.Contents contents = drive.inventory().contents(player.registryAccess());
+            if (!contents.complete()) {
+                return null;
+            }
+            BackpackDisk mounted = new BackpackDisk(player, store, drive);
+            mounted.sync(contents);
+            return mounted;
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
     }
 
     public String driveId() {
@@ -84,9 +93,8 @@ public final class BackpackDisk {
         return player.registryAccess();
     }
 
-    /** 把真实背包内容同步成布局数量；新种类落根目录，已有文件保留位置与名字。 */
-    public void sync() {
-        BackpackInventory.Contents contents = drive.inventory().contents(registries());
+    /** 把已经完整读取的真实背包内容同步成布局数量。 */
+    private void sync(BackpackInventory.Contents contents) {
         displayName = drive.inventory().displayName();
         java.util.Map<ItemKey, Long> before = new java.util.TreeMap<>(disk.inventory());
         int filesBefore = disk.files().size();
@@ -108,7 +116,12 @@ public final class BackpackDisk {
 
     /** 重命名磁盘：改背包物品的自定义名，布局根名随之更新。 */
     public boolean rename(String newName) {
-        boolean renamed = drive.inventory().rename(newName);
+        boolean renamed;
+        try {
+            renamed = drive.inventory().rename(newName);
+        } catch (RuntimeException | LinkageError failure) {
+            return false;
+        }
         if (renamed) {
             displayName = drive.inventory().displayName();
             if (displayName != null && !displayName.isBlank()) {
@@ -121,20 +134,40 @@ public final class BackpackDisk {
 
     /** 插入真实背包，返回实际接收数量；布局只增加实际接收的数量。 */
     public long insert(ItemKey key, long amount, String displayName, String folderId) {
-        long accepted = drive.inventory().insert(key, amount, registries());
+        long accepted;
+        try {
+            accepted = drive.inventory().insert(key, amount, registries());
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
         if (accepted > 0L) {
-            disk.deposit(folderId, key, accepted, displayName);
-            store.markBackpackDirty(drive.id());
+            // 真实库存是唯一事实源；布局写入异常不能反过来让调用方重试或丢弃已接收物品。
+            try {
+                disk.deposit(folderId, key, accepted, displayName);
+                store.markBackpackDirty(drive.id());
+            } catch (RuntimeException | LinkageError ignored) {
+                // 下一次扫描会按真实数量重建文件；本次仍按 accepted 扣来源。
+            }
         }
         return accepted;
     }
 
     /** 从真实背包取出，返回实际物品堆；布局按实际取出数量扣减。 */
     public ItemStack extract(ItemKey key, long amount) {
-        ItemStack taken = drive.inventory().extract(key, amount, registries());
+        ItemStack taken;
+        try {
+            taken = drive.inventory().extract(key, amount, registries());
+        } catch (RuntimeException | LinkageError failure) {
+            return ItemStack.EMPTY;
+        }
         if (!taken.isEmpty()) {
-            disk.withdraw(key, taken.getCount());
-            store.markBackpackDirty(drive.id());
+            // 物品已经从真实库存取出；布局异常不能让调用方以为没取出而重复操作。
+            try {
+                disk.withdraw(key, taken.getCount());
+                store.markBackpackDirty(drive.id());
+            } catch (RuntimeException | LinkageError ignored) {
+                // 下一次扫描会按真实数量修正布局。
+            }
         }
         return taken;
     }
@@ -146,7 +179,12 @@ public final class BackpackDisk {
 
     /** 彻底丢弃真实背包里的数量（文件被永久删除时）。 */
     public long discard(ItemKey key, long amount) {
-        long discarded = drive.inventory().discard(key, amount, registries());
+        long discarded;
+        try {
+            discarded = drive.inventory().discard(key, amount, registries());
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
         if (discarded > 0L) {
             store.markBackpackDirty(drive.id());
         }
@@ -168,7 +206,11 @@ public final class BackpackDisk {
 
     /** 预览真实背包里该物品的数量（用于事务前校验）。 */
     public long count(ItemKey key) {
-        return drive.inventory().count(key, registries());
+        try {
+            return drive.inventory().count(key, registries());
+        } catch (RuntimeException | LinkageError failure) {
+            return -1L;
+        }
     }
 
     /** 背包真实库存统计；不得把它当作可写库存。 */
@@ -178,7 +220,11 @@ public final class BackpackDisk {
 
     /** 本背包的真实身份（自定义 drive id + 精妙背包 contents UUID）；null 表示不可读。 */
     public java.util.Set<String> identities() {
-        return drive.inventory().identities();
+        try {
+            return drive.inventory().identities();
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
     }
 
     /**
@@ -188,7 +234,11 @@ public final class BackpackDisk {
      * FOUND/UNKNOWN 都必须拒绝嵌套。
      */
     public BackpackInventory.Nesting containsAny(java.util.Set<String> targetIdentities) {
-        return drive.inventory().containsAny(targetIdentities);
+        try {
+            return drive.inventory().containsAny(targetIdentities);
+        } catch (RuntimeException | LinkageError failure) {
+            return BackpackInventory.Nesting.UNKNOWN;
+        }
     }
 
     @Override

@@ -1275,9 +1275,13 @@ public final class DiskRequestDispatcher {
         if (ref == null || !ref.isBackpack()) {
             return false;
         }
+        if (!BackpackDrives.isBackpackCandidate(stack)) {
+            return false;
+        }
         String sourceDrive = BackpackDrives.driveIdForStack(stack);
         if (sourceDrive == null) {
-            return false;
+            // 命名空间/注册路径像背包，但能力缺失或实现不兼容：无法证明安全，拒绝互套。
+            return true;
         }
         // 不同自定义 drive id 可能指向同一份精妙背包 contents，因此必须比较真实身份集合。
         java.util.Set<String> sourceIdentities = BackpackDrives.identitiesForStack(stack);
@@ -1631,10 +1635,14 @@ public final class DiskRequestDispatcher {
             try {
                 // 每次回包都重新读真实背包并同步布局：外部拾取/取出/管道输入都能立刻反映到界面。
                 for (BackpackDriveInfo drive : BackpackDrives.drives(player)) {
-                    BackpackDisk mounted = BackpackDisk.mount(player, store, drive);
-                    if (mounted != null) {
-                        drives.add(new BackpackPayload.Drive(drive.id(), drive.iconKey(),
-                                mounted.displayName(), mounted.disk()));
+                    try {
+                        BackpackDisk mounted = BackpackDisk.mount(player, store, drive);
+                        if (mounted != null) {
+                            drives.add(new BackpackPayload.Drive(drive.id(), drive.iconKey(),
+                                    mounted.displayName(), mounted.disk()));
+                        }
+                    } catch (RuntimeException broken) {
+                        // 单只坏包只从本次回包中省略，不影响其它背包/储存卡。
                     }
                 }
             } catch (RuntimeException ignored) {

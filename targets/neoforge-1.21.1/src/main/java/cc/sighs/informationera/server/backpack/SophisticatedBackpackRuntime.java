@@ -10,10 +10,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
-import net.p3pp3rf1y.sophisticatedbackpacks.backpack.BackpackItem;
 import net.p3pp3rf1y.sophisticatedbackpacks.backpack.wrapper.BackpackWrapper;
 import net.p3pp3rf1y.sophisticatedbackpacks.backpack.wrapper.IBackpackWrapper;
-import net.p3pp3rf1y.sophisticatedcore.inventory.InventoryHandler;
+import net.neoforged.neoforge.items.IItemHandler;
 import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 
@@ -33,8 +32,9 @@ import java.util.UUID;
  * <p>只在 {@link BackpackDrives#available()} 为 true 后被解析；未安装精妙背包时这个类不会被
  * 加载，因此不会影响既有功能。
  *
- * <p>库存始终是背包自己的 {@link InventoryHandler}：插入/取出/丢弃都直接调用它的真实槽位，
+ * <p>库存始终是背包自己的真实 ItemHandler：插入/取出/丢弃都直接调用它的槽位，
  * 不复制、不缓存物品数量作为第二份库存。磁盘布局由 {@code PlayerDisk} 独立保存。
+ * 该 Handler 不是标准 capability 暴露的 Input/Output 过滤视图，而是完整库存本体。
  */
 final class SophisticatedBackpackRuntime {
 
@@ -55,25 +55,29 @@ final class SophisticatedBackpackRuntime {
         Set<String> used = new LinkedHashSet<>();
         List<BackpackDriveInfo> result = new ArrayList<>();
         for (ItemStack stack : stacks) {
-            if (!(stack.getItem() instanceof BackpackItem)) {
-                continue;
+            try {
+                if (!BackpackDrives.isBackpackItem(stack)) {
+                    continue;
+                }
+                IBackpackWrapper wrapper = wrapperOf(stack);
+                if (wrapper == null) {
+                    continue;
+                }
+                String id = ensureDriveId(stack);
+                if (!used.add(id)) {
+                    // 复制/指令造出同身份背包：给后出现的那只重新分配，避免两块盘共用布局。
+                    id = assignNewDriveId(stack);
+                    used.add(id);
+                }
+                ItemKey icon = ItemStacks.keyOf(stack, registries);
+                if (icon == null) {
+                    continue;
+                }
+                result.add(new BackpackDriveInfo(id, icon, stack.getHoverName().getString(),
+                        new LiveInventory(id, stack, wrapper)));
+            } catch (RuntimeException | LinkageError broken) {
+                // 单只坏包只跳过它自己；不刷日志，不影响其余背包和储存卡。
             }
-            String id = ensureDriveId(stack);
-            if (!used.add(id)) {
-                // 复制/指令造出同身份背包：给后出现的那只重新分配，避免两块盘共用布局。
-                id = assignNewDriveId(stack);
-                used.add(id);
-            }
-            IBackpackWrapper wrapper = wrapperOf(stack);
-            if (wrapper == null) {
-                continue;
-            }
-            ItemKey icon = ItemStacks.keyOf(stack, registries);
-            if (icon == null) {
-                continue;
-            }
-            result.add(new BackpackDriveInfo(id, icon, stack.getHoverName().getString(),
-                    new LiveInventory(id, stack, wrapper)));
         }
         return result;
     }
@@ -88,7 +92,11 @@ final class SophisticatedBackpackRuntime {
     }
 
     static String driveIdForStack(ItemStack stack) {
-        if (!(stack.getItem() instanceof BackpackItem)) {
+        if (!BackpackDrives.isBackpackItem(stack)) {
+            return null;
+        }
+        // 先确认精妙 API 能创建 wrapper，再写我们的身份，避免版本不兼容时留下半截状态。
+        if (wrapperOf(stack) == null) {
             return null;
         }
         return ensureDriveId(stack);
@@ -96,34 +104,34 @@ final class SophisticatedBackpackRuntime {
 
     /** 物品栈的真实身份集合；读不出来返回 null（调用方必须拒绝嵌套）。 */
     static Set<String> identitiesForStack(ItemStack stack) {
-        if (!(stack.getItem() instanceof BackpackItem)) {
+        if (!BackpackDrives.isBackpackItem(stack)) {
             return Set.of();
         }
         try {
-            String own = ensureDriveId(stack);
             IBackpackWrapper wrapper = wrapperOf(stack);
             if (wrapper == null) {
                 return null;
             }
+            String own = ensureDriveId(stack);
             return new LiveInventory(own, stack, wrapper).identities();
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | LinkageError failure) {
             return null;
         }
     }
 
     /** 源背包库存（递归）是否包含目标身份；无法证明安全时返回 UNKNOWN。 */
     static BackpackInventory.Nesting contentsContainAny(ItemStack stack, Set<String> targetIdentities) {
-        if (!(stack.getItem() instanceof BackpackItem)) {
+        if (!BackpackDrives.isBackpackItem(stack)) {
             return BackpackInventory.Nesting.ABSENT;
         }
         try {
-            String own = ensureDriveId(stack);
             IBackpackWrapper wrapper = wrapperOf(stack);
             if (wrapper == null) {
                 return BackpackInventory.Nesting.UNKNOWN;
             }
+            String own = ensureDriveId(stack);
             return new LiveInventory(own, stack, wrapper).containsAny(targetIdentities);
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | LinkageError failure) {
             return BackpackInventory.Nesting.UNKNOWN;
         }
     }
@@ -186,12 +194,12 @@ final class SophisticatedBackpackRuntime {
     }
 
     private static IBackpackWrapper wrapperOf(ItemStack stack) {
-        if (!(stack.getItem() instanceof BackpackItem)) {
+        if (!BackpackDrives.isBackpackItem(stack)) {
             return null;
         }
         try {
             return BackpackWrapper.fromStack(stack);
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | LinkageError failure) {
             return null;
         }
     }
@@ -201,7 +209,7 @@ final class SophisticatedBackpackRuntime {
     /**
      * 直接绑定到某只背包物品栈的真实库存。
      *
-     * <p>没有第二份物品清单：读数量、插入、取出、丢弃全部落到 {@link InventoryHandler} 的槽位。
+     * <p>没有第二份物品清单：读数量、插入、取出、丢弃全部落到真实 ItemHandler 的槽位。
      * 插入/取出只使用真实槽位接口，因此容量、组件（{@link ItemKey} 已携带完整组件）、
      * 堆叠上限和部分接受都由背包自己决定。
      */
@@ -216,28 +224,33 @@ final class SophisticatedBackpackRuntime {
             this.wrapper = wrapper;
         }
 
-        private InventoryHandler handler() {
+        private IItemHandler handler() {
             return wrapper.getInventoryHandler();
         }
 
         @Override
         public Contents contents(HolderLookup.Provider registries) {
-            InventoryHandler handler = handler();
             Map<ItemKey, Long> counts = new LinkedHashMap<>();
             Map<ItemKey, String> names = new LinkedHashMap<>();
-            for (int i = 0; i < handler.getSlots(); i++) {
-                ItemStack item = handler.getStackInSlot(i);
-                if (item.isEmpty()) {
-                    continue;
+            try {
+                IItemHandler handler = handler();
+                for (int i = 0; i < handler.getSlots(); i++) {
+                    ItemStack item = handler.getStackInSlot(i);
+                    if (item.isEmpty()) {
+                        continue;
+                    }
+                    ItemKey key = ItemStacks.keyOf(item, registries);
+                    if (key == null) {
+                        continue;
+                    }
+                    counts.merge(key, (long) item.getCount(), Long::sum);
+                    names.putIfAbsent(key, item.getHoverName().getString());
                 }
-                ItemKey key = ItemStacks.keyOf(item, registries);
-                if (key == null) {
-                    continue;
-                }
-                counts.merge(key, (long) item.getCount(), Long::sum);
-                names.putIfAbsent(key, item.getHoverName().getString());
+            } catch (RuntimeException | LinkageError failure) {
+                // 不把读失败当成空库存；调用方会保持旧布局并拒绝操作。
+                return Contents.failed();
             }
-            return new Contents(counts, names);
+            return new Contents(counts, names, true);
         }
 
         @Override
@@ -245,22 +258,49 @@ final class SophisticatedBackpackRuntime {
             if (key == null || amount <= 0L) {
                 return 0L;
             }
-            InventoryHandler handler = handler();
+            IItemHandler handler;
+            try {
+                handler = handler();
+            } catch (RuntimeException | LinkageError failure) {
+                return 0L;
+            }
             long remaining = amount;
             long accepted = 0L;
-            while (remaining > 0L) {
-                ItemStack input = ItemStacks.stackOf(key, remaining, registries);
-                if (input.isEmpty()) {
-                    break;
+            boolean progress = true;
+            while (remaining > 0L && progress) {
+                progress = false;
+                for (int slot = 0; slot < handler.getSlots() && remaining > 0L; slot++) {
+                    try {
+                        ItemStack input = ItemStacks.stackOf(key, remaining, registries);
+                        if (input.isEmpty()) {
+                            remaining = 0L;
+                            break;
+                        }
+                        ItemStack current = handler.getStackInSlot(slot);
+                        if (!current.isEmpty()
+                                && !ItemStack.isSameItemSameComponents(current, input)) {
+                            continue;
+                        }
+                        int limit = Math.min(handler.getSlotLimit(slot), input.getMaxStackSize());
+                        int room = limit - current.getCount();
+                        if (room <= 0) {
+                            continue;
+                        }
+                        ItemStack attempt = input.copyWithCount(Math.min(room, input.getCount()));
+                        ItemStack rest = handler.insertItem(slot, attempt, false);
+                        int moved = attempt.getCount() - rest.getCount();
+                        if (moved > 0) {
+                            accepted += moved;
+                            remaining -= moved;
+                            progress = true;
+                        }
+                    } catch (RuntimeException | LinkageError failure) {
+                        // 不重试已经产生副作用的槽位；已接收数量照实返回。
+                        remaining = 0L;
+                        progress = false;
+                        break;
+                    }
                 }
-                int before = input.getCount();
-                ItemStack rest = handler.insertItem(input, false);
-                int moved = before - rest.getCount();
-                if (moved <= 0) {
-                    break;
-                }
-                accepted += moved;
-                remaining -= moved;
             }
             if (accepted > 0L) {
                 save();
@@ -273,29 +313,39 @@ final class SophisticatedBackpackRuntime {
             if (key == null || amount <= 0L) {
                 return ItemStack.EMPTY;
             }
-            InventoryHandler handler = handler();
+            IItemHandler handler;
+            try {
+                handler = handler();
+            } catch (RuntimeException | LinkageError failure) {
+                return ItemStack.EMPTY;
+            }
             long remaining = amount;
             ItemStack result = ItemStack.EMPTY;
             for (int i = 0; i < handler.getSlots() && remaining > 0L; i++) {
-                ItemStack item = handler.getStackInSlot(i);
-                if (item.isEmpty()) {
-                    continue;
+                try {
+                    ItemStack item = handler.getStackInSlot(i);
+                    if (item.isEmpty()) {
+                        continue;
+                    }
+                    ItemKey slotKey = ItemStacks.keyOf(item, registries);
+                    if (!key.equals(slotKey)) {
+                        continue;
+                    }
+                    int want = (int) Math.min(remaining, item.getCount());
+                    ItemStack taken = handler.extractItem(i, want, false);
+                    if (taken.isEmpty()) {
+                        continue;
+                    }
+                    if (result.isEmpty()) {
+                        result = taken.copy();
+                    } else {
+                        result.grow(taken.getCount());
+                    }
+                    remaining -= taken.getCount();
+                } catch (RuntimeException | LinkageError failure) {
+                    // 不重试已产生副作用的取出；返回已经实际拿到的部分。
+                    break;
                 }
-                ItemKey slotKey = ItemStacks.keyOf(item, registries);
-                if (!key.equals(slotKey)) {
-                    continue;
-                }
-                int want = (int) Math.min(remaining, item.getCount());
-                ItemStack taken = handler.extractItem(i, want, false);
-                if (taken.isEmpty()) {
-                    continue;
-                }
-                if (result.isEmpty()) {
-                    result = taken.copy();
-                } else {
-                    result.grow(taken.getCount());
-                }
-                remaining -= taken.getCount();
             }
             if (!result.isEmpty()) {
                 save();
@@ -313,15 +363,20 @@ final class SophisticatedBackpackRuntime {
             if (key == null) {
                 return 0L;
             }
-            InventoryHandler handler = handler();
-            long total = 0L;
-            for (int i = 0; i < handler.getSlots(); i++) {
-                ItemStack item = handler.getStackInSlot(i);
-                if (!item.isEmpty() && key.equals(ItemStacks.keyOf(item, registries))) {
-                    total += item.getCount();
+            try {
+                IItemHandler handler = handler();
+                long total = 0L;
+                for (int i = 0; i < handler.getSlots(); i++) {
+                    ItemStack item = handler.getStackInSlot(i);
+                    if (!item.isEmpty() && key.equals(ItemStacks.keyOf(item, registries))) {
+                        total += item.getCount();
+                    }
                 }
+                return total;
+            } catch (RuntimeException | LinkageError failure) {
+                // -1 让调用方把“不可读”当作不满足前置条件，而不是 0 库存。
+                return -1L;
             }
-            return total;
         }
 
         @Override
@@ -334,7 +389,7 @@ final class SophisticatedBackpackRuntime {
                 wrapper.getContentsUuid()
                         .ifPresent(uuid -> identities.add(CONTENTS_IDENTITY_PREFIX + uuid));
                 return Set.copyOf(identities);
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | LinkageError failure) {
                 return null;
             }
         }
@@ -365,60 +420,68 @@ final class SophisticatedBackpackRuntime {
             if (path.size() > MAX_NESTING) {
                 return Nesting.UNKNOWN;
             }
-            InventoryHandler handler;
+            IItemHandler handler;
             try {
                 handler = handler();
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | LinkageError failure) {
                 return Nesting.UNKNOWN;
             }
-            for (int i = 0; i < handler.getSlots(); i++) {
-                ItemStack item = handler.getStackInSlot(i);
-                if (item.isEmpty() || !(item.getItem() instanceof BackpackItem)) {
-                    continue;
-                }
-                String childDrive;
-                IBackpackWrapper childWrapper;
-                try {
-                    childDrive = ensureDriveId(item);
-                    childWrapper = wrapperOf(item);
-                } catch (RuntimeException failure) {
-                    return Nesting.UNKNOWN;
-                }
-                if (childWrapper == null) {
-                    return Nesting.UNKNOWN;
-                }
-                LiveInventory child = new LiveInventory(childDrive, item, childWrapper);
-                Set<String> childIdentities = child.identities();
-                if (childIdentities == null) {
-                    return Nesting.UNKNOWN;
-                }
-                if (intersects(childIdentities, targets)) {
-                    return Nesting.FOUND;
-                }
-                boolean onPath = false;
-                for (String identity : childIdentities) {
-                    if (path.contains(identity)) {
-                        onPath = true;
-                        break;
+            try {
+                for (int i = 0; i < handler.getSlots(); i++) {
+                    ItemStack item = handler.getStackInSlot(i);
+                    if (item.isEmpty() || !BackpackDrives.isBackpackCandidate(item)) {
+                        continue;
                     }
+                    if (!BackpackDrives.isBackpackItem(item)) {
+                        // 命名空间像背包但标准能力缺失/不兼容：无法证明安全，拒绝。
+                        return Nesting.UNKNOWN;
+                    }
+                    String childDrive;
+                    IBackpackWrapper childWrapper;
+                    try {
+                        childDrive = ensureDriveId(item);
+                        childWrapper = wrapperOf(item);
+                    } catch (RuntimeException | LinkageError failure) {
+                        return Nesting.UNKNOWN;
+                    }
+                    if (childWrapper == null) {
+                        return Nesting.UNKNOWN;
+                    }
+                    LiveInventory child = new LiveInventory(childDrive, item, childWrapper);
+                    Set<String> childIdentities = child.identities();
+                    if (childIdentities == null) {
+                        return Nesting.UNKNOWN;
+                    }
+                    if (intersects(childIdentities, targets)) {
+                        return Nesting.FOUND;
+                    }
+                    boolean onPath = false;
+                    for (String identity : childIdentities) {
+                        if (path.contains(identity)) {
+                            onPath = true;
+                            break;
+                        }
+                    }
+                    if (onPath) {
+                        // 循环不一定包含目标，但无法证明插入安全，拒绝。
+                        return Nesting.UNKNOWN;
+                    }
+                    if (clean.containsAll(childIdentities)) {
+                        continue;
+                    }
+                    if (path.size() >= MAX_NESTING) {
+                        return Nesting.UNKNOWN;
+                    }
+                    Set<String> nextPath = new LinkedHashSet<>(path);
+                    nextPath.addAll(childIdentities);
+                    Nesting result = child.scan(targets, nextPath, clean);
+                    if (result != Nesting.ABSENT) {
+                        return result;
+                    }
+                    clean.addAll(childIdentities);
                 }
-                if (onPath) {
-                    // 循环不一定包含目标，但无法证明插入安全，拒绝。
-                    return Nesting.UNKNOWN;
-                }
-                if (clean.containsAll(childIdentities)) {
-                    continue;
-                }
-                if (path.size() >= MAX_NESTING) {
-                    return Nesting.UNKNOWN;
-                }
-                Set<String> nextPath = new LinkedHashSet<>(path);
-                nextPath.addAll(childIdentities);
-                Nesting result = child.scan(targets, nextPath, clean);
-                if (result != Nesting.ABSENT) {
-                    return result;
-                }
-                clean.addAll(childIdentities);
+            } catch (RuntimeException | LinkageError failure) {
+                return Nesting.UNKNOWN;
             }
             return Nesting.ABSENT;
         }
@@ -457,7 +520,7 @@ final class SophisticatedBackpackRuntime {
             try {
                 wrapper.getInventoryHandler().saveInventory();
                 wrapper.markBackpackContentsChanged();
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException | LinkageError ignored) {
                 // 背包数据自身异常时不让整个资源管理器崩掉；下一次同步会重新读真实状态。
             }
         }

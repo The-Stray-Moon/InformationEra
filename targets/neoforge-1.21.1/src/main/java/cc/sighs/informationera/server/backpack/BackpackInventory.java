@@ -68,14 +68,19 @@ public interface BackpackInventory {
     void save();
 
     /** 背包内容统计快照。 */
-    record Contents(Map<ItemKey, Long> counts, Map<ItemKey, String> names) {
+    record Contents(Map<ItemKey, Long> counts, Map<ItemKey, String> names, boolean complete) {
         public Contents {
             counts = counts == null ? Map.of() : Map.copyOf(counts);
             names = names == null ? Map.of() : Map.copyOf(names);
         }
 
         public static Contents empty() {
-            return new Contents(Map.of(), Map.of());
+            return new Contents(Map.of(), Map.of(), true);
+        }
+
+        /** 无法完整读取真实库存；调用方不得把它当作空库存对账。 */
+        public static Contents failed() {
+            return new Contents(Map.of(), Map.of(), false);
         }
     }
 }
