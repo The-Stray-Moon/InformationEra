@@ -110,18 +110,38 @@ public final class WithdrawAliasConfirmation {
      */
     public static Preflight preflight(PlayerDisk disk, ItemKey key, String keepFileId,
                                       long takeLimit, long room) {
+        return preflight(disk, key, keepFileId, takeLimit, room, null);
+    }
+
+    /**
+     * 只读预检，限定参与确认的可见别名集合。
+     *
+     * <p>共享盘只把 ACL 可见的别名传给这里；隐藏/不可写别名不进入确认计数和指纹，
+     * 以免泄露它们的存在。取空时它们由调用方作为受保护别名保留为 0。
+     */
+    public static Preflight preflight(PlayerDisk disk, ItemKey key, String keepFileId,
+                                      long takeLimit, long room, java.util.Set<String> visibleAliasIds) {
         long available = disk == null || key == null ? 0L : disk.quantityOf(key);
         long planned = Math.min(Math.max(0L, takeLimit), Math.max(0L, available));
-        int aliases = disk == null || key == null ? 0 : disk.aliasCount(key);
+        java.util.List<String> aliases = visibleAliasIds == null
+                ? (disk == null || key == null ? java.util.List.of() : disk.aliasFileIds(key))
+                : new java.util.ArrayList<>(visibleAliasIds);
         long usableRoom = Math.max(0L, room);
         boolean fullDrain = planned > 0L && planned == available;
         boolean keepValid = disk != null && keepFileBelongsTo(disk, key, keepFileId);
         boolean needs = fullDrain
-                && aliases >= MIN_ALIASES_FOR_PROMPT
+                && aliases.size() >= MIN_ALIASES_FOR_PROMPT
                 && usableRoom >= available
                 && keepValid;
-        String fingerprint = disk == null || key == null ? "" : disk.aliasFingerprint(key);
-        return new Preflight(needs, available, planned, usableRoom, aliases, keepFileId, fingerprint);
+        String fingerprint = fingerprintOf(aliases);
+        return new Preflight(needs, available, planned, usableRoom, aliases.size(), keepFileId,
+                fingerprint);
+    }
+
+    private static String fingerprintOf(java.util.List<String> aliases) {
+        java.util.List<String> copy = new java.util.ArrayList<>(aliases);
+        java.util.Collections.sort(copy);
+        return String.join("", copy);
     }
 
     /** 文件是否存在、是否引用该物品。服务端也只信这个判断，不信客户端自报的归属。 */
@@ -155,12 +175,18 @@ public final class WithdrawAliasConfirmation {
      * <p>库存数量、别名数量和别名指纹三者一起校验：数量没变但别名被增删/替换也会失败。
      */
     public static boolean matches(PlayerDisk disk, Ticket ticket) {
+        return matches(disk, ticket, null);
+    }
+
+    public static boolean matches(PlayerDisk disk, Ticket ticket, java.util.Set<String> visibleAliasIds) {
         if (disk == null || ticket == null) {
             return false;
         }
+        java.util.List<String> aliases = visibleAliasIds == null
+                ? disk.aliasFileIds(ticket.key()) : new java.util.ArrayList<>(visibleAliasIds);
         return disk.quantityOf(ticket.key()) == ticket.available()
-                && disk.aliasCount(ticket.key()) == ticket.aliasCount()
-                && Objects.equals(disk.aliasFingerprint(ticket.key()), ticket.fingerprint())
+                && aliases.size() == ticket.aliasCount()
+                && Objects.equals(fingerprintOf(aliases), ticket.fingerprint())
                 && keepFileBelongsTo(disk, ticket.key(), ticket.keepFileId());
     }
 
@@ -175,6 +201,18 @@ public final class WithdrawAliasConfirmation {
      * @return 被移除的别名数量（保留的那一个不计入）；失败返回 {@code -1}，取消返回 {@code 0}
      */
     public static int settle(PlayerDisk disk, Ticket ticket, Choice choice, String keepFileId) {
+        return settle(disk, ticket, choice, keepFileId, null, null);
+    }
+
+    /**
+     * 结算确认，取空时保留受保护别名。
+     *
+     * @param visibleAliasIds  票据签名时的可见别名集合；null 表示全部
+     * @param protectedAliasIds 取空时必须保留（显示 0）的隐藏/不可写别名；null 表示没有
+     */
+    public static int settle(PlayerDisk disk, Ticket ticket, Choice choice, String keepFileId,
+                             java.util.Set<String> visibleAliasIds,
+                             java.util.Set<String> protectedAliasIds) {
         if (disk == null || ticket == null || choice == null) {
             return -1;
         }
@@ -182,25 +220,29 @@ public final class WithdrawAliasConfirmation {
         if (choice == Choice.CANCEL) {
             return 0;
         }
-        if (!matches(disk, ticket)) {
+        if (!matches(disk, ticket, visibleAliasIds)) {
             return -1;
         }
         PlayerDisk.Snapshot snapshot = disk.snapshot();
         try {
+            java.util.Set<String> protect = protectedAliasIds == null
+                    ? java.util.Set.of() : protectedAliasIds;
             if (choice == Choice.KEEP_ONE) {
                 if (!Objects.equals(ticket.keepFileId(), keepFileId)) {
                     disk.restore(snapshot);
                     return -1;
                 }
-                int removed = disk.withdrawAllKeepingFile(ticket.key(), keepFileId);
+                int removed = disk.withdrawAllPreservingAliases(ticket.key(), protect,
+                        java.util.Set.of(keepFileId));
                 if (removed < 0) {
                     disk.restore(snapshot);
                     return -1;
                 }
                 return removed;
             }
-            long taken = disk.withdraw(ticket.key(), ticket.available());
-            if (taken != ticket.available()) {
+            int removed = disk.withdrawAllPreservingAliases(ticket.key(), protect,
+                    java.util.Set.of());
+            if (removed < 0) {
                 disk.restore(snapshot);
                 return -1;
             }

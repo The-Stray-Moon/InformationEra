@@ -17,14 +17,15 @@ import java.util.zip.GZIPOutputStream;
 /**
  * 多块非储存卡磁盘的复合载荷（精妙背包或第三方槽位型磁盘）。
  *
- * <p>每块盘一行：稳定身份、图标物品（含组件）、显示名、以及磁盘布局（文件夹、文件引用、
- * 数量镜像）。布局文本先 base64 再随整个载荷压缩，因此行格式不会被内容里的制表符/换行破坏。
+ * <p>每块盘一行：稳定身份、图标物品（含组件）、显示名、共享所有者身份/显示名/共享标记，
+ * 以及磁盘布局（文件夹、文件引用、数量镜像）。布局文本先 base64 再随整个载荷压缩，因此行格式不会被内容里的制表符/换行破坏。
  * 解码端对行数、单行大小和解压上限都有硬限制；损坏的载荷返回 {@code null}，调用方保留上一份
  * 有效镜像而不是清空。
  */
 final class DrivePayload {
 
-    private static final String HEADER = "V\t1\n";
+    private static final String HEADER = "V\t2\n";
+    private static final String HEADER_V1 = "V\t1\n";
     private static final char SEP = '\t';
     private static final int MAX_DRIVES = 64;
     private static final int MAX_LINE_CHARS = 2 * 1024 * 1024;
@@ -33,7 +34,12 @@ final class DrivePayload {
     private DrivePayload() {
     }
 
-    record Drive(String driveId, ItemKey iconKey, String displayName, PlayerDisk disk) {
+    record Drive(String driveId, ItemKey iconKey, String displayName, PlayerDisk disk,
+                 String ownerId, String ownerName, boolean shared) {
+
+        Drive(String driveId, ItemKey iconKey, String displayName, PlayerDisk disk) {
+            this(driveId, iconKey, displayName, disk, "", "", false);
+        }
     }
 
     static String encode(List<Drive> drives) {
@@ -58,6 +64,9 @@ final class DrivePayload {
             appendField(sb, drive.iconKey().itemId());
             appendField(sb, drive.iconKey().nbt());
             appendField(sb, drive.displayName());
+            appendField(sb, drive.ownerId());
+            appendField(sb, drive.ownerName());
+            appendField(sb, drive.shared() ? "1" : "0");
             sb.append(SEP).append(packed).append('\n');
         }
         return DiskPayload.encodeOpaque(sb.toString());
@@ -71,11 +80,18 @@ final class DrivePayload {
         if (raw.isEmpty()) {
             return List.of();
         }
-        if (!raw.startsWith(HEADER)) {
+        boolean v2;
+        int start;
+        if (raw.startsWith(HEADER)) {
+            v2 = true;
+            start = HEADER.length();
+        } else if (raw.startsWith(HEADER_V1)) {
+            v2 = false;
+            start = HEADER_V1.length();
+        } else {
             return null;
         }
         List<Drive> drives = new ArrayList<>();
-        int start = HEADER.length();
         while (start < raw.length()) {
             int end = raw.indexOf('\n', start);
             if (end < 0) {
@@ -90,10 +106,30 @@ final class DrivePayload {
                 return null;
             }
             String[] parts = split(line);
-            if (parts.length < 6 || !"B".equals(parts[0])) {
+            if (!"B".equals(parts[0])) {
                 return null;
             }
-            String diskText = unpackDisk(parts[5]);
+            String diskText;
+            String ownerId;
+            String ownerName;
+            boolean shared;
+            if (v2) {
+                if (parts.length < 9) {
+                    return null;
+                }
+                ownerId = parts[5];
+                ownerName = parts[6];
+                shared = "1".equals(parts[7]);
+                diskText = unpackDisk(parts[8]);
+            } else {
+                if (parts.length < 6) {
+                    return null;
+                }
+                ownerId = "";
+                ownerName = "";
+                shared = false;
+                diskText = unpackDisk(parts[5]);
+            }
             if (diskText == null) {
                 return null;
             }
@@ -107,7 +143,7 @@ final class DrivePayload {
             } catch (IllegalArgumentException invalid) {
                 return null;
             }
-            drives.add(new Drive(parts[1], icon, parts[4], disk));
+            drives.add(new Drive(parts[1], icon, parts[4], disk, ownerId, ownerName, shared));
             if (drives.size() > MAX_DRIVES) {
                 return null;
             }

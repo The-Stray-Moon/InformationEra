@@ -51,7 +51,7 @@ public final class RuleContainerService {
             PathRuleStore.ContainerState state = pathStore.containerState(key);
             result.add(new Info(key, "chip", name, state.revision(), state.initialized()));
         }
-        DiskBackend card = PlayerDiskService.resolve(player, DiskId.CARD);
+        DiskBackend card = PlayerDiskService.resolveLocal(player, DiskId.CARD);
         String cardKey = RuleContainerKey.ofBackend(card);
         if (cardKey != null) {
             result.add(new Info(cardKey, "card", card.displayName(),
@@ -92,7 +92,7 @@ public final class RuleContainerService {
             return new Authorized(info, null, installed, null);
         }
         if (parsed.kind() == RuleContainerKey.Kind.CARD) {
-            DiskBackend backend = PlayerDiskService.resolve(player, DiskId.CARD);
+            DiskBackend backend = PlayerDiskService.resolveLocal(player, DiskId.CARD);
             if (!RuleContainerKey.matchesBackend(parsed.key(), backend)) {
                 return null;
             }
@@ -100,7 +100,7 @@ public final class RuleContainerService {
                     store.containerRevision(parsed.key()), true);
             return new Authorized(info, backend, null, DiskId.CARD);
         }
-        DiskBackend backend = PlayerDiskService.resolve(player, parsed.diskId());
+        DiskBackend backend = PlayerDiskService.resolveLocal(player, parsed.diskId());
         if (!RuleContainerKey.matchesBackend(parsed.key(), backend)) {
             return null;
         }
@@ -115,7 +115,7 @@ public final class RuleContainerService {
         if (player == null) {
             return result;
         }
-        DiskBackend card = PlayerDiskService.resolve(player, DiskId.CARD);
+        DiskBackend card = PlayerDiskService.resolveLocal(player, DiskId.CARD);
         if (card != null) {
             result.put(DiskId.CARD.wire(), card.disk());
         }

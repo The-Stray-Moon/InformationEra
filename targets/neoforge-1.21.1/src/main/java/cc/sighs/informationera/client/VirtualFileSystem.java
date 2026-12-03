@@ -28,6 +28,10 @@ import java.util.Set;
  * 储存卡磁盘沿用裸节点 id（{@code r_root}、{@code recyclebin}），保证旧配置仍能打开；
  * 每只背包磁盘使用稳定身份前缀（{@code bp:<uuid>:r_root}）。前缀只用于区分界面/网络节点，
  * 磁盘内部的父子关系、文件夹名和物品数量仍由服务端那份布局决定。
+ *
+ * <p>左侧主目录按“玩家 / 磁盘”组织：本机玩家节点下只挂自己的盘；每个共享所有者是一个
+ * 稳定 UUID 键控的虚拟玩家节点，下面挂他实际共享给我的盘。虚拟玩家节点不参与存取、
+ * 导航和路径规则目标。
  */
 public final class VirtualFileSystem {
 
@@ -39,14 +43,21 @@ public final class VirtualFileSystem {
         private final PlayerDisk disk;
         private final String prefix;
         private final String rootKey;
+        private final String ownerId;
+        private final String ownerName;
+        private final boolean shared;
 
-        private Drive(String id, String name, ItemKey iconKey, PlayerDisk disk) {
+        private Drive(String id, String name, ItemKey iconKey, PlayerDisk disk,
+                      String ownerId, String ownerName, boolean shared) {
             this.id = id;
             this.name = name;
             this.iconKey = iconKey;
             this.disk = disk;
             this.prefix = DriveKey.CARD.equals(id) ? "" : id + ":";
             this.rootKey = prefix + DiskFolder.ROOT_ID;
+            this.ownerId = ownerId == null ? "" : ownerId;
+            this.ownerName = ownerName == null ? "" : ownerName;
+            this.shared = shared;
         }
     }
 
@@ -142,6 +153,8 @@ public final class VirtualFileSystem {
     private final Map<String, Folder> folders = new LinkedHashMap<>();
     private final Map<String, String> parents = new LinkedHashMap<>();
     private final Map<String, Drive> drives = new LinkedHashMap<>();
+    /** 共享所有者节点：稳定 key -> 显示名。key 由所有者 UUID 生成，不用名称。 */
+    private final Map<String, String> sharedOwnerNames = new LinkedHashMap<>();
     private final Set<String> cutIds = new HashSet<>();
     private String diskName = "";
     private int recycleCount;
@@ -185,19 +198,20 @@ public final class VirtualFileSystem {
     /** 建一个「玩家名」虚拟目录：它不在磁盘数据里，只是把各块磁盘挂在更上一层。 */
     private void addHost() {
         folders.put(DiskFolder.HOST_ID, new Folder(DiskFolder.HOST_ID, hostName(), null));
+        sharedOwnerNames.clear();
     }
 
     /** 最上层那个目录的名字就是玩家名。 */
     private static String hostName() {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        return mc.player == null ? "" : mc.player.getName().getString();
+        return mc == null || mc.player == null ? "" : mc.player.getName().getString();
     }
 
     private void attachCard(PlayerDisk disk) {
         String id = DriveKey.CARD;
         String rootKey = DiskFolder.ROOT_ID;
         String name = disk.root() == null ? disk.diskName() : disk.root().name();
-        Drive drive = new Drive(id, name, null, disk);
+        Drive drive = new Drive(id, name, null, disk, "", "", false);
         drives.put(id, drive);
         diskName = name;
         Folder host = folders.get(DiskFolder.HOST_ID);
@@ -208,7 +222,7 @@ public final class VirtualFileSystem {
                     "", "", null, rootKey, DiskFolder.HOST_ID, null, false, id, null));
             parents.put(rootKey, DiskFolder.HOST_ID);
         }
-        projectDrive(drive, name);
+        projectDrive(drive, name, DiskFolder.HOST_ID);
         recycleCount = disk.recycleCount();
     }
 
@@ -217,21 +231,51 @@ public final class VirtualFileSystem {
         String prefix = id + ":";
         String rootKey = prefix + DiskFolder.ROOT_ID;
         String name = clientDriveName(mount);
-        Drive drive = new Drive(id, name, mount.iconKey(), mount.disk());
+        String ownerKey = mount.shared()
+                ? ensureSharedOwnerNode(mount.ownerId(), mount.ownerName(), id) : DiskFolder.HOST_ID;
+        Drive drive = new Drive(id, name, mount.iconKey(), mount.disk(),
+                mount.ownerId(), mount.ownerName(), mount.shared());
         drives.put(id, drive);
-        Folder host = folders.get(DiskFolder.HOST_ID);
-        if (host != null) {
-            host.entries.add(new Entry(rootKey, name, true,
+        Folder parent = folders.get(ownerKey);
+        if (parent != null) {
+            parent.entries.add(new Entry(rootKey, name, true,
                     mount.disk().root() == null ? 0 : mount.disk().childrenOf(DiskFolder.ROOT_ID).size(),
                     -1L, null, null, FileExplorerText.t("informationera.fe.drive_type"),
-                    "", "", null, rootKey, DiskFolder.HOST_ID, null, false, id, mount.iconKey()));
-            parents.put(rootKey, DiskFolder.HOST_ID);
+                    "", "", null, rootKey, ownerKey, null, false, id, mount.iconKey()));
+            parents.put(rootKey, ownerKey);
         }
-        projectDrive(drive, name);
+        projectDrive(drive, name, ownerKey);
+    }
+
+    /**
+     * 共享所有者是虚拟分组节点，不是可存取目录。key 只由真实所有者 UUID / 稳定 drive id
+     * 生成，因此同名玩家不会被合并，显示名变化也不会改变节点身份。
+     */
+    private String ensureSharedOwnerNode(String ownerId, String ownerName, String fallbackDriveId) {
+        String stable = ownerId == null || ownerId.isBlank()
+                ? "drive/" + (fallbackDriveId == null ? "" : fallbackDriveId) : ownerId;
+        String key = "ie_owner:" + stable;
+        if (!folders.containsKey(key)) {
+            String label = ownerName == null || ownerName.isBlank()
+                    ? FileExplorerText.t("informationera.fe.unknown_player") : ownerName;
+            folders.put(key, new Folder(key, label, null));
+            sharedOwnerNames.put(key, label);
+        } else if (ownerName != null && !ownerName.isBlank()) {
+            Folder owner = folders.get(key);
+            if (owner != null) {
+                owner.name = ownerName;
+            }
+            sharedOwnerNames.put(key, ownerName);
+        }
+        return key;
     }
 
     /** 槽位型磁盘的显示名优先用客户端语言重算（自定义名仍在物品组件里，两种语言下都正确）。 */
     private static String clientDriveName(DriveMount mount) {
+        if (mount.shared()) {
+            // 共享盘的名称由服务端按真实磁盘名下发；不能用图标物品名（可能是通用箱子）。
+            return mount.name() == null || mount.name().isBlank() ? mount.id() : mount.name();
+        }
         if (mount.iconKey() != null) {
             HolderLookup.Provider registries = DiskClient.registryProvider();
             if (registries == null) {
@@ -248,19 +292,19 @@ public final class VirtualFileSystem {
         return mount.name() == null || mount.name().isBlank() ? mount.id() : mount.name();
     }
 
-    private void projectDrive(Drive drive, String rootName) {
+    private void projectDrive(Drive drive, String rootName, String parentKey) {
         PlayerDisk disk = drive.disk;
         DiskFolder root = disk.root();
         if (root != null) {
-            folders.put(drive.rootKey, new Folder(drive.rootKey, rootName, DiskFolder.HOST_ID));
+            folders.put(drive.rootKey, new Folder(drive.rootKey, rootName, parentKey));
         }
         for (DiskFolder folder : disk.allFolders()) {
             if (root != null && folder.id().equals(root.id())) {
                 continue;
             }
             String key = drive.prefix + folder.id();
-            String parentKey = folder.parentId() == null ? null : drive.prefix + folder.parentId();
-            folders.put(key, new Folder(key, displayFolderName(folder), parentKey));
+            String folderParentKey = folder.parentId() == null ? null : drive.prefix + folder.parentId();
+            folders.put(key, new Folder(key, displayFolderName(folder), folderParentKey));
         }
         for (DiskFolder folder : disk.allFolders()) {
             String folderKey = drive.prefix + folder.id();
@@ -286,7 +330,7 @@ public final class VirtualFileSystem {
 
     private Entry folderEntry(PlayerDisk disk, Drive drive, DiskFolder folder, String parentFolderKey) {
         String key = drive.prefix + folder.id();
-        String origin = disk.isInRecycleBin(folder.id()) ? parents.get(key) : null;
+        String origin = disk.isUnderRecycleBin(folder.id()) ? parents.get(key) : null;
         return new Entry(key, displayFolderName(folder), true, disk.childrenOf(folder.id()).size(), -1L, null, null,
                 FileExplorerText.t("informationera.fe.folder_type"),
                 formatTime(folder.updatedAt()), formatTime(folder.createdAt()), null,
@@ -315,7 +359,7 @@ public final class VirtualFileSystem {
     private Entry fileEntry(PlayerDisk disk, Drive drive, DiskFile file, String parentFolderKey) {
         String key = drive.prefix + file.id();
         long count = disk.quantityOf(file.key());
-        String origin = disk.isInRecycleBin(file.id()) ? parents.get(key) : null;
+        String origin = disk.isUnderRecycleBin(file.id()) ? parents.get(key) : null;
         // 名字直接来自磁盘：入库时就写的是物品的显示名，所以这里原样显示。
         return new Entry(key, file.name(), false, 0, count, file.key(),
                 file.key().itemId(),
@@ -412,8 +456,41 @@ public final class VirtualFileSystem {
 
     // ---------------------------------------------------------------- 多磁盘
 
-    /** 节点 key 所属磁盘身份。 */
+    /** 共享所有者虚拟节点（按所有者稳定身份，不含本机玩家）。 */
+    public List<String> sharedOwnerKeys() {
+        return new ArrayList<>(sharedOwnerNames.keySet());
+    }
+
+    /** 是否是共享所有者虚拟节点；这类节点不能作为导航/存取/路径目标。 */
+    public boolean isSharedOwnerKey(String key) {
+        return key != null && sharedOwnerNames.containsKey(key);
+    }
+
+    /** 共享所有者显示名；不是所有者节点返回空串。 */
+    public String sharedOwnerName(String key) {
+        String name = sharedOwnerNames.get(key);
+        return name == null ? "" : name;
+    }
+
+    /** 节点是否属于共享所有者的子树（用于自动展开，不代表它可导航）。 */
+    public boolean isWithinSharedOwner(String key) {
+        String current = key;
+        Set<String> visited = new HashSet<>();
+        while (current != null && visited.add(current)) {
+            if (isSharedOwnerKey(current)) {
+                return true;
+            }
+            Folder folder = folders.get(current);
+            current = folder == null ? null : folder.parentKey;
+        }
+        return false;
+    }
+
+    /** 节点 key 所属磁盘身份；虚拟玩家/所有者节点不属于任何磁盘，返回 null。 */
     public String driveIdOf(String key) {
+        if (isSharedOwnerKey(key)) {
+            return null;
+        }
         return DriveKey.driveIdOf(key);
     }
 

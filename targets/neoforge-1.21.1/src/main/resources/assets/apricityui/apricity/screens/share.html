@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="aui-viewport" content="mode=browser">
+    <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
+    <link rel="stylesheet" href="/styles/file-explorer.css">
+    <link rel="stylesheet" href="/styles/share.css">
+</head>
+<body class="t01-ore-theme fe-ui sh-body" style="background-color:transparent;background-image:none;">
+
+<div class="fe sh-window" id="sh-window">
+    <div class="fe-titlebar sh-titlebar" id="sh-titlebar">
+        <div class="fe-titlebar-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="9" cy="8" r="3"/>
+                <path d="M3 20c0-3 2.7-5 6-5s6 2 6 5"/>
+                <path d="M16 8h5M18.5 5.5v5"/>
+            </svg>
+        </div>
+        <div class="sh-titleblock">
+            <span class="sh-title" id="sh-title"></span>
+            <span class="sh-subtitle" id="sh-subtitle"></span>
+        </div>
+        <div class="fe-window-controls">
+            <button class="fe-window-btn fe-window-close icon-button" id="sh-close" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2"/><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <div class="sh-content" id="sh-content"></div>
+
+    <div class="sh-footer" id="sh-footer">
+        <span class="sh-status" id="sh-status" role="status" aria-live="polite"></span>
+        <span class="sh-footer-spacer"></span>
+        <button class="button button-normal button-small" id="sh-stop" type="button"></button>
+        <button class="button button-normal button-small" id="sh-apply" type="button"></button>
+        <button class="button button-normal button-small" id="sh-cancel" type="button"></button>
+        <button class="button button-primary button-small" id="sh-ok" type="button"></button>
+    </div>
+</div>
+
+<div class="sh-overlay" id="sh-subject-overlay" style="display:none;"></div>
+<div class="sh-dialog" id="sh-subject-dialog" style="display:none;">
+    <div class="sh-dialog-title" id="sh-subject-title"></div>
+    <div class="sh-subject-search">
+        <input class="form-input-2" id="sh-subject-search" type="text" placeholder="">
+    </div>
+    <div class="sh-subject-body">
+        <div class="sh-subject-group">
+            <div class="sh-subject-head" id="sh-subject-players-label"></div>
+            <div class="sh-subject-list" id="sh-subject-players"></div>
+        </div>
+        <div class="sh-subject-group">
+            <div class="sh-subject-head" id="sh-subject-teams-label"></div>
+            <div class="sh-subject-list" id="sh-subject-teams"></div>
+        </div>
+    </div>
+    <div class="sh-dialog-actions">
+        <button class="button button-normal button-small" id="sh-subject-all" type="button"></button>
+        <span class="sh-footer-spacer"></span>
+        <button class="button button-normal button-small" id="sh-subject-cancel" type="button"></button>
+        <button class="button button-primary button-small" id="sh-subject-ok" type="button"></button>
+    </div>
+</div>
+
+<div class="sh-overlay" id="sh-confirm-overlay" style="display:none;"></div>
+<div class="sh-dialog sh-confirm" id="sh-confirm-dialog" style="display:none;">
+    <div class="sh-dialog-title" id="sh-confirm-title"></div>
+    <div class="sh-confirm-message" id="sh-confirm-message"></div>
+    <div class="sh-dialog-actions">
+        <span class="sh-footer-spacer"></span>
+        <button class="button button-normal button-small" id="sh-confirm-cancel" type="button"></button>
+        <button class="button button-primary button-small" id="sh-confirm-ok" type="button"></button>
+    </div>
+</div>
+
+</body>
+</html>

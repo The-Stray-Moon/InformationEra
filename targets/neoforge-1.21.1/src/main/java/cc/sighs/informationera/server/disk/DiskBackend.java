@@ -6,6 +6,7 @@ import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
+import cc.sighs.informationera.share.ShareAccess;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -32,6 +33,40 @@ public interface DiskBackend {
     }
 
     PlayerDisk disk();
+
+    /**
+     * 发给客户端/公开视图的只读磁盘。
+     *
+     * <p>本地磁盘就是 {@link #disk()}；共享盘返回按 ACL 过滤后的投影，绝不把整盘下发后
+     * 再让客户端隐藏。写操作仍必须走 {@link #disk()} 背后的真实后端并逐次校验权限。
+     */
+    default PlayerDisk view() {
+        return disk();
+    }
+
+    /** 共享盘为 true；本地盘为 false。 */
+    default boolean isRestricted() {
+        return false;
+    }
+
+    /**
+     * 节点（文件夹或文件）的有效权限。本地盘恒为管理。
+     *
+     * <p>共享盘按真实路径与当前查看者的实时队伍重新求值，不能使用客户端状态。
+     */
+    default ShareAccess accessLevel(String nodeId) {
+        return ShareAccess.MANAGE;
+    }
+
+    /** 节点是否出现在当前视图里（隐藏节点不能被任何请求引用）。 */
+    default boolean nodeVisible(String nodeId) {
+        return true;
+    }
+
+    /** 按物品 key / 点选文件判断是否可以取出；共享盘要求该别名对查看者可见且有写权限。 */
+    default boolean canWithdraw(ItemKey key, String fileId) {
+        return true;
+    }
 
     /** 布局快照；用于取出/删除事务回滚。 */
     default PlayerDisk.Snapshot snapshot() {
@@ -75,7 +110,7 @@ public interface DiskBackend {
 
     boolean rename(String name);
 
-    /** 重命名节点；根节点就是磁盘本身。 */
+    /** 重命名节点；根节点就是磁盘本身。共享盘覆盖此方法做权限与可见性校验。 */
     default OpResult renameNode(String nodeId, String name) {
         if (DiskFolder.ROOT_ID.equals(nodeId)) {
             return rename(name)
@@ -85,11 +120,81 @@ public interface DiskBackend {
         return disk().rename(nodeId, name);
     }
 
+    default OpResult createFolder(String parentId, String name) {
+        return disk().createFolder(parentId, name);
+    }
+
+    default OpResult transfer(List<String> nodeIds, String targetFolderId, boolean copy) {
+        return disk().transfer(nodeIds, targetFolderId, copy);
+    }
+
+    default OpResult toRecycleBin(List<String> nodeIds) {
+        return disk().toRecycleBin(nodeIds);
+    }
+
+    default OpResult restoreFromRecycleBin(List<String> nodeIds) {
+        return disk().restoreFromRecycleBin(nodeIds);
+    }
+
     /** 入账到真实库存/布局，返回实际接收数量。 */
     long insert(ItemKey key, long amount, String displayName, String folderId);
 
     /** 从真实库存取出并同步布局；返回实际取出的物品堆。 */
     ItemStack extract(ItemKey key, long amount);
+
+    /**
+     * 带保留文件上下文的取出；默认忽略 keepFileId。
+     *
+     * <p>共享盘覆盖它，确保取空时保留不可见/不可写别名而不是删除它们。
+     */
+    default ItemStack extract(ItemKey key, long amount, String keepFileId) {
+        return extract(key, amount);
+    }
+
+    /**
+     * 当前查看者可见的该物品别名。默认是磁盘上的全部别名；共享盘只返回 ACL 可见的别名，
+     * 供确认框计数/指纹使用，避免泄露隐藏别名数量。
+     */
+    default Set<String> visibleAliases(ItemKey key) {
+        return new java.util.LinkedHashSet<>(disk().aliasFileIds(key));
+    }
+
+    /**
+     * 取空时必须保留的别名（不可见或不可写）。默认没有。
+     *
+     * <p>共享盘覆盖它；这些别名在取空后保留在原位置并显示 0，不会被删除或改写。
+     */
+    default Set<String> protectedAliases(ItemKey key) {
+        return Set.of();
+    }
+
+    /**
+     * 只按布局库存取出（数量型盘），并在取空时保留受保护别名。
+     *
+     * <p>槽位型盘的真实物品取出走 {@link #extract(ItemKey, long, String)}；本方法用于
+     * 数量盘和已经完成真实提取后的布局同步。返回实际取出的数量。
+     */
+    default long withdrawStored(ItemKey key, long amount, String keepFileId) {
+        if (key == null || amount <= 0L) {
+            return 0L;
+        }
+        PlayerDisk disk = disk();
+        long available = disk.quantityOf(key);
+        long take = Math.min(available, amount);
+        if (take <= 0L) {
+            return 0L;
+        }
+        if (take >= available) {
+            Set<String> protectedIds = protectedAliases(key);
+            if (!protectedIds.isEmpty()) {
+                boolean keep = keepFileId != null && !keepFileId.isBlank();
+                int removed = disk.withdrawAllPreservingAliases(key, protectedIds,
+                        keep ? Set.of(keepFileId) : Set.of());
+                return removed < 0 ? 0L : take;
+            }
+        }
+        return disk.withdraw(key, take);
+    }
 
     /** 只从真实库存取出，不改布局；用于确认票据流程。 */
     ItemStack extractRaw(ItemKey key, long amount);

@@ -36,6 +36,20 @@ class DrivePayloadTest {
     }
 
     @Test
+    void roundTripsSharedOwnerMetadataSeparatelyFromDiskName() {
+        PlayerDisk disk = new PlayerDisk("Shared Disk");
+        String encoded = DrivePayload.encode(List.of(
+                new DrivePayload.Drive("informationera:shared/a", new ItemKey("minecraft:chest", ""),
+                        "Shared Disk", disk, "owner-uuid", "Alex", true)));
+        assertNotNull(encoded);
+        DrivePayload.Drive decoded = DrivePayload.decode(encoded).get(0);
+        assertEquals("Shared Disk", decoded.displayName());
+        assertEquals("owner-uuid", decoded.ownerId());
+        assertEquals("Alex", decoded.ownerName());
+        assertTrue(decoded.shared());
+    }
+
+    @Test
     void encodesTabAndNewlineInNames() {
         PlayerDisk disk = new PlayerDisk("Name\twith\ncontrols");
         String encoded = DrivePayload.encode(List.of(

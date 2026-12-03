@@ -96,6 +96,37 @@ disk, not a slot inventory:
 
 Slot-backed disks expose `DiskCapability.ITEM_HANDLER` and the one-shot handler.
 
+## Persistent offline access (optional)
+
+Storage-card disks can always be resolved offline by card UUID. An item provider that can rebuild
+a real, complete handler from its own persisted description may additionally implement
+`PersistentItemDiskProvider`:
+
+```java
+public final class ExampleDisks implements PersistentItemDiskProvider {
+    @Override
+    public CompoundTag persist(ItemStack stack) {
+        return ExampleStorage.describe(stack); // stable real storage descriptor
+    }
+
+    @Override
+    public DiskId persistId(CompoundTag data) {
+        return ExampleStorage.idOf(data);
+    }
+
+    @Override
+    public IItemHandler itemHandler(CompoundTag data, HolderLookup.Provider registries) {
+        return ExampleStorage.open(data, registries); // real handler, never a snapshot
+    }
+}
+```
+
+Information Era captures the descriptor while the owner is online and uses it only when the owner is
+offline. Returning `null`/throwing means the share is marked unavailable; it is never treated as an
+empty disk. The built-in Sophisticated Backpacks adapter does **not** implement this interface: its
+handler lives in the item stack, so there is no verified offline storage location and no NBT snapshot
+is used as a substitute.
+
 ## Current limitation
 
 The public API currently registers **item disks**: disk instances that are found by scanning the

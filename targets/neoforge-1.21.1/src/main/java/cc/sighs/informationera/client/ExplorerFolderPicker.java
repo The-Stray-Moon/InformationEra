@@ -286,7 +286,7 @@ final class ExplorerFolderPicker {
         if (key == null || DiskFolder.HOST_ID.equals(key) || DriveKey.isRecycleKey(key)) {
             return false;
         }
-        if (fs == null || fs.folder(key) == null) {
+        if (fs == null || fs.folder(key) == null || fs.isSharedOwnerKey(key)) {
             return false;
         }
         if (!diskId.equals(fs.driveIdOf(key))) {
@@ -314,7 +314,8 @@ final class ExplorerFolderPicker {
     private void expandAncestors() {
         String cursor = selectedKey;
         Set<String> visited = new HashSet<>();
-        while (cursor != null && visited.add(cursor) && !DiskFolder.HOST_ID.equals(cursor)) {
+        while (cursor != null && visited.add(cursor) && !DiskFolder.HOST_ID.equals(cursor)
+                && !fs.isSharedOwnerKey(cursor)) {
             expanded.add(cursor);
             VirtualFileSystem.Folder folder = fs.folder(cursor);
             cursor = folder == null ? null : folder.parentKey;
@@ -410,7 +411,8 @@ final class ExplorerFolderPicker {
     /** 上一级；根目录的父级是虚拟「玩家名」目录，不可选择，返回 null。 */
     private String parentOf(String key) {
         VirtualFileSystem.Folder folder = fs == null || key == null ? null : fs.folder(key);
-        if (folder == null || folder.parentKey == null || DiskFolder.HOST_ID.equals(folder.parentKey)) {
+        if (folder == null || folder.parentKey == null || DiskFolder.HOST_ID.equals(folder.parentKey)
+                || fs.isSharedOwnerKey(folder.parentKey)) {
             return null;
         }
         String parent = normalize(folder.parentKey);

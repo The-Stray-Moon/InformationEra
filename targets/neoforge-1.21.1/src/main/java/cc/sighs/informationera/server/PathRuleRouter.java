@@ -393,7 +393,7 @@ public final class PathRuleRouter {
             return null;
         }
         for (String child : disk.childrenOf(parentId)) {
-            if (DiskFolder.RECYCLE_ID.equals(child) || disk.isInRecycleBin(child)) {
+            if (DiskFolder.RECYCLE_ID.equals(child) || disk.isUnderRecycleBin(child)) {
                 continue;
             }
             if (!disk.isFolder(child)) {

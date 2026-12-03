@@ -349,10 +349,11 @@ public final class FileExplorerController {
 
     /** 供任务栏跳转列表等外部入口使用，直接导航到 key。 */
     void navigateToExternal(String key) {
-        if (fs.folder(key) == null) {
+        if (fs.folder(key) == null || fs.isSharedOwnerKey(key)) {
             return;
         }
         currentKey = key;
+        expandSharedOwnerAncestors(key);
         afterNavigate();
     }
 
@@ -2723,6 +2724,9 @@ public final class FileExplorerController {
         entries.add(CtxEntry.action(t("informationera.fe.select_all"), "Ctrl+A", this::selectAll));
         entries.add(CtxEntry.action(t("informationera.fe.invert_selection"), this::invertSelection));
         entries.add(CtxEntry.separator());
+        String shareDrive = fs == null ? DriveKey.CARD : fs.driveIdOf(currentKey);
+        entries.add(CtxEntry.action(t("informationera.share.menu"),
+                () -> ShareClient.open(shareDrive, currentKey)));
         entries.add(CtxEntry.action(t("informationera.fe.properties"), "Alt+Enter", this::showProperties));
         openContextMenu(x, y, entries);
     }
@@ -2790,6 +2794,9 @@ public final class FileExplorerController {
             entries.add(CtxEntry.actionDanger(t("informationera.fe.delete"), "Delete", this::delete));
         }
         entries.add(CtxEntry.separator());
+        String shareDrive = fs == null ? DriveKey.CARD : fs.driveIdOf(entry.id);
+        entries.add(CtxEntry.action(t("informationera.share.menu"),
+                () -> ShareClient.open(shareDrive, entry.id)));
         entries.add(CtxEntry.action(t("informationera.fe.properties"), "Alt+Enter", this::showProperties));
         openContextMenu(x, y, entries);
     }
@@ -4234,18 +4241,43 @@ public final class FileExplorerController {
             setStatus(t("informationera.fe.status_path_not_found", key));
             return;
         }
+        if (fs.isSharedOwnerKey(key)) {
+            // 虚拟玩家节点只负责展开/折叠，不能成为存储或路径目标。
+            toggleSidebar(key);
+            return;
+        }
         ExplorerSession.globalBackStack.push(currentKey);
         ExplorerSession.globalForwardStack.clear();
         currentKey = key;
+        expandSharedOwnerAncestors(key);
         afterNavigate();
+    }
+
+    /** 进入共享盘时自动展开其所有者节点，保证左侧能看到当前盘。 */
+    private void expandSharedOwnerAncestors(String key) {
+        String cursor = key;
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        while (cursor != null && visited.add(cursor)) {
+            if (fs.isSharedOwnerKey(cursor)) {
+                expandedSidebar.add(cursor);
+                return;
+            }
+            VirtualFileSystem.Folder folder = fs.folder(cursor);
+            cursor = folder == null ? null : folder.parentKey;
+        }
     }
 
     private void navigateBack() {
         if (ExplorerSession.globalBackStack.isEmpty()) {
             return;
         }
+        String target = ExplorerSession.globalBackStack.pop();
+        if (fs.isSharedOwnerKey(target)) {
+            return;
+        }
         ExplorerSession.globalForwardStack.push(currentKey);
-        currentKey = ExplorerSession.globalBackStack.pop();
+        currentKey = target;
+        expandSharedOwnerAncestors(target);
         afterNavigate();
     }
 
@@ -4253,14 +4285,20 @@ public final class FileExplorerController {
         if (ExplorerSession.globalForwardStack.isEmpty()) {
             return;
         }
+        String target = ExplorerSession.globalForwardStack.pop();
+        if (fs.isSharedOwnerKey(target)) {
+            return;
+        }
         ExplorerSession.globalBackStack.push(currentKey);
-        currentKey = ExplorerSession.globalForwardStack.pop();
+        currentKey = target;
+        expandSharedOwnerAncestors(target);
         afterNavigate();
     }
 
     private void navigateUp() {
         VirtualFileSystem.Folder folder = fs.folder(currentKey);
-        if (folder != null && folder.parentKey != null) {
+        if (folder != null && folder.parentKey != null
+                && !fs.isSharedOwnerKey(folder.parentKey)) {
             navigateTo(folder.parentKey);
         }
     }
@@ -4331,7 +4369,11 @@ public final class FileExplorerController {
             String key = crumb.getAttribute("data-key");
             crumb.addEventListener("click", e -> {
                 if (key != null && !key.equals(currentKey)) {
-                    navigateTo(key);
+                    if (fs.isSharedOwnerKey(key)) {
+                        toggleSidebar(key);
+                    } else {
+                        navigateTo(key);
+                    }
                 }
             });
         }
@@ -4370,8 +4412,8 @@ public final class FileExplorerController {
             sectionWritten = true;
         }
 
-        // 第二段：主目录。最上层是玩家名，玩家名下面是磁盘，磁盘里面才是磁盘内容——
-        // 逐层点展开箭头，不要把子文件夹一股脑列出来。
+        // 第二段：主目录。本机玩家节点只挂本地盘；每个共享所有者是独立虚拟玩家节点，
+        // 其下挂实际共享盘。逐层点展开箭头，不要把子文件夹一股脑列出来。
         VirtualFileSystem.Folder host = fs.folder(DiskFolder.HOST_ID);
         if (host != null) {
             if (sectionWritten) {
@@ -4379,6 +4421,13 @@ public final class FileExplorerController {
             }
             sb.append("<div class=\"fe-nav-title\">").append(t("informationera.fe.main_directory")).append("</div>");
             renderSidebarNode(sb, DiskFolder.HOST_ID, 0);
+            // 共享盘不属于“我的玩家”节点：每个所有者一个稳定虚拟玩家节点，下面挂他的盘。
+            java.util.List<String> owners = new java.util.ArrayList<>(fs.sharedOwnerKeys());
+            owners.sort((left, right) -> VirtualFileSystem.naturalCompare(
+                    fs.sharedOwnerName(left), fs.sharedOwnerName(right)));
+            for (String ownerKey : owners) {
+                renderSidebarNode(sb, ownerKey, 0);
+            }
             sectionWritten = true;
         }
 
@@ -4397,9 +4446,15 @@ public final class FileExplorerController {
         for (Element item : document.querySelectorAll(".fe-nav-item")) {
             String key = item.getAttribute("data-path");
             item.addEventListener("click", e -> {
-                if (key != null) {
-                    navigateTo(key);
+                if (key == null) {
+                    return;
                 }
+                if (fs.isSharedOwnerKey(key)) {
+                    // 所有者节点只是分组，不能成为当前目录/存取/路径规则目标。
+                    toggleSidebar(key);
+                    return;
+                }
+                navigateTo(key);
             });
             Element chevron = item.querySelector(".fe-chevron");
             if (chevron != null && chevron.getAttribute("data-toggle") != null) {
@@ -4446,7 +4501,9 @@ public final class FileExplorerController {
         }
         boolean expandable = fs.hasChildFolders(key);
         boolean expanded = expandable && expandedSidebar.contains(key);
-        sb.append("<div class=\"fe-nav-item tree-item\" data-path=\"").append(escape(key)).append("\"");
+        sb.append("<div class=\"fe-nav-item tree-item\" data-path=\"").append(escape(key))
+          .append("\" data-depth=\"").append(depth).append("\" data-parent=\"")
+          .append(escape(folder.parentKey == null ? "" : folder.parentKey)).append("\"");
         if (depth > 0) {
             sb.append(" style=\"padding-left:").append(NAV_INDENT_BASE + NAV_INDENT * depth).append("px\"");
         }
@@ -7250,10 +7307,20 @@ public final class FileExplorerController {
 
     /** 导航树/固定项图标：优先使用背包物品图标，其次磁盘贴图，最后普通文件夹。 */
     private String navIcon(String key, int size) {
+        if (fs.isSharedOwnerKey(key)) {
+            return playerIcon(size);
+        }
         if (fs.driveIconKeyOf(key) != null) {
             return itemIconMarkup(key, size);
         }
         return fs.isDriveRoot(key) ? diskIcon(size) : folderIcon(size);
+    }
+
+    private static String playerIcon(int size) {
+        return "<svg class=\"fe-player-icon\" viewBox=\"0 0 24 24\" fill=\"none\" "
+                + "stroke=\"currentColor\" stroke-width=\"1.8\" style=\"width:" + size
+                + "px;height:" + size + "px\"><circle cx=\"12\" cy=\"8\" r=\"3.2\"/>"
+                + "<path d=\"M5 20c0-3.2 3-5.2 7-5.2s7 2 7 5.2\"/></svg>";
     }
 
     static String iconFor(VirtualFileSystem.Entry entry, int size) {

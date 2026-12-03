@@ -328,7 +328,7 @@ public final class PathRuleAutomation {
         }
         DeviceSlots device = store.deviceOf(playerId);
         List<DiskRules> containers = new ArrayList<>();
-        DiskBackend card = device.card().isEmpty() ? null : PlayerDiskService.resolve(player, DiskId.CARD);
+        DiskBackend card = device.card().isEmpty() ? null : PlayerDiskService.resolveLocal(player, DiskId.CARD);
         addContainer(containers, ruleStore, card);
         List<DiskBackend> extras = new ArrayList<>(PlayerDiskService.extraBackends(player));
         extras.sort(java.util.Comparator.comparing(backend -> backend.id().canonical()));

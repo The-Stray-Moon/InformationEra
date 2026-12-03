@@ -297,6 +297,46 @@ class WithdrawAliasConfirmationTest {
     }
 
     @Test
+    void protectedHiddenAliasSurvivesFullDrainWhileVisibleAliasIsRemoved() {
+        PlayerDisk disk = newDisk();
+        disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);
+        makeAliases(disk, APPLE, 2);
+        String visible = firstFileId(disk, APPLE);
+        String hidden = disk.aliasFileIds(APPLE).stream()
+                .filter(id -> !id.equals(visible)).findFirst().orElseThrow();
+        WithdrawAliasConfirmation.Tickets tickets = new WithdrawAliasConfirmation.Tickets();
+        WithdrawAliasConfirmation.Ticket ticket = tickets.issue(UUID.randomUUID(), "card",
+                APPLE, visible, disk.quantityOf(APPLE), 1,
+                visible, WithdrawAliasConfirmation.Target.INVENTORY, -1, -1, 1000L);
+
+        int affected = WithdrawAliasConfirmation.settle(disk, ticket,
+                WithdrawAliasConfirmation.Choice.REMOVE_ALL, "",
+                java.util.Set.of(visible), java.util.Set.of(hidden));
+
+        assertEquals(1, affected);
+        assertEquals(0L, disk.quantityOf(APPLE));
+        assertFalse(disk.exists(visible));
+        assertTrue(disk.exists(hidden), "hidden alias must be preserved at zero");
+        assertEquals(0L, disk.quantityOf(APPLE));
+    }
+
+    @Test
+    void visibleAliasCountIgnoresHiddenAliasesForConfirmation() {
+        PlayerDisk disk = newDisk();
+        disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);
+        makeAliases(disk, APPLE, 2);
+        String visible = firstFileId(disk, APPLE);
+        String hidden = disk.aliasFileIds(APPLE).stream()
+                .filter(id -> !id.equals(visible)).findFirst().orElseThrow();
+
+        WithdrawAliasConfirmation.Preflight prompt = WithdrawAliasConfirmation.preflight(
+                disk, APPLE, visible, 64L, 6L, java.util.Set.of(visible));
+        assertFalse(prompt.needsConfirmation(), "hidden aliases must not trigger a visible prompt");
+        assertEquals(1, prompt.aliasCount());
+        assertTrue(disk.exists(hidden));
+    }
+
+    @Test
     void cancelChangesNothing() {
         PlayerDisk disk = newDisk();
         disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);

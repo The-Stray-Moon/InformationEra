@@ -70,7 +70,8 @@ public final class DiskStateHandler {
                 List<DriveMount> mounts = new ArrayList<>(extra.size());
                 for (DrivePayload.Drive drive : extra) {
                     mounts.add(new DriveMount(drive.driveId(), drive.iconKey(),
-                            drive.displayName(), drive.disk()));
+                            drive.displayName(), drive.disk(), drive.ownerId(), drive.ownerName(),
+                            drive.shared()));
                 }
                 extraDrives = List.copyOf(mounts);
                 boolean unchanged = packet.ok() && packet.payload().isEmpty()

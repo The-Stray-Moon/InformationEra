@@ -167,7 +167,9 @@ public final class DiskCodec {
             }
         }
 
-        PlayerDisk disk = new PlayerDisk(diskName);
+        // 解码必须以「只有根」的空白磁盘为起点：磁盘自己的文件夹/回收站全部由 F/P/R 行重建。
+        // 若保留构造器预置的分类文件夹，投影磁盘会凭空多出 Blocks/Food/Tools/Weapons/回收站。
+        PlayerDisk disk = PlayerDisk.blank(diskName);
         disk.setRecycleRetentionDaysRaw(retention);
         for (String[] parts : rows) {
             switch (parts[0]) {

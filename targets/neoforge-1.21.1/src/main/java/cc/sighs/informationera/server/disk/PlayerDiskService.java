@@ -5,10 +5,13 @@ import cc.sighs.informationera.api.disk.DiskCapability;
 import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.api.disk.DiskInfo;
 import cc.sighs.informationera.api.disk.ItemDiskProvider;
+import cc.sighs.informationera.api.disk.PersistentItemDiskProvider;
 import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.util.DeviceSlots;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -58,6 +61,22 @@ public final class PlayerDiskService {
                 result.add(info);
             }
         }
+        // 共享盘以 ACL 投影身份暴露；真实库存仍是所有者同一份，绝不复制。
+        for (cc.sighs.informationera.server.share.SharedDiskBackend backend
+                : cc.sighs.informationera.server.share.SharedDiskService.mounts(player)) {
+            try {
+                if (!seen.add(backend.id())) {
+                    continue;
+                }
+                String owner = backend.entry().ownerName();
+                String label = owner == null || owner.isBlank()
+                        ? backend.displayName() : owner + " · " + backend.displayName();
+                result.add(new DiskInfo(backend.id(), Component.literal(label),
+                        backend.iconStack(), backend.capabilities()));
+            } catch (RuntimeException | LinkageError failure) {
+                // 单条坏共享只跳过自己。
+            }
+        }
         return List.copyOf(result);
     }
 
@@ -91,8 +110,22 @@ public final class PlayerDiskService {
         return true;
     }
 
-    /** 按磁盘身份重新挂载；不可用时返回 null。 */
+    /** 按磁盘身份重新挂载；不可用时返回 null。共享盘由 {@link cc.sighs.informationera.server.share.SharedDiskService} 解析。 */
     public static DiskBackend resolve(ServerPlayer player, DiskId id) {
+        DiskBackend local = resolveLocal(player, id);
+        if (local != null) {
+            return local;
+        }
+        return cc.sighs.informationera.server.share.SharedDiskService.mount(player, id);
+    }
+
+    /**
+     * 只解析玩家自己持有的本地磁盘，不包含共享盘。
+     *
+     * <p>路径规则、自动归类、物品栏扫描和跨盘票据的本地一侧必须使用这个入口，
+     * 否则共享盘会进入自动路由或被当成自己的盘。
+     */
+    public static DiskBackend resolveLocal(ServerPlayer player, DiskId id) {
         if (player == null || id == null) {
             return null;
         }
@@ -193,6 +226,76 @@ public final class PlayerDiskService {
             return null;
         }
         return DriveKey.CARD;
+    }
+
+    /** 当前玩家携带的、对应指定身份的原始物品栈；没有返回 null。 */
+    public static ItemStack carriedStack(ServerPlayer player, DiskId id) {
+        if (player == null || id == null) {
+            return null;
+        }
+        DiskProviderRegistry.ensureInitialized();
+        DiskProviderTable table = DiskProviderRegistry.table();
+        for (ItemStack stack : CarriedItems.visible(player)) {
+            try {
+                DiskProviderTable.ItemDiskMatch match = table.findFirst(stack);
+                if (match != null && id.equals(match.id())) {
+                    return stack;
+                }
+            } catch (Throwable failure) {
+                // 单个物品解析失败不阻断其它候选。
+            }
+        }
+        return null;
+    }
+
+    /** 该磁盘对应的持久离线 provider；未实现或不在身上时返回 null。 */
+    public static PersistentItemDiskProvider persistentProvider(ServerPlayer player, DiskId id) {
+        ItemStack stack = carriedStack(player, id);
+        if (stack == null) {
+            return null;
+        }
+        DiskProviderTable.ItemDiskMatch match;
+        try {
+            match = DiskProviderRegistry.table().findFirst(stack);
+        } catch (Throwable failure) {
+            return null;
+        }
+        return match != null && match.provider() instanceof PersistentItemDiskProvider persistent
+                ? persistent : null;
+    }
+
+    /** 离线 provider 与重建出的真实 handler。 */
+    public record OfflineAccess(PersistentItemDiskProvider provider, IItemHandler handler) {
+    }
+
+    /** 由持久描述数据重建真实 handler；没有匹配 provider/重建失败返回 null。 */
+    public static OfflineAccess offlineAccess(DiskId id, CompoundTag data,
+                                              HolderLookup.Provider registries) {
+        if (id == null || data == null || data.isEmpty()) {
+            return null;
+        }
+        DiskProviderRegistry.ensureInitialized();
+        for (ItemDiskProvider provider : DiskProviderRegistry.table().providers()) {
+            if (!(provider instanceof PersistentItemDiskProvider persistent)) {
+                continue;
+            }
+            try {
+                DiskId persisted = persistent.persistId(data);
+                if (id.equals(persisted)) {
+                    IItemHandler handler = persistent.itemHandler(data, registries);
+                    return handler == null ? null : new OfflineAccess(persistent, handler);
+                }
+            } catch (Throwable failure) {
+                // 该 provider 无法解析这份描述，继续尝试其它 provider。
+            }
+        }
+        return null;
+    }
+
+    public static IItemHandler offlineItemHandler(DiskId id, CompoundTag data,
+                                                  HolderLookup.Provider registries) {
+        OfflineAccess access = offlineAccess(id, data, registries);
+        return access == null ? null : access.handler();
     }
 
     private static List<ItemDiskCandidate> scanItemDisks(ServerPlayer player) {

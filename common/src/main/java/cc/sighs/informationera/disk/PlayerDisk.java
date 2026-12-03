@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -82,6 +83,32 @@ public final class PlayerDisk {
         folders.put(folder.id(), folder);
         children.put(folder.id(), new ArrayList<>());
         children.get(parentId).add(folder.id());
+    }
+
+    /**
+     * 构建一块只有根目录的空磁盘，供共享投影使用；不带任何默认分类或回收站。
+     *
+     * <p>普通磁盘继续使用 {@link #PlayerDisk(String)}，默认分类与回收站语义不变。
+     */
+    public static PlayerDisk blank(String diskName) {
+        PlayerDisk disk = new PlayerDisk(diskName);
+        disk.clearForProjection();
+        return disk;
+    }
+
+    /** 清空全部结构与库存，只保留一个根文件夹（投影磁盘的起点）。 */
+    void clearForProjection() {
+        folders.clear();
+        children.clear();
+        inventory.clear();
+        fileMap.clear();
+        recycleOrigin.clear();
+        recycleDeletedAt.clear();
+        idCounter = 0L;
+        long now = System.currentTimeMillis();
+        DiskFolder root = new DiskFolder(DiskFolder.ROOT_ID, this.diskName, null, now, now);
+        folders.put(root.id(), root);
+        children.put(root.id(), new ArrayList<>());
     }
 
     /**
@@ -356,10 +383,11 @@ public final class PlayerDisk {
             if (!exists(id)) {
                 return OpResult.fail("informationera.msg.node_missing");
             }
-            if (DiskFolder.RECYCLE_ID.equals(id) || DiskFolder.ROOT_ID.equals(id) || isAncestorOf(id, targetFolderId)) {
+            if (DiskFolder.RECYCLE_ID.equals(id) || DiskFolder.ROOT_ID.equals(id)
+                    || isAncestorOf(id, targetFolderId) || isUnderRecycleBin(targetFolderId)) {
                 return OpResult.fail("informationera.msg.invalid_move");
             }
-            if (isInRecycleBin(id)) {
+            if (isUnderRecycleBin(id)) {
                 return OpResult.fail("informationera.msg.restore_first");
             }
         }
@@ -401,7 +429,8 @@ public final class PlayerDisk {
         long now = System.currentTimeMillis();
         int count = 0;
         for (String id : nodeIds) {
-            if (DiskFolder.RECYCLE_ID.equals(id) || DiskFolder.ROOT_ID.equals(id) || isInRecycleBin(id)) {
+            if (DiskFolder.RECYCLE_ID.equals(id) || DiskFolder.ROOT_ID.equals(id)
+                    || isUnderRecycleBin(id)) {
                 continue;
             }
             String parentId = parentOf(id);
@@ -673,11 +702,11 @@ public final class PlayerDisk {
 
     /** 移除所有引用该物品的文件（含回收站里的），用于库存取空后的清理。 */
     private void removeFilesOfKind(ItemKey key) {
-        removeFilesOfKindExcept(key, null);
+        removeFilesOfKindExcept(key, Set.of());
     }
 
     /**
-     * 取出全部库存，但保留玩家点选的那个文件（数量变为 0），移除该物品的其它全部别名。
+     * 取出全部库存，但保留指定文件（数量变为 0），移除该物品的其它全部可见别名。
      *
      * <p>这是「保留当前文件」确认分支的落地：库存条目被删除，文件仍然存在并显示 0；
      * 其它文件夹和回收站里的同物品别名一并移除。先验证保留文件确实属于该物品，
@@ -686,15 +715,66 @@ public final class PlayerDisk {
      * @return 被移除的其它别名数量；保留文件无效或库存为空时返回 {@code -1}
      */
     public int withdrawAllKeepingFile(ItemKey key, String keepFileId) {
-        if (key == null) {
+        return withdrawAllPreservingAliases(key, Set.of(),
+                keepFileId == null || keepFileId.isBlank() ? Set.of() : Set.of(keepFileId));
+    }
+
+    /**
+     * 取空库存，但保留指定的受保护别名（数量显示为 0），其余别名移除。
+     *
+     * <p>共享盘使用它避免删除或改写不可见/不可写别名：即使库存被取空，那些文件仍留在
+     * 原位置并显示 0；服务端不会把它们的存在、名称或数量下发给接收者。保留文件无效时
+     * 磁盘不变。
+     *
+     * @param key             物品标识
+     * @param protectedFileIds 必须保留的文件 id；不能为空（可以为空集）
+     * @param keepFileIds      额外保留的文件 id（例如确认框选择的保留文件）
+     * @return 被移除的别名数量；库存为空或保留文件无效时返回 {@code -1}
+     */
+    public int withdrawAllPreservingAliases(ItemKey key, Set<String> protectedFileIds,
+                                            Set<String> keepFileIds) {
+        if (key == null || quantityOf(key) <= 0L) {
             return -1;
         }
-        DiskFile keep = fileMap.get(keepFileId);
-        if (keep == null || !keep.key().equals(key) || quantityOf(key) <= 0L) {
-            return -1;
+        Set<String> preserve = new java.util.LinkedHashSet<>();
+        if (protectedFileIds != null) {
+            preserve.addAll(protectedFileIds);
+        }
+        if (keepFileIds != null) {
+            preserve.addAll(keepFileIds);
+        }
+        for (String fileId : preserve) {
+            DiskFile file = fileMap.get(fileId);
+            if (file == null || !file.key().equals(key)) {
+                return -1;
+            }
         }
         inventory.remove(key);
-        return removeFilesOfKindExcept(key, keepFileId);
+        return removeFilesOfKindExcept(key, preserve);
+    }
+
+    /**
+     * 节点是否位于回收站子树里（包括回收站本身、回收站的直接条目和它们的后代）。
+     *
+     * <p>{@link #isInRecycleBin(String)} 只记录被直接移入回收站的顶层节点；其后代没有被
+     * 单独登记。权限与投影必须使用本方法，避免通过伪造后代 id 绕过回收站隐藏。
+     */
+    public boolean isUnderRecycleBin(String nodeId) {
+        if (nodeId == null || nodeId.isBlank()) {
+            return false;
+        }
+        if (DiskFolder.RECYCLE_ID.equals(nodeId)) {
+            return true;
+        }
+        String current = nodeId;
+        Set<String> seen = new java.util.LinkedHashSet<>();
+        while (current != null && seen.add(current) && seen.size() <= DiskFolder.MAX_DEPTH + 8) {
+            if (DiskFolder.RECYCLE_ID.equals(current) || recycleOrigin.containsKey(current)) {
+                return true;
+            }
+            current = parentOf(current);
+        }
+        return false;
     }
 
     /**
@@ -712,10 +792,10 @@ public final class PlayerDisk {
         return withdraw(key, take);
     }
 
-    private int removeFilesOfKindExcept(ItemKey key, String keepFileId) {
+    private int removeFilesOfKindExcept(ItemKey key, Set<String> keepFileIds) {
         List<String> doomed = new ArrayList<>();
         for (DiskFile file : fileMap.values()) {
-            if (file.key().equals(key) && !file.id().equals(keepFileId)) {
+            if (file.key().equals(key) && (keepFileIds == null || !keepFileIds.contains(file.id()))) {
                 doomed.add(file.id());
             }
         }
@@ -834,6 +914,21 @@ public final class PlayerDisk {
 
     long idCounterRaw() {
         return idCounter;
+    }
+
+    void touchRootRaw(long now) {
+        DiskFolder root = folders.get(DiskFolder.ROOT_ID);
+        if (root != null) {
+            root.touch(now);
+        }
+    }
+
+    void renameRootRaw(String name) {
+        DiskFolder root = folders.get(DiskFolder.ROOT_ID);
+        if (root != null) {
+            root.rename(name);
+        }
+        this.diskName = name;
     }
 
     void setIdCounterRaw(long value) {

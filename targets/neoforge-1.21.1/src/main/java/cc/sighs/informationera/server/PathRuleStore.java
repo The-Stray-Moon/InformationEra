@@ -1093,7 +1093,7 @@ public final class PathRuleStore extends SavedData {
         }
         String cursor = path;
         for (int depth = 0; depth <= DiskFolder.MAX_DEPTH && cursor != null && !cursor.isEmpty(); depth++) {
-            if (DiskFolder.RECYCLE_ID.equals(cursor) || disk.isInRecycleBin(cursor)) {
+            if (DiskFolder.RECYCLE_ID.equals(cursor) || disk.isUnderRecycleBin(cursor)) {
                 return false;
             }
             DiskFolder folder = disk.folder(cursor);

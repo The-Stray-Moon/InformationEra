@@ -90,13 +90,13 @@ public final class PathRulePath {
         if (DiskFolder.ROOT_ID.equals(folderId)) {
             return List.of();
         }
-        if (!disk.isFolder(folderId) || disk.isInRecycleBin(folderId)) {
+        if (!disk.isFolder(folderId) || disk.isUnderRecycleBin(folderId)) {
             return null;
         }
         List<String> names = new ArrayList<>();
         String cursor = folderId;
         for (int depth = 0; depth <= DiskFolder.MAX_DEPTH + 1; depth++) {
-            if (DiskFolder.RECYCLE_ID.equals(cursor) || disk.isInRecycleBin(cursor)) {
+            if (DiskFolder.RECYCLE_ID.equals(cursor) || disk.isUnderRecycleBin(cursor)) {
                 return null;
             }
             DiskFolder folder = disk.folder(cursor);

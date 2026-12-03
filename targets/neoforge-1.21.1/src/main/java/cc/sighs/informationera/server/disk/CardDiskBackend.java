@@ -183,6 +183,8 @@ final class CardDiskBackend implements DiskBackend {
             }
             try {
                 UUID cardId = StorageCardItem.ensureDiskId(device.card());
+                cc.sighs.informationera.server.share.SharedDiskService.reconcileHolder(player,
+                        cc.sighs.informationera.server.share.SharedEntry.KIND_CARD, cardId.toString());
                 store.adoptLegacyDisk(player.getUUID(), cardId);
                 PlayerDisk disk = store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
                 return new CardDiskBackend(player, store, device, disk, cardId);

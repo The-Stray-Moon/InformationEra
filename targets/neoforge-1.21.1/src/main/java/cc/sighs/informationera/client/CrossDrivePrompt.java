@@ -129,10 +129,10 @@ final class CrossDrivePrompt {
             }
             String nodeId = DriveKey.strip(entry.id);
             if (entry.folder) {
-                if (!mirror.isFolder(nodeId) || mirror.isInRecycleBin(nodeId)) {
+                if (!mirror.isFolder(nodeId) || mirror.isUnderRecycleBin(nodeId)) {
                     return false;
                 }
-            } else if (mirror.file(nodeId) == null || mirror.isInRecycleBin(nodeId)) {
+            } else if (mirror.file(nodeId) == null || mirror.isUnderRecycleBin(nodeId)) {
                 return false;
             }
             keys.add(entry.id);

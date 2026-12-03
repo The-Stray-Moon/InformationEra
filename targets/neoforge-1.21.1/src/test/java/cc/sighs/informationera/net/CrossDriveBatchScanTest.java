@@ -98,6 +98,32 @@ class CrossDriveBatchScanTest {
     }
 
     @Test
+    void descendantsOfARecycledFolderAreRejectedToo() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        assertNotNull(disk.createFolder(DiskFolder.BLOCKS_ID, "Recycled"));
+        String recycled = null;
+        for (DiskFolder folder : disk.allFolders()) {
+            if ("Recycled".equals(folder.name())) {
+                recycled = folder.id();
+            }
+        }
+        assertNotNull(recycled);
+        assertNotNull(disk.createFolder(recycled, "Child"));
+        String child = null;
+        for (DiskFolder folder : disk.allFolders()) {
+            if ("Child".equals(folder.name())) {
+                child = folder.id();
+            }
+        }
+        assertNotNull(child);
+        disk.deposit(child, STONE, 5L, "Stone");
+        assertNotNull(disk.toRecycleBin(List.of(recycled)));
+
+        assertNull(DiskRequestDispatcher.scanBatchSource(disk, List.of(child)));
+        assertNull(DiskRequestDispatcher.scanBatchSource(disk, List.of(recycled)));
+    }
+
+    @Test
     void recycleBinNodesAreRejectedInsteadOfBeingEnumerated() {
         PlayerDisk disk = new PlayerDisk("Test Disk");
         disk.deposit(DiskFolder.BLOCKS_ID, STONE, 5L, "Stone");

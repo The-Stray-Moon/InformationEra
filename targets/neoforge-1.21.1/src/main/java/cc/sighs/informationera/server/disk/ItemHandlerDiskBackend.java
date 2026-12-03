@@ -69,6 +69,8 @@ final class ItemHandlerDiskBackend implements DiskBackend {
             return null;
         }
         String name = displayNameOf(provider, stack);
+        cc.sighs.informationera.server.share.SharedDiskService.reconcileHolder(player,
+                cc.sighs.informationera.server.share.SharedEntry.KIND_ITEM, id.wire());
         PlayerDisk disk = store.providerDisk(id.wire(), name);
         Contents contents;
         try {
