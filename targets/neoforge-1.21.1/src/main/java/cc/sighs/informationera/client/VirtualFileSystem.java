@@ -486,6 +486,21 @@ public final class VirtualFileSystem {
         return false;
     }
 
+    /** 按稳定条目 id 查找当前视图里的最新条目；视图已不含该节点时返回 null。 */
+    public Entry entryById(String id) {
+        if (id == null) {
+            return null;
+        }
+        for (Folder folder : folders.values()) {
+            for (Entry entry : folder.entries) {
+                if (id.equals(entry.id)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
     /** 节点 key 所属磁盘身份；虚拟玩家/所有者节点不属于任何磁盘，返回 null。 */
     public String driveIdOf(String key) {
         if (isSharedOwnerKey(key)) {

@@ -204,7 +204,8 @@ final class CrossDrivePrompt {
         }
         activeTicket = ticket;
         available = parsed[0];
-        aliasCount = (int) Math.min(Integer.MAX_VALUE, parsed[1]);
+        // 别名去留由来源盘设置决定，客户端永远不展示“保留哪一个”的选择。
+        aliasCount = 0;
         maxQuantity = parsed[2];
         transferAll = parsed[3] != 0L;
         FileExplorerController controller = focusController();

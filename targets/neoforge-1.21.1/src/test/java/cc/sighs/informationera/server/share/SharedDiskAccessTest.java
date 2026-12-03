@@ -85,12 +85,40 @@ class SharedDiskAccessTest {
         SharedDiskBackend backend = new SharedDiskBackend(null, entry(acl), backend(disk), VIEWER,
                 Set.of(), "Owner Disk");
 
-        assertEquals(5L, backend.withdrawStored(APPLE, 5L, null));
+        // 客户端传入的旧 KEEP 文件也不能覆盖“开启时保留全部”的盘策略。
+        assertEquals(5L, backend.withdrawStored(APPLE, 5L, visibleFile));
         assertEquals(0L, disk.quantityOf(APPLE));
-        assertFalse(disk.exists(visibleFile), "the chosen visible alias is removed");
+        assertTrue(disk.exists(visibleFile), "default true preserves every alias at zero");
         assertTrue(disk.exists(hiddenFile), "the hidden alias is preserved at zero");
         assertFalse(backend.nodeVisible(hiddenFile));
         assertEquals(0L, backend.view().quantityOf(APPLE));
+    }
+
+    @Test
+    void disablingZeroStockRemovesWritableAliasButKeepsHiddenAlias() {
+        PlayerDisk disk = new PlayerDisk("Owner Disk");
+        assertTrue(disk.createFolder(DiskFolder.ROOT_ID, "Shared").isOk());
+        assertTrue(disk.createFolder(DiskFolder.ROOT_ID, "Hidden").isOk());
+        String shared = folder(disk, "Shared");
+        String hidden = folder(disk, "Hidden");
+        assertNotice(disk.deposit(shared, APPLE, 5L, "Apple"));
+        String visibleFile = disk.fileIdOf(APPLE);
+        assertTrue(disk.transfer(List.of(visibleFile), hidden, true).isOk());
+        String hiddenFile = disk.aliasFileIds(APPLE).stream()
+                .filter(id -> !id.equals(visibleFile)).findFirst().orElse(null);
+        assertNotNull(hiddenFile);
+
+        ShareAcl acl = new ShareAcl(OWNER);
+        acl.setRules(shared, List.of(new ShareRule(List.of(ShareSubject.player(VIEWER)),
+                ShareAccess.WRITE)));
+        SharedDiskBackend backend = new SharedDiskBackend(null, entry(acl),
+                backend(disk, false), VIEWER, Set.of(), "Owner Disk");
+
+        // 关闭时即使客户端点名保留这个可写别名，也必须移除。
+        assertEquals(5L, backend.withdrawStored(APPLE, 5L, visibleFile));
+        assertEquals(0L, disk.quantityOf(APPLE));
+        assertFalse(disk.exists(visibleFile), "writable alias is removed when disabled");
+        assertTrue(disk.exists(hiddenFile), "hidden alias remains protected by ACL");
     }
 
     @Test
@@ -256,6 +284,10 @@ class SharedDiskAccessTest {
     }
 
     private static DiskBackend backend(PlayerDisk disk) {
+        return backend(disk, true);
+    }
+
+    private static DiskBackend backend(PlayerDisk disk, boolean keepsZeroStock) {
         return new DiskBackend() {
             @Override
             public DiskId id() {
@@ -290,6 +322,11 @@ class SharedDiskAccessTest {
             @Override
             public Set<String> storageIdentities() {
                 return Set.of("card:55555555-6666-7777-8888-999999999999");
+            }
+
+            @Override
+            public boolean keepsZeroStockAliases() {
+                return keepsZeroStock;
             }
 
             @Override

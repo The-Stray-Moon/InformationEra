@@ -57,9 +57,11 @@ public final class WithdrawAliasConfirmation {
         private final int aliasCount;
         private final String keepFileId;
         private final String fingerprint;
+        private final boolean preserveAllAliases;
 
         private Preflight(boolean needsConfirmation, long available, long planned, long room,
-                          int aliasCount, String keepFileId, String fingerprint) {
+                          int aliasCount, String keepFileId, String fingerprint,
+                          boolean preserveAllAliases) {
             this.needsConfirmation = needsConfirmation;
             this.available = available;
             this.planned = planned;
@@ -67,6 +69,7 @@ public final class WithdrawAliasConfirmation {
             this.aliasCount = aliasCount;
             this.keepFileId = keepFileId == null ? "" : keepFileId;
             this.fingerprint = fingerprint == null ? "" : fingerprint;
+            this.preserveAllAliases = preserveAllAliases;
         }
 
         public boolean needsConfirmation() {
@@ -97,6 +100,11 @@ public final class WithdrawAliasConfirmation {
         public String fingerprint() {
             return fingerprint;
         }
+
+        /** 磁盘设置要求取空保留全部别名时，别名选择无意义。 */
+        public boolean preserveAllAliases() {
+            return preserveAllAliases;
+        }
     }
 
     /**
@@ -110,7 +118,7 @@ public final class WithdrawAliasConfirmation {
      */
     public static Preflight preflight(PlayerDisk disk, ItemKey key, String keepFileId,
                                       long takeLimit, long room) {
-        return preflight(disk, key, keepFileId, takeLimit, room, null);
+        return preflight(disk, key, keepFileId, takeLimit, room, null, false);
     }
 
     /**
@@ -121,6 +129,12 @@ public final class WithdrawAliasConfirmation {
      */
     public static Preflight preflight(PlayerDisk disk, ItemKey key, String keepFileId,
                                       long takeLimit, long room, java.util.Set<String> visibleAliasIds) {
+        return preflight(disk, key, keepFileId, takeLimit, room, visibleAliasIds, false);
+    }
+
+    public static Preflight preflight(PlayerDisk disk, ItemKey key, String keepFileId,
+                                      long takeLimit, long room, java.util.Set<String> visibleAliasIds,
+                                      boolean preserveAllAliases) {
         long available = disk == null || key == null ? 0L : disk.quantityOf(key);
         long planned = Math.min(Math.max(0L, takeLimit), Math.max(0L, available));
         java.util.List<String> aliases = visibleAliasIds == null
@@ -129,13 +143,14 @@ public final class WithdrawAliasConfirmation {
         long usableRoom = Math.max(0L, room);
         boolean fullDrain = planned > 0L && planned == available;
         boolean keepValid = disk != null && keepFileBelongsTo(disk, key, keepFileId);
-        boolean needs = fullDrain
+        boolean needs = !preserveAllAliases
+                && fullDrain
                 && aliases.size() >= MIN_ALIASES_FOR_PROMPT
                 && usableRoom >= available
                 && keepValid;
         String fingerprint = fingerprintOf(aliases);
         return new Preflight(needs, available, planned, usableRoom, aliases.size(), keepFileId,
-                fingerprint);
+                fingerprint, preserveAllAliases);
     }
 
     private static String fingerprintOf(java.util.List<String> aliases) {
@@ -163,7 +178,8 @@ public final class WithdrawAliasConfirmation {
         if (preflight == null) {
             return false;
         }
-        return preflight.planned > 0L
+        return !preflight.preserveAllAliases
+                && preflight.planned > 0L
                 && preflight.planned == preflight.available
                 && preflight.aliasCount >= MIN_ALIASES_FOR_PROMPT
                 && preflight.room >= preflight.available;
@@ -227,26 +243,15 @@ public final class WithdrawAliasConfirmation {
         try {
             java.util.Set<String> protect = protectedAliasIds == null
                     ? java.util.Set.of() : protectedAliasIds;
-            if (choice == Choice.KEEP_ONE) {
-                if (!Objects.equals(ticket.keepFileId(), keepFileId)) {
-                    disk.restore(snapshot);
-                    return -1;
-                }
-                int removed = disk.withdrawAllPreservingAliases(ticket.key(), protect,
-                        java.util.Set.of(keepFileId));
-                if (removed < 0) {
-                    disk.restore(snapshot);
-                    return -1;
-                }
-                return removed;
-            }
+            // 别名去留只由磁盘设置与 ACL 决定。即使旧客户端提交 KEEP_ONE（或换了保留文件），
+            // 这里也不能额外保留任何可写别名。
             int removed = disk.withdrawAllPreservingAliases(ticket.key(), protect,
                     java.util.Set.of());
             if (removed < 0) {
                 disk.restore(snapshot);
                 return -1;
             }
-            return ticket.aliasCount();
+            return choice == Choice.KEEP_ONE ? removed : ticket.aliasCount();
         } catch (RuntimeException e) {
             disk.restore(snapshot);
             return -1;

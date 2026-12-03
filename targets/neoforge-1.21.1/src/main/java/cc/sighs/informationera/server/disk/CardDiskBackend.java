@@ -76,6 +76,17 @@ final class CardDiskBackend implements DiskBackend {
     }
 
     @Override
+    public String settingsStorageId() {
+        return cardId == null ? null : "card:" + cardId;
+    }
+
+    @Override
+    public boolean keepsZeroStockAliases() {
+        DiskSettingsStore settings = DiskSettingsStore.get(player.getServer());
+        return settings == null || settings.keepZeroStock(settingsStorageId());
+    }
+
+    @Override
     public boolean rename(String name) {
         return disk.renameDisk(name).isOk();
     }
@@ -90,8 +101,9 @@ final class CardDiskBackend implements DiskBackend {
 
     @Override
     public ItemStack extract(ItemKey key, long amount) {
-        long taken = disk.withdraw(key, amount);
-        return ItemStacks.stackOf(key, taken, player.registryAccess());
+        long taken = withdrawStored(key, amount, null);
+        return taken <= 0L ? ItemStack.EMPTY
+                : ItemStacks.stackOf(key, taken, player.registryAccess());
     }
 
     @Override

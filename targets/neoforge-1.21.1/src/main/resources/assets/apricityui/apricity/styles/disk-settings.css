@@ -1,0 +1,11 @@
+/* 磁盘设置只补全局设置窗口没有的少量内容样式；窗口骨架、主题、响应式行和滚动区
+ * 全部复用 settings.css / file-explorer.css，避免复制同一套窗口 CSS。 */
+.ds-zero-warning {
+    margin-top: 8px;
+    color: var(--gold);
+}
+
+
+.ds-confirm-message {
+    white-space: pre-wrap;
+}

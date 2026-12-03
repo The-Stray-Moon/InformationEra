@@ -767,12 +767,11 @@ public final class DiskRequestDispatcher {
         String nbt = arg(args, 1, "");
         int slotIndex = parseInt(arg(args, 2, "-1"), -1);
         long wanted = parseLong(arg(args, 3, "1"), 1L);
-        String keepFileId = inner(arg(args, 4, ""));
         if (itemId.isEmpty() || wanted <= 0L) {
             return OpResult.fail("informationera.msg.invalid_amount");
         }
         ItemKey key = new ItemKey(itemId, nbt);
-        if (!ref.canWithdraw(key, keepFileId.isEmpty() ? null : keepFileId)) {
+        if (!ref.canWithdraw(key, null)) {
             return OpResult.fail("informationera.msg.shared_withdraw_denied");
         }
 
@@ -809,18 +808,7 @@ public final class DiskRequestDispatcher {
         }
         long want = Math.min(wanted, room);
 
-        WithdrawAliasConfirmation.Preflight preflight =
-                WithdrawAliasConfirmation.preflight(disk, key, keepFileId, want, room, ref.visibleAliases(key));
-        if (preflight.needsConfirmation()) {
-            return issueWithdrawTicket(player, ref, preflight, key,
-                    WithdrawAliasConfirmation.Target.SLOT, slotIndex, menu.containerId, info);
-        }
-        if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
-            // 完整取空多个别名却没有合法保留文件：拒绝静默移除，等客户端带上真实条目 id。
-            return OpResult.fail("informationera.msg.withdraw_alias_context_missing");
-        }
-
-        long taken = ref.withdrawStored(key, want, keepFileId);
+        long taken = ref.withdrawStored(key, want, null);
         if (taken <= 0L) {
             return OpResult.fail("informationera.msg.not_enough", key.itemId());
         }
@@ -863,12 +851,11 @@ public final class DiskRequestDispatcher {
         info.requestId = arg(args, 4, "");
         String itemId = arg(args, 0, "");
         String nbt = arg(args, 1, "");
-        String keepFileId = inner(arg(args, 3, ""));
         if (itemId.isEmpty()) {
             return OpResult.fail("informationera.msg.invalid_amount");
         }
         ItemKey key = new ItemKey(itemId, nbt);
-        if (!ref.canWithdraw(key, keepFileId.isEmpty() ? null : keepFileId)) {
+        if (!ref.canWithdraw(key, null)) {
             return OpResult.fail("informationera.msg.shared_withdraw_denied");
         }
 
@@ -890,16 +877,6 @@ public final class DiskRequestDispatcher {
         long takeLimit = Math.min(requested, maxStack);
         long room = inventoryRoom(player, key, probe, available);
 
-        WithdrawAliasConfirmation.Preflight preflight =
-                WithdrawAliasConfirmation.preflight(disk, key, keepFileId, takeLimit, room, ref.visibleAliases(key));
-        if (preflight.needsConfirmation()) {
-            return issueWithdrawTicket(player, ref, preflight, key,
-                    WithdrawAliasConfirmation.Target.INVENTORY, -1, -1, info);
-        }
-        if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
-            return OpResult.fail("informationera.msg.withdraw_alias_context_missing");
-        }
-
         long wanted = Math.min(takeLimit, available);
         ItemStack produced = ItemStacks.stackOf(key, wanted, player.registryAccess());
         if (produced.isEmpty()) {
@@ -917,7 +894,7 @@ public final class DiskRequestDispatcher {
         // 只从磁盘扣掉真正进了物品栏的数量。
         // 上面已确认 available >= wanted >= moved，所以这里必定取足；取不足则说明库存被
         // 并发改动过，此时把多发出去的部分丢掉是不可能的，只能记下来——但同一 tick 内不会发生。
-        long taken = ref.withdrawStored(key, moved, keepFileId);
+        long taken = ref.withdrawStored(key, moved, null);
         return OpResult.ok("informationera.msg.withdrawn", String.valueOf(taken));
     }
 
@@ -1010,12 +987,11 @@ public final class DiskRequestDispatcher {
         String nbt = arg(args, 1, "");
         int slotIndex = parseInt(arg(args, 2, "-1"), -1);
         long wanted = parseLong(arg(args, 3, "1"), 1L);
-        String keepFileId = inner(arg(args, 4, ""));
         if (itemId.isEmpty() || wanted <= 0L) {
             return OpResult.fail("informationera.msg.invalid_amount");
         }
         ItemKey key = new ItemKey(itemId, nbt);
-        if (!ref.canWithdraw(key, keepFileId.isEmpty() ? null : keepFileId)) {
+        if (!ref.canWithdraw(key, null)) {
             return OpResult.fail("informationera.msg.shared_withdraw_denied");
         }
         AbstractContainerMenu menu = player.containerMenu;
@@ -1046,18 +1022,9 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.slot_full");
         }
         long want = Math.min(wanted, room);
-        WithdrawAliasConfirmation.Preflight preflight =
-                WithdrawAliasConfirmation.preflight(ref.disk(), key, keepFileId, want, room, ref.visibleAliases(key));
-        if (preflight.needsConfirmation()) {
-            return issueWithdrawTicket(player, ref, preflight, key,
-                    WithdrawAliasConfirmation.Target.SLOT, slotIndex, menu.containerId, info);
-        }
-        if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
-            return OpResult.fail("informationera.msg.withdraw_alias_context_missing");
-        }
 
         PlayerDisk.Snapshot snapshot = ref.snapshot();
-        ItemStack taken = ref.extract(key, want, keepFileId);
+        ItemStack taken = ref.extract(key, want, null);
         if (taken.isEmpty()) {
             ref.restore(snapshot);
             return OpResult.fail("informationera.msg.not_enough", key.itemId());
@@ -1087,12 +1054,11 @@ public final class DiskRequestDispatcher {
         info.requestId = arg(args, 4, "");
         String itemId = arg(args, 0, "");
         String nbt = arg(args, 1, "");
-        String keepFileId = inner(arg(args, 3, ""));
         if (itemId.isEmpty()) {
             return OpResult.fail("informationera.msg.invalid_amount");
         }
         ItemKey key = new ItemKey(itemId, nbt);
-        if (!ref.canWithdraw(key, keepFileId.isEmpty() ? null : keepFileId)) {
+        if (!ref.canWithdraw(key, null)) {
             return OpResult.fail("informationera.msg.shared_withdraw_denied");
         }
         ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
@@ -1110,22 +1076,12 @@ public final class DiskRequestDispatcher {
         }
         long takeLimit = Math.min(requested, maxStack);
         long room = inventoryRoom(player, key, probe, available);
-        WithdrawAliasConfirmation.Preflight preflight =
-                WithdrawAliasConfirmation.preflight(ref.disk(), key, keepFileId, takeLimit, room, ref.visibleAliases(key));
-        if (preflight.needsConfirmation()) {
-            return issueWithdrawTicket(player, ref, preflight, key,
-                    WithdrawAliasConfirmation.Target.INVENTORY, -1, -1, info);
-        }
-        if (WithdrawAliasConfirmation.requiresKeepFile(preflight)) {
-            return OpResult.fail("informationera.msg.withdraw_alias_context_missing");
-        }
-
         long wanted = Math.min(Math.min(takeLimit, available), room);
         if (wanted <= 0L) {
             return OpResult.fail("informationera.msg.inventory_full");
         }
         PlayerDisk.Snapshot snapshot = ref.snapshot();
-        ItemStack extracted = ref.extract(key, wanted, keepFileId);
+        ItemStack extracted = ref.extract(key, wanted, null);
         if (extracted.isEmpty()) {
             ref.restore(snapshot);
             return OpResult.fail("informationera.msg.not_enough", key.itemId());
@@ -1209,7 +1165,7 @@ public final class DiskRequestDispatcher {
             return OpResult.ok("informationera.msg.withdraw_alias_partial", String.valueOf(taken));
         }
         int affected = WithdrawAliasConfirmation.settle(ref.disk(), ticket, choice, keepFileId,
-                ref.visibleAliases(ticket.key()), ref.protectedAliases(ticket.key()));
+                ref.visibleAliases(ticket.key()), ref.preservedAliases(ticket.key()));
         if (affected < 0) {
             restoreInventory(player, inventorySnapshot);
             ref.reinsert(extracted);
@@ -1322,7 +1278,7 @@ public final class DiskRequestDispatcher {
         slot.setChanged();
 
         int affected = WithdrawAliasConfirmation.settle(disk, ticket, choice, keepFileId,
-                ref.visibleAliases(ticket.key()), ref.protectedAliases(ticket.key()));
+                ref.visibleAliases(ticket.key()), ref.preservedAliases(ticket.key()));
         if (affected < 0) {
             slot.set(slotSnapshot);
             ref.reinsert(extracted);
@@ -1416,12 +1372,12 @@ public final class DiskRequestDispatcher {
         }
         PlayerDisk disk = ref.disk();
         java.util.Set<String> visibleAliases = ref.visibleAliases(ticket.key());
-        java.util.Set<String> protectedAliases = ref.protectedAliases(ticket.key());
+        java.util.Set<String> preservedAliases = ref.preservedAliases(ticket.key());
         return ticket.target() == WithdrawAliasConfirmation.Target.SLOT
                 ? confirmIntoSlot(player, disk, ticket, choice, effectiveKeep, info,
-                visibleAliases, protectedAliases)
+                visibleAliases, preservedAliases)
                 : confirmIntoInventory(player, disk, ticket, choice, effectiveKeep, info,
-                visibleAliases, protectedAliases);
+                visibleAliases, preservedAliases);
     }
 
     // ---------------------------------------------------------------- 跨盘真实转移
@@ -1534,7 +1490,9 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.internal_error");
         }
         info.crossTicket = ticket.token();
-        info.crossPlan = available + "|" + aliasCount + "|" + maxQuantity + "|" + (transferAll ? 1 : 0);
+        // 别名去留完全由来源盘设置决定：两种模式都没有“保留哪一个”的客户端选择。
+        info.crossPlan = available + "|0|" + maxQuantity + "|"
+                + (transferAll ? 1 : 0);
         return OpResult.ok("");
     }
 
@@ -1675,6 +1633,10 @@ public final class DiskRequestDispatcher {
             availableTotal = saturatingAdd(availableTotal, available);
         }
 
+        if (lines.isEmpty()) {
+            // 整批都是 0 库存别名：不签发票据、不弹确认。
+            return OpResult.ok("");
+        }
         CROSS_DRIVE_TICKETS.forget(player.getUUID());
         CrossDriveTransfer.BatchTicket ticket = CROSS_DRIVE_BATCH_TICKETS.issue(
                 player.getUUID(), sourceDrive, targetDrive, source.ticketStorageId(),
@@ -1922,6 +1884,10 @@ public final class DiskRequestDispatcher {
         if (file == null) {
             return false;
         }
+        // 0 库存文件只是分类占位，不是可转移实物；批量枚举和确认都忽略它。
+        if (disk.quantityOf(file.key()) <= 0L) {
+            return true;
+        }
         if (seenFiles.add(id)) {
             files.add(new BatchSourceFile(id, file.key(), file.name(), List.copyOf(path)));
             fingerprintIds.add(id + "\u001e" + String.join("/", path));
@@ -2087,12 +2053,6 @@ public final class DiskRequestDispatcher {
         }
         long quantity = Math.min(chosen, maxQuantity);
         boolean fullDrain = quantity == ticket.available();
-        if (fullDrain && ticket.aliasCount() > 1
-                && choice == CrossDriveTransfer.Choice.KEEP_SOURCE_FILE
-                && !WithdrawAliasConfirmation.keepFileBelongsTo(source.disk(), ticket.key(),
-                ticket.sourceFileId())) {
-            return OpResult.fail("informationera.msg.withdraw_alias_mismatch");
-        }
         ItemStack probe = ItemStacks.stackOf(ticket.key(), 1L, player.registryAccess());
         if (probe.isEmpty()) {
             return OpResult.fail("informationera.msg.unknown_item", ticket.key().itemId());
@@ -2159,7 +2119,7 @@ public final class DiskRequestDispatcher {
 
         boolean layoutApplied = applySourceLayout(source, ticket, actual,
                 fullDrain && actual == ticket.available(), choice,
-                source.protectedAliases(ticket.key()));
+                source.preservedAliases(ticket.key()));
         if (!layoutApplied) {
             source.restore(sourceSnapshot);
             if (source.hasItemHandler() && !removed.isEmpty()) {
@@ -2185,16 +2145,14 @@ public final class DiskRequestDispatcher {
     private static boolean applySourceLayout(DiskBackend source, CrossDriveTransfer.Ticket ticket,
                                              long actual, boolean fullDrain,
                                              CrossDriveTransfer.Choice choice,
-                                             java.util.Set<String> protectedAliases) {
+                                             java.util.Set<String> preservedAliases) {
         PlayerDisk disk = source.disk();
         try {
             if (fullDrain) {
-                java.util.Set<String> protect = protectedAliases == null
-                        ? java.util.Set.of() : protectedAliases;
-                if (choice == CrossDriveTransfer.Choice.KEEP_SOURCE_FILE) {
-                    return disk.withdrawAllPreservingAliases(ticket.key(), protect,
-                            java.util.Set.of(ticket.sourceFileId())) >= 0;
-                }
+                java.util.Set<String> protect = preservedAliases == null
+                        ? java.util.Set.of() : preservedAliases;
+                // 来源盘设置与 ACL 已决定保留哪些别名；客户端（含旧票据）的 KEEP 选择不能
+                // 额外保留一个可写别名。
                 return disk.withdrawAllPreservingAliases(ticket.key(), protect,
                         java.util.Set.of()) >= 0;
             }
@@ -2252,7 +2210,7 @@ public final class DiskRequestDispatcher {
                                                  WithdrawAliasConfirmation.Choice choice,
                                                  String keepFileId, ReplyInfo info,
                                                  java.util.Set<String> visibleAliases,
-                                                 java.util.Set<String> protectedAliases) {
+                                                 java.util.Set<String> preservedAliases) {
         ItemKey key = ticket.key();
         ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
         if (probe.isEmpty()) {
@@ -2284,7 +2242,7 @@ public final class DiskRequestDispatcher {
         }
 
         int affected = WithdrawAliasConfirmation.settle(disk, ticket, choice, keepFileId,
-                visibleAliases, protectedAliases);
+                visibleAliases, preservedAliases);
         if (affected < 0) {
             rollbackInventory(disk, diskSnapshot, player, inventorySnapshot);
             return OpResult.fail(choice == WithdrawAliasConfirmation.Choice.KEEP_ONE
@@ -2303,7 +2261,7 @@ public final class DiskRequestDispatcher {
                                             WithdrawAliasConfirmation.Choice choice,
                                             String keepFileId, ReplyInfo info,
                                             java.util.Set<String> visibleAliases,
-                                            java.util.Set<String> protectedAliases) {
+                                            java.util.Set<String> preservedAliases) {
         int slotIndex = ticket.slotIndex();
         AbstractContainerMenu menu = player.containerMenu;
         if (menu == null || menu.containerId != ticket.containerId()
@@ -2363,7 +2321,7 @@ public final class DiskRequestDispatcher {
         }
 
         int affected = WithdrawAliasConfirmation.settle(disk, ticket, choice, keepFileId,
-                visibleAliases, protectedAliases);
+                visibleAliases, preservedAliases);
         if (affected < 0) {
             rollbackSlot(disk, diskSnapshot, slot, slotSnapshot, menu);
             return OpResult.fail(choice == WithdrawAliasConfirmation.Choice.KEEP_ONE

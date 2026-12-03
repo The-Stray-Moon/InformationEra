@@ -131,6 +131,17 @@ public final class SharedDiskBackend implements DiskBackend {
     }
 
     @Override
+    public String settingsStorageId() {
+        return delegate.settingsStorageId();
+    }
+
+    @Override
+    public boolean keepsZeroStockAliases() {
+        // 共享盘使用真实后端策略，不能按虚拟 shared id 或客户端默认判定。
+        return delegate.keepsZeroStockAliases();
+    }
+
+    @Override
     public ShareAccess accessLevel(String nodeId) {
         if (nodeId == null || nodeId.isBlank()) {
             return ShareAccess.NONE;

@@ -7,6 +7,8 @@ import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.server.PlayerDiskStore;
+import cc.sighs.informationera.server.share.SharedDiskStore;
+import cc.sighs.informationera.server.share.SharedEntry;
 import cc.sighs.informationera.util.ItemStacks;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.network.chat.Component;
@@ -82,7 +84,21 @@ final class ItemHandlerDiskBackend implements DiskBackend {
             return null;
         }
         try {
-            disk.syncStock(contents.counts(), contents.names(), DiskFolder.ROOT_ID);
+            // 共享绑定没有单一查看者身份：外部同步只保守保留布局，避免借代理挂载
+            // 删除其他接收者不可见/只读的别名。接收者自己的取空仍走 ACL 包装后端。
+            boolean sharedBinding;
+            try {
+                SharedDiskStore shares = SharedDiskStore.get(player.getServer());
+                sharedBinding = shares != null && shares.findByBinding(
+                        player.getUUID(), SharedEntry.KIND_ITEM, id.wire()) != null;
+            } catch (RuntimeException | LinkageError failure) {
+                sharedBinding = true;
+            }
+            DiskSettingsStore settings = DiskSettingsStore.get(player.getServer());
+            boolean keepsZero = settings == null
+                    || settings.keepZeroStock("drive:" + id.wire());
+            disk.syncStock(contents.counts(), contents.names(), DiskFolder.ROOT_ID,
+                    !sharedBinding && !keepsZero, Map.of());
             if (name != null && !name.isBlank() && !name.equals(disk.diskName())) {
                 disk.renameDisk(name);
             }
@@ -123,6 +139,17 @@ final class ItemHandlerDiskBackend implements DiskBackend {
     @Override
     public IItemHandler itemHandler() {
         return handler;
+    }
+
+    @Override
+    public String settingsStorageId() {
+        return "drive:" + id.wire();
+    }
+
+    @Override
+    public boolean keepsZeroStockAliases() {
+        DiskSettingsStore settings = DiskSettingsStore.get(player.getServer());
+        return settings == null || settings.keepZeroStock(settingsStorageId());
     }
 
     @Override
@@ -195,7 +222,7 @@ final class ItemHandlerDiskBackend implements DiskBackend {
         }
         if (!taken.isEmpty()) {
             try {
-                disk.withdraw(key, taken.getCount());
+                withdrawStored(key, taken.getCount(), null);
             } catch (RuntimeException | LinkageError ignored) {
                 // 物品已经从真实库存取出；下一次扫描会按真实数量修正布局。
             }

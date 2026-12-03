@@ -8,6 +8,7 @@ import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.server.disk.DiskBackend;
+import cc.sighs.informationera.server.disk.DiskSettingsStore;
 import cc.sighs.informationera.util.ItemStacks;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
@@ -78,6 +79,17 @@ public final class OfflineCardDiskBackend implements DiskBackend {
     }
 
     @Override
+    public String settingsStorageId() {
+        return cardId == null ? null : "card:" + cardId;
+    }
+
+    @Override
+    public boolean keepsZeroStockAliases() {
+        DiskSettingsStore settings = DiskSettingsStore.get(server);
+        return settings == null || settings.keepZeroStock(settingsStorageId());
+    }
+
+    @Override
     public boolean rename(String name) {
         return disk.renameDisk(name).isOk();
     }
@@ -92,7 +104,7 @@ public final class OfflineCardDiskBackend implements DiskBackend {
 
     @Override
     public ItemStack extract(ItemKey key, long amount) {
-        long taken = disk.withdraw(key, amount);
+        long taken = withdrawStored(key, amount, null);
         return taken <= 0L ? ItemStack.EMPTY : ItemStacks.stackOf(key, taken, server.registryAccess());
     }
 

@@ -29,6 +29,7 @@ public final class InformationEraClientTick {
             }
             PathRulesController.close();
             SettingsWindowController.close();
+            DiskSettingsWindowController.close();
             ShareWindowController.close();
             // 丢弃标题界面上积压的按键，避免进世界后突然触发。
             drainKeyQueues(InformationEraClientEvents.OPEN_FILE_EXPLORER,
@@ -42,6 +43,7 @@ public final class InformationEraClientTick {
         FileExplorerWindow.tooltipTick();
         PathRulesController.tick();
         SettingsWindowController.tick();
+        DiskSettingsWindowController.tick();
         ShareWindowController.tick();
         pollDriveState();
         while (InformationEraClientEvents.OPEN_FILE_EXPLORER.consumeClick()) {

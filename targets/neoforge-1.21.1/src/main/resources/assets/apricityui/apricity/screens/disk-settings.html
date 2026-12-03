@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="aui-viewport" content="mode=browser">
+    <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
+    <link rel="stylesheet" href="/styles/file-explorer.css">
+    <link rel="stylesheet" href="/styles/settings.css">
+    <link rel="stylesheet" href="/styles/disk-settings.css">
+</head>
+<body class="t01-ore-theme fe-ui st-body" style="background-color:transparent;background-image:none;">
+
+<div class="fe st-window" id="ds-window">
+    <div class="fe-titlebar st-titlebar" id="ds-titlebar">
+        <div class="fe-titlebar-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>
+                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2h-4v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3v-4h.2A1.7 1.7 0 0 0 4.4 7l-.1-.1L7 4.1l.1.1A1.7 1.7 0 0 0 10 3.1V3h4v.2A1.7 1.7 0 0 0 16.9 5l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2v4h-.2a1.7 1.7 0 0 0-1.5 1z"/>
+            </svg>
+        </div>
+        <div class="st-title" id="ds-title"></div>
+        <div class="fe-window-controls">
+            <button class="fe-window-btn fe-window-close icon-button" id="ds-close" type="button" aria-label="Close">
+                <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2"/><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <div class="st-content" id="ds-content">
+        <section class="st-section">
+            <div class="st-section-head">
+                <span class="st-section-title" id="ds-disk-section-title"></span>
+                <span class="st-badge" id="ds-state-badge"></span>
+            </div>
+            <p class="st-section-desc" id="ds-disk-section-desc"></p>
+            <div class="st-rows">
+                <div class="st-row">
+                    <div class="st-row-text"><span class="st-label" id="ds-disk-label"></span></div>
+                    <div class="st-control"><span class="st-info-value" id="ds-disk-name"></span></div>
+                </div>
+                <div class="st-row">
+                    <div class="st-row-text"><span class="st-label" id="ds-owner-label"></span></div>
+                    <div class="st-control"><span class="st-info-value" id="ds-owner"></span></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="st-section">
+            <div class="st-section-head">
+                <span class="st-section-title" id="ds-option-title"></span>
+            </div>
+            <p class="st-section-desc" id="ds-option-desc"></p>
+            <div class="st-rows">
+                <div class="st-row">
+                    <div class="st-row-text">
+                        <span class="st-label" id="ds-keep-zero-label"></span>
+                        <span class="st-help" id="ds-keep-zero-help"></span>
+                    </div>
+                    <div class="st-control">
+                        <span class="checkbox st-check" id="ds-keep-zero" role="checkbox" tabindex="0"
+                              aria-checked="false"></span>
+                    </div>
+                </div>
+            </div>
+            <p class="st-section-desc ds-zero-warning" id="ds-zero-warning"></p>
+        </section>
+    </div>
+
+    <div class="st-footer" id="ds-footer">
+        <span class="st-status" id="ds-status" role="status" aria-live="polite"></span>
+        <span class="st-footer-spacer"></span>
+        <button class="button button-normal button-small" id="ds-reset" type="button"></button>
+        <button class="button button-normal button-small" id="ds-cancel" type="button"></button>
+        <button class="button button-primary button-small" id="ds-save" type="button"></button>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="ds-confirm-overlay" style="display:none;"></div>
+<div class="fe-conflict-dialog modal ds-confirm-dialog" id="ds-confirm-dialog" role="dialog"
+     aria-modal="true" aria-labelledby="ds-confirm-title" style="display:none;">
+    <div class="fe-conflict-title modal-header" id="ds-confirm-title"></div>
+    <div class="fe-conflict-list modal-body ds-confirm-message" id="ds-confirm-message"></div>
+    <div class="fe-conflict-actions modal-footer">
+        <button class="button button-normal button-small" id="ds-confirm-cancel" type="button"></button>
+        <button class="button button-primary button-small" id="ds-confirm-ok" type="button"></button>
+    </div>
+</div>
+</body>
+</html>

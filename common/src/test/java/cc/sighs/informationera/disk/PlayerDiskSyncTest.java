@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,6 +78,72 @@ public class PlayerDiskSyncTest {
         disk.syncStock(Map.of(APPLE, 1L), Map.of(APPLE, "Apple"), DiskFolder.ROOT_ID);
         assertEquals(files, disk.files().size());
         assertEquals(1, disk.aliasCount(APPLE));
+    }
+
+    @Test
+    public void offModeCleansOnlyKindsDrainedByThisScan() {
+        PlayerDisk disk = new PlayerDisk("Backpack");
+        disk.syncStock(Map.of(APPLE, 5L, IRON, 3L),
+                Map.of(APPLE, "Apple", IRON, "Iron"), DiskFolder.ROOT_ID);
+        String apple = disk.fileIdOf(APPLE);
+        assertTrue(disk.transfer(java.util.List.of(apple), DiskFolder.FOOD_ID, true).isOk());
+        assertEquals(2, disk.aliasCount(APPLE));
+
+        // 先让 IRON 成为“扫描前就是 0”的既有文件。
+        disk.syncStock(Map.of(APPLE, 5L), Map.of(APPLE, "Apple"), DiskFolder.ROOT_ID);
+        String iron = disk.fileIdOf(IRON);
+        assertEquals(0L, disk.quantityOf(IRON));
+
+        disk.syncStock(Map.of(), null, DiskFolder.ROOT_ID, true, Map.of());
+
+        assertEquals(0L, disk.quantityOf(APPLE));
+        assertEquals(0, disk.aliasCount(APPLE), "both drained aliases are removed when disabled");
+        assertTrue(disk.exists(iron), "a file that was already zero before the scan must stay");
+        assertEquals("Iron", disk.file(iron).name());
+    }
+
+    @Test
+    public void offModeKeepsProtectedAliasesAtZero() {
+        PlayerDisk disk = new PlayerDisk("Backpack");
+        disk.syncStock(Map.of(APPLE, 5L), Map.of(APPLE, "Apple"), DiskFolder.ROOT_ID);
+        String rootFile = disk.fileIdOf(APPLE);
+        assertTrue(disk.transfer(java.util.List.of(rootFile), DiskFolder.FOOD_ID, true).isOk());
+        String hidden = disk.aliasFileIds(APPLE).stream()
+                .filter(id -> !id.equals(rootFile)).findFirst().orElseThrow();
+
+        disk.syncStock(Map.of(), null, DiskFolder.ROOT_ID, true, Map.of(APPLE, java.util.Set.of(hidden)));
+
+        assertEquals(0L, disk.quantityOf(APPLE));
+        assertFalse(disk.exists(rootFile));
+        assertTrue(disk.exists(hidden), "ACL-protected alias must never be cleaned by sync");
+    }
+
+    @Test
+    public void invalidProtectionSetFailsClosedAndKeepsEveryAlias() {
+        PlayerDisk disk = new PlayerDisk("Backpack");
+        disk.syncStock(Map.of(APPLE, 5L), Map.of(APPLE, "Apple"), DiskFolder.ROOT_ID);
+        String rootFile = disk.fileIdOf(APPLE);
+        assertTrue(disk.transfer(java.util.List.of(rootFile), DiskFolder.FOOD_ID, true).isOk());
+
+        disk.syncStock(Map.of(), null, DiskFolder.ROOT_ID, true,
+                Map.of(APPLE, java.util.Set.of("d_missing")));
+
+        assertEquals(0L, disk.quantityOf(APPLE));
+        assertEquals(2, disk.aliasCount(APPLE), "unprovable ACL protection must keep all aliases");
+    }
+
+    @Test
+    public void incompleteExternalReadMustNotClearInventoryOrAliases() {
+        PlayerDisk disk = new PlayerDisk("Backpack");
+        disk.syncStock(Map.of(APPLE, 5L), Map.of(APPLE, "Apple"), DiskFolder.ROOT_ID);
+        String file = disk.fileIdOf(APPLE);
+        String before = DiskCodec.encode(disk);
+
+        assertFalse(disk.syncStock(null, null, DiskFolder.ROOT_ID, true, Map.of()).isOk());
+
+        assertEquals(before, DiskCodec.encode(disk));
+        assertEquals(5L, disk.quantityOf(APPLE));
+        assertTrue(disk.exists(file));
     }
 
     @Test

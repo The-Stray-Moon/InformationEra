@@ -15,8 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@link WithdrawAliasConfirmation} 的服务端预检/确认语义测试。
  *
- * <p>覆盖：只在「取空 + 多别名 + 放得下 + 保留文件属实」时要求确认；票据一次性、过期、
- * 防伪与并发变化；保留一个别名/移除全部别名（含回收站）；部分取出不清别名；失败回滚。
+ * <p>覆盖：票据一次性、过期、防伪与并发变化；旧 KEEP 选择不能保留可写别名；ACL 保护别名
+ * 在取空后保留为 0；部分取出不清别名；失败回滚。资源管理器已不再发起别名选择，实际去留由
+ * 每块磁盘的 0 库存设置决定。
  */
 class WithdrawAliasConfirmationTest {
 
@@ -228,7 +229,7 @@ class WithdrawAliasConfirmationTest {
     // ---------------------------------------------------------------- 结算
 
     @Test
-    void keepOneLeavesClickedFileAtZeroAndRemovesOtherAliasesIncludingRecycle() {
+    void legacyKeepChoiceCannotPreserveAWritableAlias() {
         PlayerDisk disk = newDisk();
         disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);
         makeAliases(disk, APPLE, 2);
@@ -244,18 +245,17 @@ class WithdrawAliasConfirmationTest {
         int removed = WithdrawAliasConfirmation.settle(disk, ticket,
                 WithdrawAliasConfirmation.Choice.KEEP_ONE, keep);
 
-        assertEquals(1, removed);
-        assertNotNull(disk.file(keep));
+        assertEquals(2, removed);
+        assertNull(disk.file(keep));
         assertEquals(0L, disk.quantityOf(APPLE));
         assertFalse(disk.inventory().containsKey(APPLE));
-        assertEquals(1, disk.aliasCount(APPLE));
+        assertEquals(0, disk.aliasCount(APPLE));
         assertFalse(disk.exists(other));
         assertFalse(disk.isInRecycleBin(other));
-        assertTrue(disk.file(keep).key().equals(APPLE));
     }
 
     @Test
-    void keepOneCanPreserveARecycledClickedFile() {
+    void legacyKeepChoiceCannotPreserveARecycledClickedFile() {
         PlayerDisk disk = newDisk();
         disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);
         makeAliases(disk, APPLE, 2);
@@ -266,10 +266,10 @@ class WithdrawAliasConfirmationTest {
         WithdrawAliasConfirmation.Ticket ticket = issue(tickets, disk, APPLE, keep,
                 UUID.randomUUID(), UUID.randomUUID(), 1000L);
 
-        assertEquals(1, WithdrawAliasConfirmation.settle(disk, ticket,
+        assertEquals(2, WithdrawAliasConfirmation.settle(disk, ticket,
                 WithdrawAliasConfirmation.Choice.KEEP_ONE, keep));
-        assertTrue(disk.isInRecycleBin(keep));
-        assertEquals(1, disk.aliasCount(APPLE));
+        assertFalse(disk.isInRecycleBin(keep));
+        assertEquals(0, disk.aliasCount(APPLE));
         assertEquals(0L, disk.quantityOf(APPLE));
     }
 
@@ -337,6 +337,19 @@ class WithdrawAliasConfirmationTest {
     }
 
     @Test
+    void preserveAllPolicyMakesAliasSelectionUnnecessary() {
+        PlayerDisk disk = newDisk();
+        disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);
+        makeAliases(disk, APPLE, 2);
+        String keep = firstFileId(disk, APPLE);
+        WithdrawAliasConfirmation.Preflight prompt = WithdrawAliasConfirmation.preflight(
+                disk, APPLE, keep, 64L, 6L, new java.util.LinkedHashSet<>(disk.aliasFileIds(APPLE)), true);
+        assertFalse(prompt.needsConfirmation());
+        assertFalse(WithdrawAliasConfirmation.requiresKeepFile(prompt));
+        assertTrue(prompt.preserveAllAliases());
+    }
+
+    @Test
     void cancelChangesNothing() {
         PlayerDisk disk = newDisk();
         disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);
@@ -370,19 +383,19 @@ class WithdrawAliasConfirmationTest {
     }
 
     @Test
-    void forgedKeepFileRollsBackTheSnapshot() {
+    void forgedKeepFileCannotPreserveAnyAlias() {
         PlayerDisk disk = newDisk();
         disk.deposit(DiskFolder.ROOT_ID, APPLE, 6L);
         makeAliases(disk, APPLE, 2);
         String keep = firstFileId(disk, APPLE);
-        String before = DiskCodec.encode(disk);
         WithdrawAliasConfirmation.Tickets tickets = new WithdrawAliasConfirmation.Tickets();
         WithdrawAliasConfirmation.Ticket ticket = issue(tickets, disk, APPLE, keep,
                 UUID.randomUUID(), UUID.randomUUID(), 1000L);
 
-        assertEquals(-1, WithdrawAliasConfirmation.settle(disk, ticket,
+        assertEquals(2, WithdrawAliasConfirmation.settle(disk, ticket,
                 WithdrawAliasConfirmation.Choice.KEEP_ONE, "d-forged"));
-        assertEquals(before, DiskCodec.encode(disk));
+        assertEquals(0L, disk.quantityOf(APPLE));
+        assertEquals(0, disk.aliasCount(APPLE));
     }
 
     @Test

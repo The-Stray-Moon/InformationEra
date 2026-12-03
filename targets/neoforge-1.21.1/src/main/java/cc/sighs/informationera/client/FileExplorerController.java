@@ -2556,7 +2556,7 @@ public final class FileExplorerController {
         selected.clear();
         checkedSet.clear();
         renderedEntryList.clear();
-        ExplorerSession.clearClipboard();
+        ExplorerSession.refreshClipboard(this.fs);
         afterMutation();
         selectExactSearchHit();
         if (filterOpen) {
@@ -2727,6 +2727,11 @@ public final class FileExplorerController {
         String shareDrive = fs == null ? DriveKey.CARD : fs.driveIdOf(currentKey);
         entries.add(CtxEntry.action(t("informationera.share.menu"),
                 () -> ShareClient.open(shareDrive, currentKey)));
+        String settingsDrive = fs.isDriveRoot(currentKey) ? fs.driveIdOf(currentKey) : null;
+        if (settingsDrive != null) {
+            entries.add(CtxEntry.action(t("informationera.disk_settings.menu"),
+                    () -> DiskSettingsClient.open(settingsDrive)));
+        }
         entries.add(CtxEntry.action(t("informationera.fe.properties"), "Alt+Enter", this::showProperties));
         openContextMenu(x, y, entries);
     }
@@ -2797,6 +2802,13 @@ public final class FileExplorerController {
         String shareDrive = fs == null ? DriveKey.CARD : fs.driveIdOf(entry.id);
         entries.add(CtxEntry.action(t("informationera.share.menu"),
                 () -> ShareClient.open(shareDrive, entry.id)));
+        if (entry.isDriveRoot()) {
+            String settingsDrive = fs.driveIdOf(entry.id);
+            if (settingsDrive != null) {
+                entries.add(CtxEntry.action(t("informationera.disk_settings.menu"),
+                        () -> DiskSettingsClient.open(settingsDrive)));
+            }
+        }
         entries.add(CtxEntry.action(t("informationera.fe.properties"), "Alt+Enter", this::showProperties));
         openContextMenu(x, y, entries);
     }
@@ -4455,6 +4467,18 @@ public final class FileExplorerController {
                     return;
                 }
                 navigateTo(key);
+            });
+            item.addEventListener("contextmenu", e -> {
+                if (!(e instanceof MouseEvent me) || key == null || !fs.isDriveRoot(key)) {
+                    return;
+                }
+                e.stopPropagation();
+                String drive = fs.driveIdOf(key);
+                if (drive != null) {
+                    openContextMenu(me.clientX, me.clientY, java.util.List.of(
+                            CtxEntry.action(t("informationera.disk_settings.menu"),
+                                    () -> DiskSettingsClient.open(drive))));
+                }
             });
             Element chevron = item.querySelector(".fe-chevron");
             if (chevron != null && chevron.getAttribute("data-toggle") != null) {

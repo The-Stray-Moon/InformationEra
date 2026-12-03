@@ -169,7 +169,39 @@ public interface DiskBackend {
     }
 
     /**
+     * 真实磁盘设置键；必须来自卡 UUID / provider 稳定身份，不能是虚拟共享 drive。
+     *
+     * @return null 表示无法证明真实身份；设置页应拒绝，不能使用客户端默认值
+     */
+    default String settingsStorageId() {
+        return storageKey();
+    }
+
+    /** 该盘是否开启“允许 0 库存物品”。默认 true（旧存档/未知盘安全默认）。 */
+    default boolean keepsZeroStockAliases() {
+        return true;
+    }
+
+    /**
+     * 取空时必须保留的别名集合。包含 ACL 红线（隐藏/只读）以及该盘“允许 0 库存”策略。
+     */
+    default Set<String> preservedAliases(ItemKey key) {
+        java.util.LinkedHashSet<String> preserve = new java.util.LinkedHashSet<>();
+        if (key != null) {
+            preserve.addAll(protectedAliases(key));
+            if (keepsZeroStockAliases()) {
+                preserve.addAll(disk().aliasFileIds(key));
+            }
+        }
+        return Set.copyOf(preserve);
+    }
+
+    /**
      * 只按布局库存取出（数量型盘），并在取空时保留受保护别名。
+     *
+     * <p>保留哪些别名完全由磁盘设置与 ACL 决定：开启时保留全部，关闭时只保留 ACL 红线。
+     * 参数 {@code keepFileId} 为旧的客户端“保留一个”入口，已不再参与策略，保留它只为兼容
+     * 现有调用签名；客户端 KEEP 选择和旧票据都不能改变取空结果。
      *
      * <p>槽位型盘的真实物品取出走 {@link #extract(ItemKey, long, String)}；本方法用于
      * 数量盘和已经完成真实提取后的布局同步。返回实际取出的数量。
@@ -185,11 +217,9 @@ public interface DiskBackend {
             return 0L;
         }
         if (take >= available) {
-            Set<String> protectedIds = protectedAliases(key);
-            if (!protectedIds.isEmpty()) {
-                boolean keep = keepFileId != null && !keepFileId.isBlank();
-                int removed = disk.withdrawAllPreservingAliases(key, protectedIds,
-                        keep ? Set.of(keepFileId) : Set.of());
+            Set<String> preserved = preservedAliases(key);
+            if (!preserved.isEmpty()) {
+                int removed = disk.withdrawAllPreservingAliases(key, preserved, Set.of());
                 return removed < 0 ? 0L : take;
             }
         }

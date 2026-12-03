@@ -635,9 +635,26 @@ public final class PlayerDisk {
      */
     public OpResult syncStock(Map<ItemKey, Long> counts, Map<ItemKey, String> names,
                               String newFileFolderId) {
+        return syncStock(counts, names, newFileFolderId, false, Map.of());
+    }
+
+    /**
+     * 同步外部库存，并可按磁盘设置清理“外部实际取空”的可写别名。
+     *
+     * <p>只有本次之前数量为正、而外部结果已不含该种类（数量为 0）时才算实际取空。
+     * 之前已经是 0 的既有文件不会被二次清理；调用方读不到完整外部库存时必须传 null，
+     * 本方法会拒绝同步而不是把未知当成空盘。显式删除/回收仍走各自的节点操作，不经过这里。
+     *
+     * @param removeDrainedAliases 关闭“允许 0 库存”时为 true；只删除本次由正数变 0 种类的别名
+     * @param protectedAliases     每种物品必须保留的别名（ACL 隐藏/只读）；可为 null
+     */
+    public OpResult syncStock(Map<ItemKey, Long> counts, Map<ItemKey, String> names,
+                              String newFileFolderId, boolean removeDrainedAliases,
+                              Map<ItemKey, Set<String>> protectedAliases) {
         if (counts == null) {
-            counts = Collections.emptyMap();
+            return OpResult.fail("informationera.msg.inventory_unavailable");
         }
+        Map<ItemKey, Long> previous = new LinkedHashMap<>(inventory);
         String target = newFileFolderId != null && folders.containsKey(newFileFolderId)
                 ? newFileFolderId : DiskFolder.ROOT_ID;
         long now = System.currentTimeMillis();
@@ -663,6 +680,29 @@ public final class PlayerDisk {
                 children.put(target, siblings);
             }
             siblings.add(file.id());
+        }
+        if (removeDrainedAliases) {
+            for (Map.Entry<ItemKey, Long> entry : previous.entrySet()) {
+                ItemKey key = entry.getKey();
+                if (entry.getValue() == null || entry.getValue() <= 0L || next.containsKey(key)) {
+                    continue;
+                }
+                Set<String> protect = protectedAliases == null
+                        ? Set.of() : protectedAliases.getOrDefault(key, Set.of());
+                boolean validProtection = true;
+                for (String fileId : protect) {
+                    DiskFile file = fileMap.get(fileId);
+                    if (file == null || !file.key().equals(key)) {
+                        validProtection = false;
+                        break;
+                    }
+                }
+                if (!validProtection) {
+                    // 无法证明保护集合有效时保守保留全部别名，绝不因调用方数据错误绕过 ACL。
+                    continue;
+                }
+                removeFilesOfKindExcept(key, protect);
+            }
         }
         inventory.clear();
         inventory.putAll(next);

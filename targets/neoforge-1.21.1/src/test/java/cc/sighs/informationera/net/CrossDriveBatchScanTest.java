@@ -10,6 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 批量跨盘预检的服务端权威枚举：子树、相对路径、文件去重与回收站拒绝。 */
 class CrossDriveBatchScanTest {
@@ -95,6 +96,23 @@ class CrossDriveBatchScanTest {
         List<String> paths = scan.files().stream().map(file -> String.join("/", file.targetPath()))
                 .sorted().toList();
         assertEquals(List.of("Blocks", "Food"), paths);
+    }
+
+    @Test
+    void zeroStockFilesAreIgnoredByBatchScan() {
+        PlayerDisk disk = new PlayerDisk("Test Disk");
+        disk.deposit(DiskFolder.ROOT_ID, STONE, 3L, "Stone");
+        String fileId = disk.fileIdOf(STONE);
+        assertNotNull(fileId);
+        assertEquals(0, disk.withdrawAllPreservingAliases(STONE,
+                java.util.Set.of(fileId), java.util.Set.of()));
+        assertEquals(0L, disk.quantityOf(STONE));
+        assertNotNull(disk.file(fileId), "zero-stock alias remains as metadata");
+
+        DiskRequestDispatcher.BatchSourceScan scan =
+                DiskRequestDispatcher.scanBatchSource(disk, List.of(fileId));
+        assertNotNull(scan);
+        assertTrue(scan.files().isEmpty(), "0 is not a transferable item");
     }
 
     @Test

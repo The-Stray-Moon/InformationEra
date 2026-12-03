@@ -61,6 +61,8 @@ public final class OfflineItemDiskBackend implements DiskBackend {
         PlayerDisk disk = store.providerDisk(id.wire(), entry.diskName());
         try {
             Contents contents = read(handler, server.registryAccess());
+            // 离线共享没有可信查看者，无法证明哪些别名可写；外部同步只更新数量并保留布局，
+            // 关闭 0 库存后的清理由 ACL 包装后的真实取出路径负责。
             disk.syncStock(contents.counts(), contents.names(), DiskFolder.ROOT_ID);
         } catch (RuntimeException | LinkageError failure) {
             return null;
@@ -106,6 +108,18 @@ public final class OfflineItemDiskBackend implements DiskBackend {
     }
 
     @Override
+    public String settingsStorageId() {
+        return "drive:" + id.wire();
+    }
+
+    @Override
+    public boolean keepsZeroStockAliases() {
+        cc.sighs.informationera.server.disk.DiskSettingsStore settings =
+                cc.sighs.informationera.server.disk.DiskSettingsStore.get(server);
+        return settings == null || settings.keepZeroStock(settingsStorageId());
+    }
+
+    @Override
     public boolean rename(String name) {
         if (name == null || name.isBlank()) {
             return false;
@@ -143,7 +157,7 @@ public final class OfflineItemDiskBackend implements DiskBackend {
             return ItemStack.EMPTY;
         }
         if (!taken.isEmpty()) {
-            disk.withdraw(key, taken.getCount());
+            withdrawStored(key, taken.getCount(), null);
             save();
         }
         return taken;
