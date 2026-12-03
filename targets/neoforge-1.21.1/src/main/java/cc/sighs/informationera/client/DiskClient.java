@@ -378,6 +378,26 @@ public final class DiskClient {
                 useAutoCategorizationFolder ? "1" : "0"));
     }
 
+    /** 请求把指定芯片/磁盘规则容器载入编辑器；不会写入任何规则。 */
+    public static void requestRuleContainer(String containerKey) {
+        if (containerKey == null || containerKey.isBlank()) {
+            return;
+        }
+        send(new DiskRequestPacket(RequestType.PATH_RULE_LOAD, containerKey));
+    }
+
+    /** 保存可移植路径规则到指定容器；来源容器用于授权和目标 revision 独立校验。 */
+    public static void savePathRules(String sourceKey, String targetKey, boolean enabled,
+                                     boolean autoCreateFolders, int targetRevision, int sourceRevision,
+                                     List<String> rootPath, boolean specialEnabled, String specialMode,
+                                     boolean specialUseAutoCategorizationFolder,
+                                     List<PathRule> rules) {
+        send(new DiskRequestPacket(RequestType.PATH_RULES,
+                PathRuleRequest.encodeContainer(sourceKey, targetKey, enabled, autoCreateFolders,
+                        targetRevision, sourceRevision, rootPath, specialEnabled, specialMode,
+                        specialUseAutoCategorizationFolder, rules)));
+    }
+
     /**
      * 目标文件夹决议：显式指定 &gt; 聚焦窗口当前文件夹 &gt; 根目录。
      *

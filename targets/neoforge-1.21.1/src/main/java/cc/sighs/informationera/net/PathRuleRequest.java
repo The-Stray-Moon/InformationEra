@@ -39,6 +39,9 @@ import java.util.UUID;
 public final class PathRuleRequest {
 
     private static final String VERSION = "4";
+    private static final String VERSION_5 = "5";
+    private static final int HEADER_5 = 12;
+    private static final int RULE_FIELDS_5 = 5;
     private static final String VERSION_3 = "3";
     private static final String VERSION_2 = "2";
     private static final int HEADER = 13;
@@ -238,6 +241,100 @@ public final class PathRuleRequest {
                 rootPath, specialEnabled, specialMode, specialUseAutoCategorization, specialDiskId, rules);
     }
 
+
+    /** v5：源/目标容器独立，规则只带可移植名称链。 */
+    public static List<String> encodeContainer(String sourceKey, String targetKey,
+                                               boolean enabled, boolean autoCreateFolders, int revision,
+                                               int sourceRevision, List<String> rootPath,
+                                               boolean specialEnabled, String specialMode,
+                                               boolean specialUseAutoCategorizationFolder,
+                                               List<PathRule> rules) {
+        List<PathRule> list = rules == null ? List.of() : rules;
+        List<String> args = new ArrayList<>(HEADER_5 + list.size() * RULE_FIELDS_5);
+        args.add(VERSION_5);
+        args.add(sourceKey == null ? "" : sourceKey);
+        args.add(targetKey == null ? "" : targetKey);
+        args.add(enabled ? "1" : "0");
+        args.add(autoCreateFolders ? "1" : "0");
+        args.add(String.valueOf(Math.max(0, revision)));
+        args.add(String.valueOf(Math.max(0, sourceRevision)));
+        args.add(PathRulePath.encode(rootPath));
+        args.add(specialEnabled ? "1" : "0");
+        args.add(PathRuleSpecial.normalize(specialMode));
+        args.add(specialUseAutoCategorizationFolder ? "1" : "0");
+        int count = 0;
+        for (PathRule rule : list) {
+            if (rule != null && !rule.isRoot() && !rule.isSpecial()) {
+                count++;
+            }
+        }
+        args.add(String.valueOf(count));
+        for (PathRule rule : list) {
+            if (rule == null || rule.isRoot() || rule.isSpecial()) {
+                continue;
+            }
+            args.add(rule.id() == null ? "" : rule.id());
+            args.add(rule.enabled() ? "1" : "0");
+            args.add(String.valueOf(rule.priority()));
+            args.add(PathRulePath.encode(rule.destinationPath()));
+            args.add(rule.template().encode());
+        }
+        return args;
+    }
+
+    /** 解析 v5；结构非法返回 null，语义与容器授权由服务端继续校验。 */
+    public static Parsed5 decodeContainer(List<String> args) {
+        if (args == null || args.size() < HEADER_5 || !VERSION_5.equals(args.get(0))) {
+            return null;
+        }
+        String sourceKey = args.get(1) == null ? "" : args.get(1).trim();
+        String targetKey = args.get(2) == null ? "" : args.get(2).trim();
+        boolean enabled = "1".equals(args.get(3));
+        boolean autoCreate = "1".equals(args.get(4));
+        int revision = parseInt(args.get(5));
+        int sourceRevision = parseInt(args.get(6));
+        List<String> rootPath = PathRulePath.decode(args.get(7));
+        boolean specialEnabled = "1".equals(args.get(8));
+        String rawMode = args.get(9) == null ? "" : args.get(9).trim();
+        String specialMode = "";
+        if (!rawMode.isEmpty()) {
+            if (!PathRuleSpecial.isValid(rawMode)) {
+                return null;
+            }
+            specialMode = PathRuleSpecial.normalize(rawMode);
+        }
+        Boolean specialAuto = parseRequiredBoolean(args.get(10));
+        int count = parseInt(args.get(11));
+        if (sourceKey.isEmpty() || targetKey.isEmpty() || revision < 0 || sourceRevision < 0
+                || rootPath == null || specialAuto == null || count < 0 || count > PathRuleStore.MAX_RULES
+                || args.size() != HEADER_5 + count * RULE_FIELDS_5) {
+            return null;
+        }
+        List<PathRule> rules = new ArrayList<>(count);
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < count; i++) {
+            int base = HEADER_5 + i * RULE_FIELDS_5;
+            String id = args.get(base) == null ? "" : args.get(base).trim();
+            if (!id.isEmpty() && (!id.matches(PathRule.ID_PATTERN) || PathRule.ROOT_ID.equals(id)
+                    || PathRule.SPECIAL_ID.equals(id) || !ids.add(id))) {
+                return null;
+            }
+            boolean ruleEnabled = "1".equals(args.get(base + 1));
+            int priority = parseInt(args.get(base + 2));
+            List<String> path = PathRulePath.decode(args.get(base + 3));
+            PathRuleTemplate template = PathRuleTemplate.decode(args.get(base + 4));
+            if (path == null || template == null || template.name.isBlank()
+                    || !template.hasCondition()
+                    || template.encode().length() > PathRuleStore.MAX_ENCODED_TEMPLATE
+                    || priority < -PathRuleStore.MAX_PRIORITY || priority > PathRuleStore.MAX_PRIORITY) {
+                return null;
+            }
+            rules.add(PathRuleStore.portableUserRule(id, template, path, priority, ruleEnabled));
+        }
+        return new Parsed5(sourceKey, targetKey, enabled, autoCreate, revision, sourceRevision,
+                rootPath, specialEnabled, specialMode, specialAuto, rules);
+    }
+
     private static PathRule findSpecial(List<PathRule> rules) {
         if (rules == null) {
             return null;
@@ -308,4 +405,10 @@ public final class PathRuleRequest {
                          boolean specialEnabled, String specialMode,
                          Boolean specialUseAutoCategorizationFolder, String specialDiskId,
                          List<PathRule> rules) { }
+
+    public record Parsed5(String sourceKey, String targetKey, boolean enabled,
+                          boolean autoCreateFolders, int revision, int sourceRevision,
+                          List<String> rootPath,
+                          boolean specialEnabled, String specialMode,
+                          Boolean specialUseAutoCategorizationFolder, List<PathRule> rules) { }
 }

@@ -425,6 +425,24 @@ class PathRuleRouterTest {
         return null;
     }
 
+
+    @Test
+    void samePortablePathResolvesOnEachExecutingDisk() {
+        PlayerDisk first = new PlayerDisk("First");
+        PlayerDisk second = new PlayerDisk("Second");
+        PathRule rule = PathRuleStore.portableUserRule("r1", template("Ores"),
+                List.of("材料", "矿石"), 10, true);
+
+        String firstTarget = PathRuleRouter.routePortable(rule, null, first, true);
+        String secondTarget = PathRuleRouter.routePortable(rule, null, second, true);
+
+        assertNotNull(firstTarget);
+        assertNotNull(secondTarget);
+        assertEquals("矿石", folderName(first, firstTarget));
+        assertEquals("矿石", folderName(second, secondTarget));
+        assertEquals(List.of("材料", "矿石"), PathRulePath.pathOf(first, firstTarget));
+        assertEquals(List.of("材料", "矿石"), PathRulePath.pathOf(second, secondTarget));
+    }
     private static PathRuleRouter.ItemFacts facts(Set<String> tags, String namespace,
                                                   Map<String, String> tabs, String name) {
         return new PathRuleRouter.ItemFacts(tags, namespace, tabs, name);

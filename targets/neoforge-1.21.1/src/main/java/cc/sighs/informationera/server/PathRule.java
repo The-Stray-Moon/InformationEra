@@ -66,6 +66,11 @@ public record PathRule(String id, PathRuleTemplate template, String destination,
         return ROOT_ID.equals(id);
     }
 
+    /** 新容器规则不绑定磁盘：目标只由执行磁盘根 + destinationPath 决定。 */
+    public boolean isPortable() {
+        return diskId.isEmpty();
+    }
+
     public boolean isSpecial() {
         return special != null;
     }
@@ -92,9 +97,13 @@ public record PathRule(String id, PathRuleTemplate template, String destination,
     }
 
     private static String normalizeDiskId(String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null) {
             // 旧规则没有磁盘字段：旧系统只有储存卡，因此按卡恢复，而不是猜当前盘。
             return DiskId.CARD.wire();
+        }
+        if (raw.isBlank()) {
+            // 新规则不绑定磁盘；空串是“便携路径”的显式标记，与旧数据的 null 不同。
+            return "";
         }
         DiskId parsed = DiskId.parse(raw);
         return parsed == null ? "" : parsed.wire();

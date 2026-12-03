@@ -96,9 +96,6 @@ public final class PathRuleAutomation {
         boolean changed = false;
         if (!arrived.isEmpty()) {
             PathRuleMatcher.prepare(player);
-            long capacity = context.card() == null
-                    ? Long.MAX_VALUE
-                    : DiskAccess.capacity(player, context.device().card().getCount());
             for (Map.Entry<ItemKey, Long> entry : arrived.entrySet()) {
                 ItemKey key = entry.getKey();
                 // 只有主物品栏里真的变多的数量才是可入库的来源；快捷栏到货不会被扣。
@@ -111,14 +108,15 @@ public final class PathRuleAutomation {
                 // 目录解析/创建与真实入账必须落在同一份快照里：目标建到一半失败时连同已建目录
                 // 一起回滚，不能留下“规则目录建了但物品没进来”的中间状态。
                 Match match = firstMatch(player, context, sample);
-                if (match == null || match.blocked() || match.destination() == null) {
+                if (match == null || match.destination() == null) {
                     restore(match);
                     continue;
                 }
                 DiskBackend target = match.backend();
                 PlayerDisk disk = target.disk();
                 long amount = want;
-                if (target == context.card()) {
+                if (target.id().isCard()) {
+                    long capacity = DiskAccess.capacity(player, context.device().card().getCount());
                     long room = capacity - disk.totalQuantity();
                     amount = Math.min(want, room);
                     if (amount <= 0L) {
@@ -263,65 +261,47 @@ public final class PathRuleAutomation {
      * 默认目标）；根兜底永远最后。绑定磁盘不可用、目标失效或目标盘拒绝该物品时该规则安全
      * 失败并停止继续匹配，物品留在玩家物品栏——不会改投到别的盘、下一条规则或兜底规则。
      */
+    /**
+     * 按稳定容器顺序（储存卡优先，其余按 DiskId 排序）评估每块盘自己的规则。
+     *
+     * <p>芯片只是工作区，不参与自动整理；每块盘只把物品存进自己。多盘都有规则时取第一个
+     * 能成功落点的规则，入库后立即停止，因此一次新增不会被重复存入多块盘。某条规则匹配但
+     * 目标/权限失败时跳过它并继续尝试下一块盘，绝不改写到别的目录或复制库存。
+     */
     private static Match firstMatch(ServerPlayer player, Context context, ItemStack sample) {
         if (sample == null || sample.isEmpty()) {
             return Match.none();
         }
         PathRuleRouter.ItemFacts facts = null;
-        for (PathRule rule : context.rules()) {
-            if (!rule.enabled()) {
-                continue;
-            }
-            DiskBackend backend = context.disks().get(rule.diskId());
+        for (DiskRules diskRules : context.containers()) {
+            DiskBackend backend = diskRules.backend();
             if (backend == null) {
-                // 绑定盘不在身上：任何会命中的规则都安全失败，不能悄悄改用卡盘。
-                if (rule.isRoot() || rule.isSpecial()) {
-                    return Match.blockedMatch();
-                }
-                if (PathRuleMatcher.matches(rule.template(), sample)) {
-                    return Match.blockedMatch();
-                }
                 continue;
             }
             PlayerDisk disk = backend.disk();
-            PlayerDisk.Snapshot before = disk.snapshot();
-            if (rule.isRoot()) {
+            for (PathRule rule : diskRules.rules()) {
+                if (!rule.enabled()) {
+                    continue;
+                }
+                if (!rule.isRoot() && !rule.isSpecial()
+                        && !PathRuleMatcher.matches(rule.template(), sample)) {
+                    continue;
+                }
                 if (!backend.allowsDeposit(player, sample)) {
-                    return Match.blockedMatch();
+                    continue;
                 }
-                String destination = PathRuleRouter.resolveBase(rule, disk, context.autoCreateFolders());
-                if (destination == null) {
-                    disk.restore(before);
-                    return Match.blockedMatch();
-                }
-                return new Match(backend, destination, before, false);
-            }
-            if (rule.isSpecial()) {
-                if (!backend.allowsDeposit(player, sample)) {
-                    return Match.blockedMatch();
-                }
-                if (facts == null) {
+                PlayerDisk.Snapshot before = disk.snapshot();
+                if (rule.isSpecial() && facts == null) {
                     facts = PathRuleRouter.factsOf(sample);
                 }
-                String destination = PathRuleRouter.route(rule, facts, disk, context.autoCreateFolders());
+                String destination = PathRuleRouter.routePortable(rule,
+                        rule.isSpecial() ? facts : null, disk, diskRules.autoCreateFolders());
                 if (destination == null) {
                     disk.restore(before);
-                    return Match.blockedMatch();
+                    continue;
                 }
-                return new Match(backend, destination, before, false);
+                return new Match(backend, destination, before);
             }
-            if (!PathRuleMatcher.matches(rule.template(), sample)) {
-                continue;
-            }
-            if (!backend.allowsDeposit(player, sample)) {
-                return Match.blockedMatch();
-            }
-            String destination = PathRuleRouter.route(rule, null, disk, context.autoCreateFolders());
-            if (destination == null) {
-                disk.restore(before);
-                return Match.blockedMatch();
-            }
-            return new Match(backend, destination, before, false);
         }
         return Match.none();
     }
@@ -333,14 +313,9 @@ public final class PathRuleAutomation {
         }
     }
 
-    private record Match(DiskBackend backend, String destination, PlayerDisk.Snapshot before,
-                         boolean blocked) {
+    private record Match(DiskBackend backend, String destination, PlayerDisk.Snapshot before) {
         private static Match none() {
-            return new Match(null, null, null, false);
-        }
-
-        private static Match blockedMatch() {
-            return new Match(null, null, null, true);
+            return new Match(null, null, null);
         }
     }
 
@@ -352,81 +327,30 @@ public final class PathRuleAutomation {
             return null;
         }
         DeviceSlots device = store.deviceOf(playerId);
-        if (!PathRuleChipData.isChip(device.pathRuleChip())) {
-            return null;
-        }
-        boolean identityCreated = !PathRuleChipData.hasUuid(device.pathRuleChip());
-        UUID chipId = PathRuleChipData.ensureUuid(device.pathRuleChip());
-        if (chipId == null) {
-            return null;
-        }
-        if (identityCreated) {
-            store.markPlayerDirty(playerId);
-        }
-        ruleStore.migrateLegacy(chipId, playerId);
-        if (!ruleStore.automatic(chipId)) {
-            return null;
-        }
+        List<DiskRules> containers = new ArrayList<>();
         DiskBackend card = device.card().isEmpty() ? null : PlayerDiskService.resolve(player, DiskId.CARD);
-        DiskCache disks = new DiskCache(player, card);
-        for (DiskBackend backend : PlayerDiskService.extraBackends(player)) {
-            disks.put(backend);
+        addContainer(containers, ruleStore, card);
+        List<DiskBackend> extras = new ArrayList<>(PlayerDiskService.extraBackends(player));
+        extras.sort(java.util.Comparator.comparing(backend -> backend.id().canonical()));
+        for (DiskBackend backend : extras) {
+            addContainer(containers, ruleStore, backend);
         }
-        boolean filled = ruleStore.fillPaths(chipId, diskId -> {
-            DiskBackend backend = disks.get(diskId);
-            return backend == null ? null : backend.disk();
-        });
-        if (filled) {
-            // 槽位型磁盘的布局恢复路径也来自服务端规则；写回 provider，避免下次重扫丢失。
-            for (DiskBackend backend : disks.values()) {
-                if (backend != null && backend.hasItemHandler()) {
-                    backend.save();
-                }
-            }
-        }
-        List<PathRule> rules = ruleStore.rules(chipId);
-        if (rules.isEmpty()) {
-            return null;
-        }
-        return new Context(store, device, chipId, rules, ruleStore.autoCreateFolders(chipId), card, disks);
+        return containers.isEmpty() ? null : new Context(store, device, List.copyOf(containers));
     }
 
-    /**
-     * 规则绑定磁盘的解析缓存：一次扫描内同一块盘只解析一次；失败也缓存，避免对每一条规则
-     * 重复扫描物品栏。解析永远按稳定身份进行，找不到就是 null，不回退到储存卡。
-     */
-    private static final class DiskCache {
-        private final ServerPlayer player;
-        private final Map<String, DiskBackend> resolved = new HashMap<>();
-
-        private DiskCache(ServerPlayer player, DiskBackend card) {
-            this.player = player;
-            if (card != null) {
-                resolved.put(card.id().wire(), card);
-            }
+    private static void addContainer(List<DiskRules> out, PathRuleStore store, DiskBackend backend) {
+        if (backend == null) {
+            return;
         }
-
-        private DiskBackend get(String raw) {
-            DiskId id = DiskId.parse(raw);
-            if (id == null) {
-                return null;
-            }
-            String key = id.wire();
-            if (!resolved.containsKey(key)) {
-                resolved.put(key, PlayerDiskService.resolve(player, id));
-            }
-            return resolved.get(key);
+        String key = RuleContainerKey.ofBackend(backend);
+        if (key == null) {
+            return;
         }
-
-        private void put(DiskBackend backend) {
-            if (backend != null) {
-                resolved.put(backend.id().wire(), backend);
-            }
+        PathRuleStore.ContainerState state = store.containerState(key);
+        if (!state.automatic() || state.rules().isEmpty()) {
+            return;
         }
-
-        private Iterable<DiskBackend> values() {
-            return resolved.values();
-        }
+        out.add(new DiskRules(backend, state.rules(), state.autoCreateFolders()));
     }
 
     private static Baseline snapshot(ServerPlayer player) {
@@ -535,7 +459,7 @@ public final class PathRuleAutomation {
         }
     }
 
-    private record Context(PlayerDiskStore store, DeviceSlots device, UUID chipId,
-                           List<PathRule> rules, boolean autoCreateFolders, DiskBackend card,
-                           DiskCache disks) { }
+    private record Context(PlayerDiskStore store, DeviceSlots device, List<DiskRules> containers) { }
+
+    private record DiskRules(DiskBackend backend, List<PathRule> rules, boolean autoCreateFolders) { }
 }

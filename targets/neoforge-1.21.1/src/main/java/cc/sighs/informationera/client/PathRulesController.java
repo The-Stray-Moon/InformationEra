@@ -14,7 +14,6 @@ import com.sighs.apricityui.init.Window;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -41,13 +40,28 @@ public final class PathRulesController {
     private static boolean lastAutoCreate = true;
     private static int lastRevision;
     private static boolean hasSnapshot;
+    private static List<Container> containers = List.of();
+    private static String selectedKey = "";
+    private static String selectedKind = "";
+    private static String selectedName = "";
+    private static boolean selectedChip;
+    private static boolean selectedInitialized;
+    private static String selectedInitMode = "";
+    private static boolean selectedAutomatic;
+    private static boolean selectedAutoCreate = true;
+    private static int selectedRevision;
+    private static boolean selectedPresent;
+    private static String pendingContainerKey = "";
+
+    /** 编辑器可见的规则容器；名称来自真实芯片/磁盘，不包含 UUID。 */
+    public record Container(String key, String kind, String name, int revision, boolean initialized) { }
 
     private PathRulesController() {
     }
 
     /** 打开（或从最小化恢复）规则窗口。 */
     public static void open() {
-        if (!DiskStateHandler.pathRuleChipInserted()) {
+        if (!DiskStateHandler.pathRuleChipInserted() && !DiskStateHandler.hasAnyDrive()) {
             DiskClient.showMessage("informationera.rules.chip_required", null);
             return;
         }
@@ -65,9 +79,10 @@ public final class PathRulesController {
         PathRulesWindowController controller = new PathRulesWindowController();
         controller.mount(document);
         window = controller;
-        controller.onServerState(lastChipId, lastInitialized, lastInitMode, lastRules,
-                lastAutomatic, lastAutoCreate, lastRevision, true, "", "");
-        // 规则窗口可能先于资源管理器打开：主动问一次权威状态，目录树/候选才有内容。
+        // VS Code 式空白工作区：打开窗口不激活上一轮缓存或服务端当前选中容器。
+        pendingContainerKey = "";
+        controller.resetBlankDocument();
+        controller.onContainers(containers, selectedKey, selectedName);
         DiskClient.requestStatus();
     }
 
@@ -84,6 +99,7 @@ public final class PathRulesController {
 
     /** 芯片被拔掉、离开世界等场景：直接收掉窗口。 */
     public static void close() {
+        pendingContainerKey = "";
         if (window != null) {
             window.closeWindow();
         }
@@ -98,7 +114,6 @@ public final class PathRulesController {
                              boolean automatic, boolean autoCreate, int revision, boolean accepted,
                              String messageKey, String messageArg) {
         UUID chipId = parseUuid(rawChipId);
-        boolean chipChanged = !Objects.equals(lastChipId, chipId);
         lastChipId = chipId;
         lastInitialized = initialized && chipId != null;
         lastInitMode = PathRuleSpecial.normalize(initMode);
@@ -107,14 +122,8 @@ public final class PathRulesController {
         lastAutoCreate = autoCreate;
         lastRevision = Math.max(0, revision);
         hasSnapshot = true;
-        if (window != null) {
-            if (chipChanged) {
-                // 换芯片：先丢弃上一枚芯片的草稿/选择/弹窗，再载入新芯片状态。
-                window.onChipChanged(chipId);
-            }
-            window.onServerState(chipId, lastInitialized, lastInitMode, lastRules, lastAutomatic,
-                    lastAutoCreate, lastRevision, accepted, messageKey, messageArg);
-        }
+        // 规则窗口的内容由 applyContainers 的选中容器快照负责；这里只保留芯片初始化所需摘要，
+        // 否则旧芯片规则会把磁盘容器草稿覆盖掉。
     }
 
     /** 磁盘视图被替换（服务端状态刷新/换卡）：规则窗口里的目录树与候选需要重建。 */
@@ -194,6 +203,109 @@ public final class PathRulesController {
                 window.adaptToViewport();
             }
         });
+    }
+
+    /** 服务端下发容器列表与当前选中容器状态。 */
+    public static void applyContainers(String encodedInfos, String encodedState) {
+        List<Container> next = new ArrayList<>();
+        if (encodedInfos != null && !encodedInfos.isEmpty()) {
+            for (String line : encodedInfos.split("\n")) {
+                String[] p = line.split("\t", 5);
+                if (p.length != 5) {
+                    continue;
+                }
+                try {
+                    next.add(new Container(p[0], p[1], p[2], Integer.parseInt(p[3]), "1".equals(p[4])));
+                } catch (NumberFormatException ignored) {
+                    // 单行坏数据只丢弃这一项。
+                }
+            }
+        }
+        containers = List.copyOf(next);
+        if (encodedState == null || encodedState.isEmpty()) {
+            selectedPresent = false;
+            if (window != null) {
+                window.onContainers(containers, selectedKey, selectedName);
+            }
+            return;
+        }
+        String[] lines = encodedState.split("\n", 2);
+        String[] header = lines[0].split("\t", 7);
+        if (header.length != 7) {
+            return;
+        }
+        try {
+            selectedKey = header[0];
+            selectedChip = "1".equals(header[1]);
+            selectedInitialized = "1".equals(header[2]);
+            selectedInitMode = PathRuleSpecial.normalize(header[3]);
+            selectedAutomatic = "1".equals(header[4]);
+            selectedAutoCreate = "1".equals(header[5]);
+            selectedRevision = Math.max(0, Integer.parseInt(header[6]));
+            selectedPresent = true;
+            selectedKind = containerKind(selectedKey);
+            selectedName = containerName(selectedKey, containers);
+            lastRules = parse(lines.length > 1 ? lines[1] : "");
+            lastInitialized = selectedInitialized;
+            lastInitMode = selectedInitMode;
+            lastAutomatic = selectedAutomatic;
+            lastAutoCreate = selectedAutoCreate;
+            lastRevision = selectedRevision;
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        if (window != null) {
+            window.onContainers(containers, selectedKey, selectedName);
+            if (!pendingContainerKey.isEmpty() && pendingContainerKey.equals(selectedKey)) {
+                pendingContainerKey = "";
+                window.onContainerState(selectedKey, selectedKind, selectedName, lastChipId,
+                        selectedInitialized, selectedInitMode, lastRules, selectedAutomatic,
+                        selectedAutoCreate, selectedRevision, containers, true, "", "");
+            }
+        }
+    }
+
+    public static List<Container> containers() {
+        return containers;
+    }
+
+    public static String selectedKey() {
+        return selectedKey;
+    }
+
+    public static String selectedName() {
+        return selectedName;
+    }
+
+    public static boolean selectedPresent() {
+        return selectedPresent;
+    }
+
+    public static void requestContainer(String key) {
+        if (key != null && !key.isBlank()) {
+            pendingContainerKey = key;
+            DiskClient.requestRuleContainer(key);
+        }
+    }
+
+    /** 保存/初始化后服务端会把该容器设为选中；只有显式预期才允许更新草稿。 */
+    public static void expectContainer(String key) {
+        pendingContainerKey = key == null ? "" : key;
+    }
+
+    private static String containerKind(String key) {
+        if (key == null) return "";
+        int colon = key.indexOf(':');
+        return colon < 0 ? "" : key.substring(0, colon);
+    }
+
+    private static String containerName(String key, List<Container> list) {
+        for (Container container : list) {
+            if (container.key().equals(key)) {
+                return container.name();
+            }
+        }
+        return "";
     }
 
     private static List<PathRule> parse(String encoded) {

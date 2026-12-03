@@ -5,7 +5,10 @@ import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.DriveKey;
 import cc.sighs.informationera.server.PathRule;
 import cc.sighs.informationera.server.PathRuleSpecial;
+import cc.sighs.informationera.server.PathRulePath;
+import cc.sighs.informationera.server.PathRuleRouter;
 import cc.sighs.informationera.server.PathRuleStore;
+import cc.sighs.informationera.server.RuleContainerKey;
 import cc.sighs.informationera.util.ItemStacks;
 import com.sighs.apricityui.element.Item;
 import com.sighs.apricityui.event.KeyEvent;
@@ -110,8 +113,18 @@ final class PathRulesWindowController {
     private boolean initSaving;
     private boolean initUseAutoCategorizationFolder = true;
     private String currentChipId = "";
+    private String currentSourceKey = "";
+    private String currentSourceKind = "";
+    private String currentSourceName = "";
+    private boolean currentSourceChip;
     private boolean chipInitialized;
     private String chipInitMode = "";
+    private List<PathRulesController.Container> containers = List.of();
+    private boolean containerDialogSaveMode;
+    private String containerDialogKey = "";
+    private boolean confirmDialogOpen;
+    private Runnable confirmAction;
+    private boolean forceNextState;
 
     private String editorSearch = "";
     private String editorName = "";
@@ -163,7 +176,31 @@ final class PathRulesWindowController {
         promoteModalsToTopLayer();
         bindInitDialog();
         applyPaneWidths();
-        selected = model.size() > 0 ? 0 : ROOT;
+        resetBlankDocument();
+    }
+
+    void resetBlankDocument() {
+        model.resetBlank();
+        currentSourceKey = "";
+        currentSourceKind = "";
+        currentSourceName = "";
+        currentSourceChip = false;
+        chipInitialized = false;
+        chipInitMode = "";
+        currentChipId = "";
+        selected = NONE;
+        conflict = false;
+        saving = false;
+        initSaving = false;
+        closeArmed = false;
+        containerDialogKey = "";
+        containerDialogSaveMode = false;
+        confirmDialogOpen = false;
+        confirmAction = null;
+        forceNextState = false;
+        hideContainerDialog();
+        hideConfirmDialog();
+        hideInitDialog();
         renderAll();
     }
 
@@ -244,40 +281,70 @@ final class PathRulesWindowController {
 
     // ------------------------------------------------------------ 服务端状态
 
-    void onServerState(UUID chipId, boolean initialized, String initMode, List<PathRule> rules,
-                       boolean automatic, boolean autoCreate, int revision, boolean accepted,
-                       String messageKey, String messageArg) {
+    /** 服务端容器列表更新；只刷新选择项，不改变当前草稿。 */
+    void onContainers(List<PathRulesController.Container> list, String selectedKey, String selectedName) {
         if (document == null) {
             return;
         }
-        String nextChip = chipId == null ? "" : chipId.toString();
-        if (!nextChip.equals(currentChipId)) {
-            onChipChanged(chipId);
+        containers = list == null ? List.of() : List.copyOf(list);
+        if (selectedKey != null && !selectedKey.isEmpty()) {
+            for (PathRulesController.Container container : containers) {
+                if (container.key().equals(selectedKey)) {
+                    currentSourceName = container.name();
+                    break;
+                }
+            }
         }
-        currentChipId = nextChip;
+        if (containerDialogKey != null && !containerDialogKey.isEmpty()) {
+            renderContainerDialog();
+        }
+    }
+
+    /** 服务端推送当前选中容器的权威快照。 */
+    void onContainerState(String sourceKey, String kind, String name, UUID chipId,
+                          boolean initialized, String initMode, List<PathRule> rules,
+                          boolean automatic, boolean autoCreate, int revision,
+                          List<PathRulesController.Container> list, boolean accepted,
+                          String messageKey, String messageArg) {
+        if (document == null) {
+            return;
+        }
+        if (list != null) {
+            containers = List.copyOf(list);
+        }
+        String nextSource = sourceKey == null ? "" : sourceKey;
+        boolean sourceChanged = !nextSource.equals(currentSourceKey);
+        if (sourceChanged) {
+            conflict = false;
+            closeArmed = false;
+            selected = NONE;
+        }
+        currentSourceKey = nextSource;
+        currentSourceKind = kind == null ? "" : kind;
+        currentSourceName = name == null ? "" : name;
+        currentSourceChip = "chip".equals(currentSourceKind);
+        currentChipId = chipId == null ? "" : chipId.toString();
         chipInitialized = initialized;
         chipInitMode = PathRuleSpecial.normalize(initMode);
         boolean wasSaving = saving;
         saving = false;
-        if (chipId == null) {
+        if (currentSourceKey.isEmpty()) {
             initSaving = false;
-            model.load(null, false, "", false, true, revision, "/", List.of());
-            hideInitDialog();
-            conflict = false;
-            selected = NONE;
-            renderAll();
+            resetBlankDocument();
             return;
         }
-        if (!initialized) {
+        if (currentSourceChip && !initialized) {
             initSaving = false;
             String root = rootDestination(rules);
-            model.load(chipId, false, chipInitMode, false, autoCreate, revision, root, rules);
+            model.load(currentSourceKey, currentSourceKind, currentSourceName, chipId, false,
+                    chipInitMode, false, autoCreate, revision, root, rules);
             conflict = false;
             selected = NONE;
             showInitDialog();
             if (accepted && messageKey != null && !messageKey.isBlank()) {
                 setStatus(message(messageKey, messageArg), Status.OK);
             }
+            renderAll();
             return;
         }
         if (initSaving) {
@@ -289,19 +356,35 @@ final class PathRulesWindowController {
         hideInitDialog();
         String root = rootDestination(rules);
         List<String> rootPath = rootPath(rules);
+        boolean force = forceNextState;
+        forceNextState = false;
+        if (force && !wasSaving) {
+            model.load(currentSourceKey, currentSourceKind, currentSourceName, chipId,
+                    initialized, chipInitMode, automatic, autoCreate, revision, root, rules);
+            conflict = false;
+            closeArmed = false;
+            clampSelection();
+            if (selected == ROOT || selected == SPECIAL) {
+                clearFilterEditor();
+            }
+            pendingTextUndo = true;
+            setStatus(t("informationera.rules.container_loaded"), Status.OK);
+            renderAll();
+            return;
+        }
         if (wasSaving) {
             boolean acceptedSave = accepted
                     && (revision > model.revision()
-                        || model.matchesDraft(chipId, initialized, chipInitMode, automatic, autoCreate, root, rules));
+                        || model.matchesDraft(chipId, initialized, chipInitMode, automatic,
+                        autoCreate, root, rules));
             if (accepted && !acceptedSave) {
-                // 同 revision 的无关状态回包（例如切换界面触发的 STATUS）：继续等待真正的保存回包，
-                // 不能拿旧快照冲掉刚提交的草稿。
                 saving = true;
                 renderFooter();
                 return;
             }
             if (acceptedSave) {
-                model.load(chipId, initialized, chipInitMode, automatic, autoCreate, revision, root, rules);
+                model.load(currentSourceKey, currentSourceKind, currentSourceName, chipId,
+                        initialized, chipInitMode, automatic, autoCreate, revision, root, rules);
                 conflict = false;
                 closeArmed = false;
                 clampSelection();
@@ -312,7 +395,6 @@ final class PathRulesWindowController {
                 pendingTextUndo = true;
                 renderAll();
             } else {
-                // 拒绝时若服务端 revision 已前进，说明有别的窗口/设备保存过：保留草稿并提示冲突。
                 if (revision > model.revision()) {
                     conflict = true;
                 }
@@ -323,10 +405,13 @@ final class PathRulesWindowController {
             }
             return;
         }
-        PathRuleDraftModel.Sync sync = model.serverState(chipId, initialized, chipInitMode, automatic,
-                autoCreate, revision, root, rules, accepted);
+        PathRuleDraftModel.Sync sync = model.serverState(currentSourceKey, chipId, initialized,
+                chipInitMode, automatic, autoCreate, revision, root, rules, accepted);
         if (sync == PathRuleDraftModel.Sync.RELOADED) {
             conflict = false;
+            if (sourceChanged) {
+                setStatus(t("informationera.rules.container_loaded"), Status.OK);
+            }
             clampSelection();
             if (selected == ROOT || selected == SPECIAL) {
                 clearFilterEditor();
@@ -391,8 +476,8 @@ final class PathRulesWindowController {
         setText("pr-delete-label", t("informationera.rules.delete"));
         setText("pr-undo-label", t("informationera.rules.undo"));
         setText("pr-redo-label", t("informationera.rules.redo"));
-        setText("pr-reload-label", t("informationera.rules.reload"));
-        setText("pr-save-label", t("informationera.rules.save"));
+        setText("pr-open-label", t("informationera.rules.open"));
+        setText("pr-save-as-label", t("informationera.rules.save_as"));
         setText("pr-cancel-label", t("informationera.rules.discard"));
         setText("pr-list-title", t("informationera.rules.list_title"));
         setText("pr-automatic-label", t("informationera.rules.automatic_short"));
@@ -440,8 +525,8 @@ final class PathRulesWindowController {
         setTitle("pr-delete", t("informationera.rules.delete_tooltip"));
         setTitle("pr-undo", t("informationera.rules.undo_tooltip"));
         setTitle("pr-redo", t("informationera.rules.redo_tooltip"));
-        setTitle("pr-reload", t("informationera.rules.reload_tooltip"));
-        setTitle("pr-save", t("informationera.rules.save_tooltip"));
+        setTitle("pr-open", t("informationera.rules.open_tooltip"));
+        setTitle("pr-save-as", t("informationera.rules.save_as_tooltip"));
         setTitle("pr-cancel", t("informationera.rules.discard_tooltip"));
     }
 
@@ -477,9 +562,11 @@ final class PathRulesWindowController {
         bindClick("pr-delete", this::deleteRule);
         bindClick("pr-undo", this::undo);
         bindClick("pr-redo", this::redo);
-        bindClick("pr-reload", this::reloadFromServer);
-        bindClick("pr-save", this::save);
-        bindClick("pr-cancel", this::discard);
+        bindClick("pr-open", this::openContainerDialog);
+        bindClick("pr-save-as", this::openSaveToDialog);
+        bindClick("pr-cancel", this::requestDiscard);
+        bindContainerDialog();
+        bindConfirmDialog();
 
         for (Element handle : document.querySelectorAll(".fe-resize")) {
             String handleName = handle.getAttribute("data-resize");
@@ -534,6 +621,8 @@ final class PathRulesWindowController {
                 "fe-filter-dialog-overlay", "fe-filter-dialog",
                 "fe-template-save-overlay", "fe-template-save-dialog",
                 "pr-folder-overlay", "pr-folder-dialog",
+                "pr-container-overlay",
+                "pr-confirm-overlay",
                 "pr-init-overlay", "pr-init-dialog"
         };
         for (String id : ids) {
@@ -570,6 +659,7 @@ final class PathRulesWindowController {
                 confirm.setAttribute("aria-disabled", "true");
                 confirm.getClassList().add("disabled");
                 setStatus(t("informationera.rules.init_saving"), Status.NORMAL);
+                PathRulesController.expectContainer(RuleContainerKey.chip(chip));
                 DiskClient.initializePathRuleChip(chip, mode, initUseAutoCategorizationFolder);
             });
         }
@@ -707,9 +797,14 @@ final class PathRulesWindowController {
             boolean ctrl = ke.controlKey;
             boolean shift = ke.shiftKey;
             boolean typing = isTextInputFocused();
+            if (ctrl && "o".equalsIgnoreCase(key)) {
+                e.stopPropagation();
+                openContainerDialog();
+                return;
+            }
             if (ctrl && "s".equalsIgnoreCase(key)) {
                 e.stopPropagation();
-                save();
+                openSaveToDialog();
                 return;
             }
             if (!typing && ctrl && "z".equalsIgnoreCase(key)) {
@@ -739,6 +834,14 @@ final class PathRulesWindowController {
                 return;
             }
             if ("Escape".equalsIgnoreCase(key)) {
+                if (confirmDialogOpen) {
+                    hideConfirmDialog();
+                    return;
+                }
+                if (isContainerDialogOpen()) {
+                    hideContainerDialog();
+                    return;
+                }
                 if (initDialogOpen) {
                     hideInitDialog();
                     return;
@@ -772,19 +875,30 @@ final class PathRulesWindowController {
 
     private void renderTitle() {
         setText("pr-title", t("informationera.rules.window_title"));
+        if (!model.hasDocument()) {
+            setText("pr-subtitle", t("informationera.rules.no_document"));
+            Element emptyChip = document.getElementById("pr-chip-info");
+            if (emptyChip != null) {
+                emptyChip.setTextContent("");
+                emptyChip.setAttribute("title", "");
+            }
+            Element emptyDirty = document.getElementById("pr-title-dirty");
+            if (emptyDirty != null) {
+                emptyDirty.setInlineStyleProperty("display", "none");
+            }
+            return;
+        }
         setText("pr-subtitle", t("informationera.rules.window_subtitle", model.size()));
         Element chip = document.getElementById("pr-chip-info");
         if (chip != null) {
-            if (currentChipId.isBlank()) {
-                chip.setTextContent(t("informationera.rules.chip_none"));
-                chip.setAttribute("title", "");
-            } else {
-                String id = shortChipId(currentChipId);
-                String mode = chipInitialized ? specialModeLabel(chipInitMode)
-                        : t("informationera.rules.chip_uninitialized");
-                chip.setTextContent(t("informationera.rules.chip_value", id, mode));
-                chip.setAttribute("title", currentChipId);
-            }
+            String name = currentSourceName.isBlank()
+                    ? t("informationera.rules.container_none") : currentSourceName;
+            String mode = currentSourceChip
+                    ? (chipInitialized ? specialModeLabel(chipInitMode)
+                            : t("informationera.rules.chip_uninitialized"))
+                    : t("informationera.rules.container_relative");
+            chip.setTextContent(name + " · " + mode);
+            chip.setAttribute("title", name);
         }
         Element dirty = document.getElementById("pr-title-dirty");
         if (dirty != null) {
@@ -799,19 +913,20 @@ final class PathRulesWindowController {
     }
 
     private void renderToolbar() {
-        boolean editable = chipInitialized && !initDialogOpen;
-        boolean hasRule = selected >= 0;
+        boolean document = model.hasDocument();
+        boolean editable = document && chipInitialized && !initDialogOpen;
+        boolean hasRule = document && selected >= 0;
         setDisabled("pr-add", !editable || model.size() >= PathRuleDraftModel.MAX_RULES);
         setDisabled("pr-duplicate", !editable || !hasRule || model.size() >= PathRuleDraftModel.MAX_RULES);
         setDisabled("pr-delete", !editable || !hasRule);
         setDisabled("pr-undo", !editable || !model.canUndo());
         setDisabled("pr-redo", !editable || !model.canRedo());
         setDisabled("pr-cancel", !editable || (!model.isDirty() && !conflict));
-        setDisabled("pr-save", !editable || saving || conflict);
-        renderSwitch("pr-automatic", model.automatic(), editable);
-        renderSwitch("pr-auto-create", model.autoCreateFolders(), editable);
-        setText("pr-list-count", String.valueOf(model.size()));
-        setText("pr-list-foot", t("informationera.rules.root_hint"));
+        setDisabled("pr-save-as", !document || saving || conflict);
+        renderSwitch("pr-automatic", document && model.automatic(), editable);
+        renderSwitch("pr-auto-create", document && model.autoCreateFolders(), editable);
+        setText("pr-list-count", document ? String.valueOf(model.size()) : "");
+        setText("pr-list-foot", document ? t("informationera.rules.root_hint") : "");
     }
 
     private void renderSwitch(String id, boolean on, boolean editable) {
@@ -837,6 +952,11 @@ final class PathRulesWindowController {
         if (list == null) {
             return;
         }
+        if (!model.hasDocument()) {
+            list.setInnerHTML("<div class=\"pr-list-empty\">"
+                    + escape(t("informationera.rules.no_document_hint")) + "</div>");
+            return;
+        }
         double scroll = list.getScrollTop();
         StringBuilder sb = new StringBuilder();
         if (conflict) {
@@ -853,7 +973,9 @@ final class PathRulesWindowController {
             appendRuleRow(sb, i);
         }
         if (chipInitialized) {
-            appendSpecialRow(sb);
+            if (model.hasSpecial()) {
+                appendSpecialRow(sb);
+            }
         }
         appendRootRow(sb);
         list.setInnerHTML(sb.toString());
@@ -864,7 +986,7 @@ final class PathRulesWindowController {
         if (conflictReload != null) {
             conflictReload.addEventListener("click", e -> {
                 e.stopPropagation();
-                reloadFromServer();
+                openContainerDialog();
             });
         }
     }
@@ -882,12 +1004,9 @@ final class PathRulesWindowController {
         if (rule == null) {
             return;
         }
-        boolean invalid = !ruleDestinationUsable(rule)
+        boolean invalid = !portablePathValid(rule.destinationPath)
                 || rule.template.name.isBlank()
                 || !PathRuleDraftModel.hasCondition(rule.template);
-        boolean missingButRecoverable = diskAvailable(rule.diskId)
-                && !usableFolder(rule.diskId, rule.destination)
-                && !rule.destinationPath.isEmpty();
         sb.append("<div class=\"pr-rule-row").append(index == selected ? " selected" : "")
           .append(rule.enabled ? " enabled" : " disabled")
           .append(invalid ? " invalid" : "")
@@ -900,17 +1019,13 @@ final class PathRulesWindowController {
         if (invalid) {
             sb.append("<span class=\"pr-rule-flag pr-rule-flag-error\" title=\"")
               .append(escape(t("informationera.rules.badge_invalid"))).append("\"></span>");
-        } else if (missingButRecoverable) {
-            sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
-              .append(escape(t("informationera.rules.badge_recreate"))).append("\"></span>");
         }
         sb.append("<span class=\"pr-rule-priority\">")
           .append(escape(t("informationera.rules.priority_short", rule.priority))).append("</span>");
         sb.append("</div>");
         sb.append("<div class=\"pr-rule-meta\">")
-          .append("<span class=\"pr-rule-disk\">").append(escape(diskLabel(rule.diskId))).append("</span>")
           .append("<span class=\"pr-rule-dest\">")
-          .append(escape(destinationText(rule.diskId, rule.destination, rule.destinationPath)))
+          .append(escape(PathRulePath.canonical(rule.destinationPath)))
           .append("</span></div>");
         sb.append("</div>");
         sb.append("<div class=\"pr-rule-actions\">");
@@ -941,7 +1056,6 @@ final class PathRulesWindowController {
           .append(escape(t("informationera.rules.priority_short", PathRuleStore.SPECIAL_PRIORITY)))
           .append("</span></div>");
         sb.append("<div class=\"pr-rule-meta\">")
-          .append("<span class=\"pr-rule-disk\">").append(escape(diskLabel(model.specialDiskId()))).append("</span>")
           .append("<span class=\"pr-rule-dest\">").append(escape(specialModeLabel(model.initMode()))).append("</span>")
           .append("<span class=\"pr-rule-base\">")
           .append(escape(specialBaseLabel(model.specialUseAutoCategorizationFolder()))).append("</span></div>");
@@ -949,38 +1063,25 @@ final class PathRulesWindowController {
     }
 
     private void appendRootRow(StringBuilder sb) {
-        String diskId = model.rootDiskId();
-        boolean diskMissing = !diskAvailable(diskId);
-        boolean exists = folderExists(diskId, model.rootDestination());
-        boolean usable = usableFolder(diskId, model.rootDestination());
-        boolean recoverable = !diskMissing && !usable && !exists
-                && !model.rootDestinationPath().isEmpty();
-        boolean invalid = !diskMissing && !usable && !recoverable;
+        boolean valid = portablePathValid(model.rootDestinationPath());
         sb.append("<div class=\"pr-rule-row pr-rule-root").append(selected == ROOT ? " selected" : "")
-          .append(invalid ? " invalid" : "")
+          .append(valid ? "" : " invalid")
           .append("\" data-index=\"").append(ROOT).append("\" role=\"option\" tabindex=\"0\">");
         sb.append("<span class=\"pr-rule-lock\" title=\"").append(escape(t("informationera.rules.root_locked")))
           .append("\">🔒</span>");
         sb.append("<div class=\"pr-rule-body\">");
         sb.append("<div class=\"pr-rule-line\">");
         sb.append("<span class=\"pr-rule-name\">").append(escape(t("informationera.rules.root_name"))).append("</span>");
-        if (diskMissing) {
-            sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
-              .append(escape(t("informationera.rules.issue_disk_missing", diskLabel(diskId)))).append("\"></span>");
-        } else if (invalid) {
+        if (!valid) {
             sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
               .append(escape(t("informationera.rules.badge_root_reset"))).append("\"></span>");
-        } else if (recoverable) {
-            sb.append("<span class=\"pr-rule-flag pr-rule-flag-warn\" title=\"")
-              .append(escape(t("informationera.rules.badge_recreate"))).append("\"></span>");
         }
         sb.append("<span class=\"pr-rule-priority\">")
           .append(escape(t("informationera.rules.priority_short", PathRuleStore.ROOT_PRIORITY)))
           .append("</span></div>");
         sb.append("<div class=\"pr-rule-meta\">")
-          .append("<span class=\"pr-rule-disk\">").append(escape(diskLabel(diskId))).append("</span>")
           .append("<span class=\"pr-rule-dest\">")
-          .append(escape(destinationText(diskId, model.rootDestination(), model.rootDestinationPath())))
+          .append(escape(PathRulePath.canonical(model.rootDestinationPath())))
           .append("</span></div>");
         sb.append("</div><div class=\"pr-rule-actions\"></div></div>");
     }
@@ -1045,6 +1146,11 @@ final class PathRulesWindowController {
     private void renderDetail() {
         Element detail = document.getElementById("pr-detail");
         if (detail == null) {
+            return;
+        }
+        if (!model.hasDocument()) {
+            detail.setInnerHTML("<div class=\"pr-detail-empty\">"
+                    + escape(t("informationera.rules.no_document_detail")) + "</div>");
             return;
         }
         if (selected == NONE) {
@@ -1131,7 +1237,8 @@ final class PathRulesWindowController {
         sb.append("<div class=\"pr-editor-side\">");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
           .append(escape(t("informationera.rules.destination_title"))).append("</div>");
-        sb.append("<div class=\"pr-destination-row\"><span class=\"pr-destination-path\" id=\"pr-destination-path\"></span>")
+        sb.append("<div class=\"pr-destination-row\"><input class=\"form-input-2 pr-destination-path\" id=\"pr-destination-path\" type=\"text\" value=\"")
+          .append(escape(PathRulePath.canonical(rule.destinationPath))).append("\">")
           .append("<button class=\"pr-browse button button-normal button-small\" id=\"pr-browse\" type=\"button\" title=\"")
           .append(escape(t("informationera.rules.browse_tooltip"))).append("\">")
           .append(escape(t("informationera.rules.browse"))).append("</button></div>");
@@ -1175,7 +1282,8 @@ final class PathRulesWindowController {
         sb.append("<div class=\"pr-root-note\">").append(escape(t("informationera.rules.root_help"))).append("</div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
           .append(escape(t("informationera.rules.destination_title"))).append("</div>");
-        sb.append("<div class=\"pr-destination-row\"><span class=\"pr-destination-path\" id=\"pr-destination-path\"></span>")
+        sb.append("<div class=\"pr-destination-row\"><input class=\"form-input-2 pr-destination-path\" id=\"pr-destination-path\" type=\"text\" value=\"")
+          .append(escape(PathRulePath.canonical(model.rootDestinationPath()))).append("\">")
           .append("<button class=\"pr-browse button button-normal button-small\" id=\"pr-browse\" type=\"button\" title=\"")
           .append(escape(t("informationera.rules.browse_tooltip"))).append("\">")
           .append(escape(t("informationera.rules.browse"))).append("</button></div>");
@@ -1203,12 +1311,6 @@ final class PathRulesWindowController {
         sb.append("</div>");
         sb.append("<div class=\"pr-root-note\">").append(escape(t("informationera.rules.special.help"))).append("</div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
-          .append(escape(t("informationera.rules.disk_title"))).append("</div>")
-          .append("<div class=\"pr-disk-options\" id=\"pr-special-disks\" role=\"radiogroup\">");
-        appendDiskOptions(sb, model.specialDiskId());
-        sb.append("</div><div class=\"pr-card-help\">")
-          .append(escape(t("informationera.rules.special.disk_help"))).append("</div></div>");
-        sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
           .append(escape(t("informationera.rules.special.mode_title"))).append("</div>")
           .append("<div class=\"segmented pr-special-mode-options\" role=\"radiogroup\" aria-label=\"")
           .append(escape(t("informationera.rules.special.mode_title"))).append("\">");
@@ -1235,7 +1337,7 @@ final class PathRulesWindowController {
           .append(escape(t("informationera.rules.special.default_destination",
                   model.specialUseAutoCategorizationFolder()
                           ? t("informationera.rules.special.auto_folder")
-                          : destinationText(model.specialDiskId(), "/"))))
+                          : PathRulePath.canonical(List.of()))))
           .append("</div><div class=\"pr-card-help\">")
           .append(escape(t("informationera.rules.special.no_preview"))).append("</div></div>");
         sb.append("<div class=\"pr-card\"><div class=\"pr-card-title\">")
@@ -1379,6 +1481,11 @@ final class PathRulesWindowController {
                 filterPanel.showTemplateDialog();
             });
         }
+        Element destination = document.getElementById("pr-destination-path");
+        if (destination != null) {
+            destination.addEventListener("input", e -> applyTypedDestination(destination.getValue()));
+            destination.addEventListener("keydown", e -> e.stopPropagation());
+        }
         Element browse = document.getElementById("pr-browse");
         if (browse != null) {
             browse.addEventListener("click", e -> {
@@ -1463,6 +1570,11 @@ final class PathRulesWindowController {
     }
 
     private void bindRootEditor() {
+        Element destination = document.getElementById("pr-destination-path");
+        if (destination != null) {
+            destination.addEventListener("input", e -> applyTypedDestination(destination.getValue()));
+            destination.addEventListener("keydown", e -> e.stopPropagation());
+        }
         Element browse = document.getElementById("pr-browse");
         if (browse != null) {
             browse.addEventListener("click", e -> {
@@ -1529,9 +1641,14 @@ final class PathRulesWindowController {
         }
         Element dest = document.getElementById("pr-destination-path");
         if (dest != null) {
-            dest.setTextContent(selected == ROOT
-                    ? destinationText(model.rootDiskId(), model.rootDestination(), model.rootDestinationPath())
-                    : rule == null ? "/" : destinationText(rule.diskId, rule.destination, rule.destinationPath));
+            String pathText = selected == ROOT
+                    ? PathRulePath.canonical(model.rootDestinationPath())
+                    : rule == null ? "/" : PathRulePath.canonical(rule.destinationPath);
+            if ("input".equalsIgnoreCase(dest.tagName)) {
+                dest.setValue(pathText);
+            } else {
+                dest.setTextContent(pathText);
+            }
         }
         Element issues = document.getElementById("pr-issues");
         if (issues != null) {
@@ -1543,27 +1660,49 @@ final class PathRulesWindowController {
         }
     }
 
+    private void applyTypedDestination(String raw) {
+        List<String> path = PathRulePath.parseCanonical(raw);
+        if (path == null) {
+            setStatus(t("informationera.rules.issue_path_invalid"), Status.ERROR);
+            return;
+        }
+        String canonical = PathRulePath.canonical(path);
+        if (selected == ROOT) {
+            model.setRootTarget(browseDisk(model.rootDiskId()), canonical, path);
+        } else if (selected >= 0) {
+            PathRuleDraftModel.Rule rule = model.rule(selected);
+            if (rule == null) {
+                return;
+            }
+            model.setDestination(selected, browseDisk(rule.diskId), canonical, path);
+        }
+        closeArmed = false;
+        renderList();
+        renderTitle();
+        renderFooter();
+    }
+
     private void openFolderPicker() {
         String diskId;
         String folderId;
         if (selected == ROOT) {
-            diskId = model.rootDiskId();
-            folderId = model.rootDestination();
+            diskId = browseDisk(model.rootDiskId());
+            folderId = folderIdForPath(diskId, model.rootDestinationPath());
         } else {
             PathRuleDraftModel.Rule rule = model.rule(selected);
             if (rule == null) {
                 return;
             }
-            diskId = rule.diskId;
-            folderId = rule.destination;
+            diskId = browseDisk(rule.diskId);
+            folderId = folderIdForPath(diskId, rule.destinationPath);
         }
         filterPanel.closeDialogs();
         folderPicker.open(fs(), diskId, folderId, (pickedDisk, pickedFolder) -> {
             List<String> path = folderPath(fs(), pickedDisk, pickedFolder);
             if (selected == ROOT) {
-                model.setRootTarget(pickedDisk, pickedFolder, path);
+                model.setRootTarget(pickedDisk, PathRulePath.canonical(path), path);
             } else if (selected >= 0) {
-                model.setDestination(selected, pickedDisk, pickedFolder, path);
+                model.setDestination(selected, pickedDisk, PathRulePath.canonical(path), path);
             }
             closeArmed = false;
             refreshEditorMeta();
@@ -1571,6 +1710,50 @@ final class PathRulesWindowController {
             renderTitle();
             renderFooter();
         });
+    }
+
+    private String browseDisk(String preferred) {
+        if (preferred != null && !preferred.isBlank() && diskAvailable(preferred)) {
+            return preferred;
+        }
+        RuleContainerKey.Parsed parsed = RuleContainerKey.parse(currentSourceKey);
+        if (parsed != null) {
+            if (parsed.kind() == RuleContainerKey.Kind.CARD) {
+                return DiskId.CARD.wire();
+            }
+            if (parsed.kind() == RuleContainerKey.Kind.DISK) {
+                return parsed.diskId().wire();
+            }
+        }
+        VirtualFileSystem fs = fs();
+        if (fs != null) {
+            for (String root : fs.driveRoots()) {
+                String drive = fs.driveIdOf(root);
+                if (drive != null) {
+                    return drive;
+                }
+            }
+        }
+        return DiskId.CARD.wire();
+    }
+
+    private String folderIdForPath(String diskId, List<String> path) {
+        if (diskId == null || path == null || path.isEmpty() || fs() == null) {
+            return DiskFolder.ROOT_ID;
+        }
+        String current = DiskFolder.ROOT_ID;
+        for (String segment : path) {
+            String child = PathRuleRouter.findChildFolder(DiskClient.diskFor(diskId), current, segment);
+            if (child == null) {
+                return DiskFolder.ROOT_ID;
+            }
+            current = child;
+        }
+        return current;
+    }
+
+    private static boolean portablePathValid(List<String> path) {
+        return PathRulePath.sanitize(path) != null;
     }
 
     /** 选中文件夹的显示名链（从该磁盘根开始，不含根）；根目录返回空列表。 */
@@ -1627,7 +1810,8 @@ final class PathRulesWindowController {
             return;
         }
         List<VirtualFileSystem.Entry> all = allItemsForDisk(
-                fallback ? model.rootDiskId() : rule == null ? DiskId.CARD.wire() : rule.diskId);
+                fallback ? browseDisk(model.rootDiskId())
+                        : rule == null ? browseDisk("") : browseDisk(rule.diskId));
         List<VirtualFileSystem.Entry> matches = new ArrayList<>();
         // 同一种物品在多个文件夹里会有多个文件条目；规则按物品匹配，预览也按 ItemKey 去重。
         Set<cc.sighs.informationera.disk.ItemKey> seen = new HashSet<>();
@@ -1791,15 +1975,8 @@ final class PathRulesWindowController {
             return issues;
         }
         if (index == ROOT) {
-            if (!diskAvailable(model.rootDiskId())) {
-                issues.add(t("informationera.rules.issue_disk_missing", diskLabel(model.rootDiskId())));
-            } else if (!usableFolder(model.rootDiskId(), model.rootDestination())) {
-                if (!folderExists(model.rootDiskId(), model.rootDestination())
-                        && !model.rootDestinationPath().isEmpty()) {
-                    issues.add(t("informationera.rules.issue_root_recreate"));
-                } else {
-                    issues.add(t("informationera.rules.issue_root_missing"));
-                }
+            if (!portablePathValid(model.rootDestinationPath())) {
+                issues.add(t("informationera.rules.issue_path_invalid"));
             }
             return issues;
         }
@@ -1813,13 +1990,8 @@ final class PathRulesWindowController {
         if (!PathRuleDraftModel.hasCondition(rule.template)) {
             issues.add(t("informationera.rules.issue_condition"));
         }
-        if (!diskAvailable(rule.diskId)) {
-            issues.add(t("informationera.rules.issue_disk_missing", diskLabel(rule.diskId)));
-        } else if (!ruleDestinationUsable(rule)) {
-            issues.add(t("informationera.rules.issue_folder",
-                    destinationText(rule.diskId, rule.destination)));
-        } else if (!usableFolder(rule.diskId, rule.destination)) {
-            issues.add(t("informationera.rules.issue_folder_recreate"));
+        if (!portablePathValid(rule.destinationPath)) {
+            issues.add(t("informationera.rules.issue_path_invalid"));
         }
         if (model.hasDuplicatePriority(index)) {
             issues.add(t("informationera.rules.issue_duplicate_priority"));
@@ -1847,10 +2019,12 @@ final class PathRulesWindowController {
             if (!PathRuleDraftModel.hasCondition(rule.template)) {
                 problems.add(t("informationera.rules.issue_condition"));
             }
-            if (!ruleDestinationUsable(rule)) {
-                problems.add(t("informationera.rules.issue_folder",
-                        destinationText(rule.diskId, rule.destination)));
+            if (!portablePathValid(rule.destinationPath)) {
+                problems.add(t("informationera.rules.issue_path_invalid"));
             }
+        }
+        if (!portablePathValid(model.rootDestinationPath())) {
+            problems.add(t("informationera.rules.issue_path_invalid"));
         }
         if (model.size() > PathRuleDraftModel.MAX_RULES) {
             problems.add(t("informationera.rules.issue_too_many", PathRuleDraftModel.MAX_RULES));
@@ -1878,10 +2052,13 @@ final class PathRulesWindowController {
                 default -> "";
             });
         }
-        int blocking = blockingProblems().size();
+        int blocking = model.hasDocument() ? blockingProblems().size() : 0;
         Element count = document.getElementById("pr-issue-count");
         if (count != null) {
-            if (!chipInitialized) {
+            if (!model.hasDocument()) {
+                count.setTextContent("");
+                count.setClassName("pr-issue-count");
+            } else if (!chipInitialized) {
                 count.setTextContent(t("informationera.rules.init_required"));
                 count.setClassName("pr-issue-count pr-issue-count-warn");
             } else {
@@ -1892,11 +2069,12 @@ final class PathRulesWindowController {
         }
         Element cancel = document.getElementById("pr-cancel");
         if (cancel != null) {
-            setDisabled("pr-cancel", !chipInitialized || initDialogOpen || (!model.isDirty() && !conflict));
+            setDisabled("pr-cancel", !model.hasDocument() || !chipInitialized || initDialogOpen
+                    || (!model.isDirty() && !conflict));
         }
-        Element save = document.getElementById("pr-save");
+        Element save = document.getElementById("pr-save-as");
         if (save != null) {
-            setDisabled("pr-save", !chipInitialized || initDialogOpen || saving || conflict);
+            setDisabled("pr-save-as", !model.hasDocument() || saving || conflict);
         }
     }
 
@@ -1916,6 +2094,9 @@ final class PathRulesWindowController {
     }
 
     private void select(int index) {
+        if (!model.hasDocument()) {
+            return;
+        }
         if (!chipInitialized) {
             // 初始化前不允许选择/编辑规则；迁移来的旧规则只读展示，避免产生无法保存的草稿。
             showInitDialog();
@@ -1937,7 +2118,7 @@ final class PathRulesWindowController {
     }
 
     private void addRule() {
-        if (!chipInitialized) {
+        if (currentSourceChip && !chipInitialized) {
             showInitDialog();
             return;
         }
@@ -2034,11 +2215,136 @@ final class PathRulesWindowController {
         renderAll();
     }
 
-    private void save() {
+    private void openContainerDialog() {
+        containerDialogSaveMode = false;
+        containerDialogKey = currentSourceKey;
+        showContainerDialog();
+    }
+
+    private void openSaveToDialog() {
+        if (!model.hasDocument()) {
+            return;
+        }
+        containerDialogSaveMode = true;
+        containerDialogKey = currentSourceKey;
+        showContainerDialog();
+    }
+
+    private void showContainerDialog() {
+        Element overlay = document.getElementById("pr-container-overlay");
+        Element dialog = document.getElementById("pr-container-dialog");
+        if (overlay == null || dialog == null) {
+            return;
+        }
+        setText("pr-container-title", t(containerDialogSaveMode
+                ? "informationera.rules.save_as_title" : "informationera.rules.open_title"));
+        setText("pr-container-cancel", t("informationera.rules.cancel"));
+        setText("pr-container-confirm", t(containerDialogSaveMode
+                ? "informationera.rules.save" : "informationera.rules.open"));
+        renderContainerDialog();
+        overlay.setInlineStyleProperty("display", "flex");
+        dialog.setInlineStyleProperty("display", "flex");
+        Element confirm = document.getElementById("pr-container-confirm");
+        if (confirm != null) {
+            confirm.focus();
+        }
+    }
+
+    private boolean isContainerDialogOpen() {
+        Element dialog = document == null ? null : document.getElementById("pr-container-dialog");
+        return dialog != null && !"none".equals(dialog.getInlineStylePropertyValue("display"));
+    }
+
+    private void hideContainerDialog() {
+        Element overlay = document.getElementById("pr-container-overlay");
+        Element dialog = document.getElementById("pr-container-dialog");
+        if (overlay != null) overlay.setInlineStyleProperty("display", "none");
+        if (dialog != null) dialog.setInlineStyleProperty("display", "none");
+        containerDialogKey = "";
+    }
+
+    private void renderContainerDialog() {
+        Element list = document.getElementById("pr-container-list");
+        if (list == null) {
+            return;
+        }
+        if (containers.isEmpty()) {
+            list.setInnerHTML("<div class=\"pr-list-empty\">"
+                    + escape(t("informationera.rules.container_none")) + "</div>");
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (PathRulesController.Container container : containers) {
+            sb.append("<div class=\"pr-container-row")
+              .append(container.key().equals(containerDialogKey) ? " selected" : "")
+              .append("\" role=\"option\" tabindex=\"0\" data-container=\"")
+              .append(escape(container.key())).append("\"><span class=\"pr-container-kind\">")
+              .append(escape(container.kind().isEmpty() ? "" : t("informationera.rules.container_kind."
+                      + container.kind()))).append("</span><span class=\"pr-container-name\">")
+              .append(escape(container.name().isBlank() ? container.key() : container.name()))
+              .append("</span></div>");
+        }
+        list.setInnerHTML(sb.toString());
+        for (Element row : list.querySelectorAll(".pr-container-row")) {
+            row.addEventListener("click", e -> {
+                e.stopPropagation();
+                containerDialogKey = row.getAttribute("data-container");
+                renderContainerDialog();
+            });
+        }
+    }
+
+    private void bindContainerDialog() {
+        bindClick("pr-container-cancel", this::hideContainerDialog);
+        Element overlay = document.getElementById("pr-container-overlay");
+        if (overlay != null) overlay.addEventListener("mousedown", e -> hideContainerDialog());
+        Element dialog = document.getElementById("pr-container-dialog");
+        if (dialog != null) dialog.addEventListener("mousedown", e -> e.stopPropagation());
+        bindClick("pr-container-confirm", this::confirmContainerDialog);
+    }
+
+    private void confirmContainerDialog() {
+        String key = containerDialogKey;
+        if (key == null || key.isEmpty()) {
+            setStatus(t("informationera.rules.container_none"), Status.ERROR);
+            return;
+        }
+        boolean saveMode = containerDialogSaveMode;
+        hideContainerDialog();
+        if (!saveMode) {
+            if (model.hasDocument() && (model.isDirty() || conflict)) {
+                showConfirm(t("informationera.rules.open_dirty_title"),
+                        t("informationera.rules.open_dirty_message"),
+                        () -> loadContainer(key));
+            } else {
+                loadContainer(key);
+            }
+            return;
+        }
+        if (key.equals(currentSourceKey)) {
+            performSave(key);
+            return;
+        }
+        if (targetRevision(key) > 0) {
+            showConfirm(t("informationera.rules.overwrite_title"),
+                    t("informationera.rules.overwrite_message"),
+                    () -> performSave(key));
+        } else {
+            performSave(key);
+        }
+    }
+
+    private void loadContainer(String key) {
+        forceNextState = true;
+        PathRulesController.requestContainer(key);
+        setStatus(t("informationera.rules.container_loading"), Status.NORMAL);
+    }
+
+    private void performSave(String target) {
         if (saving) {
             return;
         }
-        if (!chipInitialized) {
+        if (currentSourceChip && !chipInitialized) {
             showInitDialog();
             return;
         }
@@ -2046,8 +2352,12 @@ final class PathRulesWindowController {
             setStatus(t("informationera.rules.conflict"), Status.ERROR);
             return;
         }
-        if (!PathRulesController.hasSnapshot() || model.chipId() == null) {
+        if (!PathRulesController.hasSnapshot() || currentSourceKey.isEmpty()) {
             setStatus(t("informationera.rules.waiting_state"), Status.ERROR);
+            return;
+        }
+        if (containers.stream().noneMatch(c -> c.key().equals(target))) {
+            setStatus(t("informationera.rules.container_target_missing"), Status.ERROR);
             return;
         }
         List<String> problems = blockingProblems();
@@ -2058,15 +2368,14 @@ final class PathRulesWindowController {
         }
         List<PathRule> serverRules = model.toServerRules();
         List<PathRule> budgetRules = new ArrayList<>(serverRules);
-        budgetRules.add(PathRuleStore.specialRule(model.specialDiskId(), model.initMode(),
-                model.specialEnabled(), model.specialUseAutoCategorizationFolder()));
-        budgetRules.add(PathRuleStore.rootRule(model.rootDiskId(), model.rootDestination(),
-                model.rootDestinationPath()));
+        if (model.hasSpecial() && !model.initMode().isEmpty()) {
+            budgetRules.add(PathRuleStore.portableSpecialRule(model.initMode(),
+                    model.specialEnabled(), model.specialUseAutoCategorizationFolder()));
+        }
+        budgetRules.add(PathRuleStore.portableRootRule(model.rootDestinationPath()));
         if (!PathRuleStore.fitsBudget(budgetRules)) {
-            // 服务端也会拒绝；这里先拦住，避免把超预算的模板塞进单个请求包。
             setStatus(t("informationera.rules.issue_too_large_data", PathRuleStore.MAX_TOTAL_ENCODED_RULES),
                     Status.ERROR);
-            renderFooter();
             return;
         }
         saving = true;
@@ -2075,48 +2384,85 @@ final class PathRulesWindowController {
         closeArmed = false;
         setStatus(t("informationera.rules.saving"), Status.NORMAL);
         renderToolbar();
-        DiskClient.updatePathRules(model.chipId(), model.automatic(), model.autoCreateFolders(),
-                model.revision(), model.rootDiskId(), model.rootDestination(),
+        PathRulesController.expectContainer(target);
+        DiskClient.savePathRules(currentSourceKey, target, model.automatic(),
+                model.autoCreateFolders(), targetRevision(target), model.revision(),
                 model.rootDestinationPath(), model.specialEnabled(), model.initMode(),
-                model.specialUseAutoCategorizationFolder(), model.specialDiskId(), serverRules);
+                model.specialUseAutoCategorizationFolder(), serverRules);
     }
 
-    private void discard() {
-        if (!model.isDirty() && !conflict) {
-            return;
+    private int targetRevision(String target) {
+        if (target != null && !target.isEmpty() && target.equals(currentSourceKey)) {
+            return model.revision();
         }
-        reloadFromServer();
-        setStatus(t("informationera.rules.discarded"), Status.OK);
+        for (PathRulesController.Container container : containers) {
+            if (container.key().equals(target)) {
+                return container.revision();
+            }
+        }
+        return 0;
     }
 
-    private void reloadFromServer() {
-        List<PathRule> rules = PathRulesController.hasSnapshot()
-                ? PathRulesController.lastRules() : List.of();
-        String root = rootDestination(rules);
-        List<String> rootPath = rootPath(rules);
-        model.load(PathRulesController.lastChipId(), PathRulesController.lastInitialized(),
-                PathRulesController.lastInitMode(), PathRulesController.lastAutomatic(),
-                PathRulesController.lastAutoCreate(), PathRulesController.lastRevision(), root, rules);
-        if (PathRulesController.lastChipId() == null || !PathRulesController.lastInitialized()) {
-            showInitDialog();
+    private void requestDiscard() {
+        if (!model.hasDocument() || (!model.isDirty() && !conflict)) {
             return;
         }
-        conflict = false;
-        closeArmed = false;
-        clampSelection();
-        if (selected == ROOT || selected == SPECIAL) {
-            clearFilterEditor();
+        showConfirm(t("informationera.rules.discard_title"),
+                t("informationera.rules.discard_message"),
+                this::reloadCurrentContainer);
+    }
+
+    private void reloadCurrentContainer() {
+        if (currentSourceKey.isEmpty()) {
+            resetBlankDocument();
+            return;
         }
-        pendingTextUndo = true;
-        renderAll();
-        setStatus(t("informationera.rules.reloaded"), Status.OK);
+        PathRulesController.requestContainer(currentSourceKey);
+        setStatus(t("informationera.rules.container_loading"), Status.NORMAL);
+    }
+
+    private void showConfirm(String title, String message, Runnable action) {
+        confirmAction = action;
+        confirmDialogOpen = true;
+        setText("pr-confirm-title", title);
+        setText("pr-confirm-message", message);
+        setText("pr-confirm-cancel", t("informationera.rules.cancel"));
+        setText("pr-confirm-ok", t("informationera.rules.confirm"));
+        Element overlay = document.getElementById("pr-confirm-overlay");
+        Element dialog = document.getElementById("pr-confirm-dialog");
+        if (overlay != null) overlay.setInlineStyleProperty("display", "flex");
+        if (dialog != null) dialog.setInlineStyleProperty("display", "flex");
+        Element ok = document.getElementById("pr-confirm-ok");
+        if (ok != null) ok.focus();
+    }
+
+    private void hideConfirmDialog() {
+        confirmDialogOpen = false;
+        confirmAction = null;
+        Element overlay = document.getElementById("pr-confirm-overlay");
+        Element dialog = document.getElementById("pr-confirm-dialog");
+        if (overlay != null) overlay.setInlineStyleProperty("display", "none");
+        if (dialog != null) dialog.setInlineStyleProperty("display", "none");
+    }
+
+    private void bindConfirmDialog() {
+        bindClick("pr-confirm-cancel", this::hideConfirmDialog);
+        bindClick("pr-confirm-ok", () -> {
+            Runnable action = confirmAction;
+            hideConfirmDialog();
+            if (action != null) action.run();
+        });
+        Element overlay = document.getElementById("pr-confirm-overlay");
+        if (overlay != null) overlay.addEventListener("mousedown", e -> hideConfirmDialog());
+        Element dialog = document.getElementById("pr-confirm-dialog");
+        if (dialog != null) dialog.addEventListener("mousedown", e -> e.stopPropagation());
     }
 
     private void requestClose() {
-        if ((model.isDirty() || conflict) && !closeArmed) {
-            closeArmed = true;
-            setStatus(t("informationera.rules.close_confirm"), Status.ERROR);
-            renderFooter();
+        if (model.hasDocument() && (model.isDirty() || conflict)) {
+            showConfirm(t("informationera.rules.close_confirm_title"),
+                    t("informationera.rules.close_confirm_message"),
+                    this::closeWindow);
             return;
         }
         closeWindow();

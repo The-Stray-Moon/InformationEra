@@ -45,8 +45,9 @@ public final class PathRuleStore extends SavedData {
     private static final String TAG_VERSION = "version";
     private static final String TAG_CHIPS = "chips";
     private static final String TAG_LEGACY_PLAYERS = "players";
-    /** 4 规则显式绑定 DiskId；旧 3 存档缺少磁盘字段时按储存卡恢复。 */
-    private static final int FORMAT_VERSION = 4;
+    /** 5：芯片/储存卡/其它磁盘各自独立容器，规则只保存可移植名称链；旧 4 数据保留迁移。 */
+    private static final int FORMAT_VERSION = 5;
+    private static final String TAG_CONTAINERS = "containers";
 
     /** 每枚芯片除特殊规则与根兜底外的用户规则上限。 */
     public static final int MAX_RULES = 16;
@@ -88,6 +89,30 @@ public final class PathRuleStore extends SavedData {
         }
     }
 
+    /** 一个独立规则容器：芯片工作区、某张储存卡或某块槽位磁盘。 */
+    private static final class ContainerRules {
+        private boolean chip;
+        private boolean initialized;
+        private String initMode = "";
+        private boolean specialUseAutoCategorizationFolder;
+        private boolean automatic;
+        private boolean autoCreateFolders = true;
+        private int revision;
+        private int sequence;
+        private List<PathRule> rules = List.of();
+    }
+
+    /** 下发给客户端的完整容器快照。 */
+    public record ContainerState(String key, boolean chip, boolean initialized, String initMode,
+                                 boolean specialUseAutoCategorizationFolder, boolean automatic,
+                                 boolean autoCreateFolders, int revision, List<PathRule> rules) {
+        public ContainerState {
+            key = key == null ? "" : key;
+            initMode = initMode == null ? "" : initMode;
+            rules = rules == null ? List.of() : List.copyOf(rules);
+        }
+    }
+
     private static final class ChipRules {
         private boolean initialized;
         private String initMode = "";
@@ -109,6 +134,7 @@ public final class PathRuleStore extends SavedData {
     }
 
     private final Map<UUID, ChipRules> chips = new HashMap<>();
+    private final Map<String, ContainerRules> containers = new HashMap<>();
     private final Map<UUID, LegacyRules> legacy = new HashMap<>();
 
     public static PathRuleStore get(net.minecraft.server.MinecraftServer server) {
@@ -156,6 +182,34 @@ public final class PathRuleStore extends SavedData {
         return new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, DiskFolder.ROOT_ID,
                 SPECIAL_PRIORITY, enabled, new PathRuleSpecial(mode, useAutoCategorizationFolder),
                 List.of(), disk);
+    }
+
+    /** 可移植根兜底规则：目标只保存相对执行磁盘根的名称链。 */
+    public static PathRule portableRootRule(List<String> path) {
+        List<String> safe = PathRulePath.sanitize(path);
+        if (safe == null) {
+            safe = List.of();
+        }
+        return new PathRule(PathRule.ROOT_ID, ROOT_TEMPLATE, PathRulePath.canonical(safe),
+                ROOT_PRIORITY, true, null, safe, "");
+    }
+
+    /** 可移植特殊规则：分类树固定相对执行磁盘根。 */
+    public static PathRule portableSpecialRule(String mode, boolean enabled,
+                                               boolean useAutoCategorizationFolder) {
+        return new PathRule(PathRule.SPECIAL_ID, SPECIAL_TEMPLATE, "/", SPECIAL_PRIORITY, enabled,
+                new PathRuleSpecial(mode, useAutoCategorizationFolder), List.of(), "");
+    }
+
+    /** 可移植普通规则。 */
+    public static PathRule portableUserRule(String id, PathRuleTemplate template, List<String> path,
+                                            int priority, boolean enabled) {
+        List<String> safe = PathRulePath.sanitize(path);
+        if (safe == null) {
+            safe = List.of();
+        }
+        return new PathRule(id, template, PathRulePath.canonical(safe), priority, enabled, null,
+                safe, "");
     }
 
     public static PathRule specialRule(PathRuleSpecial special, boolean enabled) {
@@ -317,6 +371,315 @@ public final class PathRuleStore extends SavedData {
             setDirty();
         }
         return changed;
+    }
+
+    // ---------------------------------------------------------------- 独立规则容器
+
+    /** 读取容器快照；旧芯片数据在没有新容器时按可移植路径迁移一次。 */
+    public ContainerState containerState(String key) {
+        RuleContainerKey.Parsed parsed = RuleContainerKey.parse(key);
+        if (parsed == null) {
+            return emptyContainerState(key, false);
+        }
+        ContainerRules container = containers.get(parsed.key());
+        if (container == null && parsed.kind() == RuleContainerKey.Kind.CHIP) {
+            migrateChipContainer(parsed.key(), null);
+            container = containers.get(parsed.key());
+        }
+        if (container == null) {
+            return emptyContainerState(parsed.key(), parsed.kind() != RuleContainerKey.Kind.CHIP);
+        }
+        return new ContainerState(parsed.key(), container.chip, container.initialized,
+                container.initMode, container.specialUseAutoCategorizationFolder,
+                container.automatic, container.autoCreateFolders, container.revision,
+                container.rules);
+    }
+
+    public boolean hasContainer(String key) {
+        RuleContainerKey.Parsed parsed = RuleContainerKey.parse(key);
+        return parsed != null && containers.containsKey(parsed.key());
+    }
+
+    public int containerRevision(String key) {
+        return containerState(key).revision();
+    }
+
+    public List<PathRule> containerRules(String key) {
+        return containerState(key).rules();
+    }
+
+    public boolean containerAutomatic(String key) {
+        return containerState(key).automatic();
+    }
+
+    public boolean containerAutoCreateFolders(String key) {
+        return containerState(key).autoCreateFolders();
+    }
+
+    public boolean containerInitialized(String key) {
+        return containerState(key).initialized();
+    }
+
+    /** 初始化芯片容器；磁盘容器不需要初始化，重复调用幂等。 */
+    public boolean initializeContainer(String key, String mode, boolean useAutoCategorizationFolder) {
+        RuleContainerKey.Parsed parsed = RuleContainerKey.parse(key);
+        if (parsed == null || parsed.kind() != RuleContainerKey.Kind.CHIP
+                || !PathRuleSpecial.isValid(mode)) {
+            return false;
+        }
+        ContainerRules container = containers.computeIfAbsent(parsed.key(), ignored -> newContainer(true));
+        if (container.initialized) {
+            return true;
+        }
+        container.initialized = true;
+        container.initMode = PathRuleSpecial.normalize(mode);
+        container.specialUseAutoCategorizationFolder = useAutoCategorizationFolder;
+        container.rules = List.of(portableSpecialRule(container.initMode, true,
+                useAutoCategorizationFolder), portableRootRule(List.of()));
+        container.revision = bump(container.revision);
+        setDirty();
+        return true;
+    }
+
+    /**
+     * 保存任意容器的整份规则集。
+     *
+     * <p>{@code sourceKey} 与 {@code targetKey} 不同表示跨容器另存：目标容器重新分配全部
+     * 用户规则 id，绝不会复用源容器 id；相同时才按目标容器的已知 id 严格校验。目标 revision
+     * 独立校验，源 revision 不参与目标提交。
+     */
+    public boolean saveContainer(String targetKey, String sourceKey, int baseRevision,
+                                 boolean enabled, boolean autoCreateFolders, List<String> rootPath,
+                                 boolean specialEnabled, String specialMode, Boolean specialAutoCategorization,
+                                 List<PathRule> incoming) {
+        RuleContainerKey.Parsed target = RuleContainerKey.parse(targetKey);
+        RuleContainerKey.Parsed source = RuleContainerKey.parse(sourceKey);
+        if (target == null || source == null || incoming == null) {
+            return false;
+        }
+        String targetId = target.key();
+        boolean existed = containers.containsKey(targetId);
+        ContainerRules container = containers.computeIfAbsent(targetId,
+                ignored -> newContainer(target.kind() == RuleContainerKey.Kind.CHIP));
+        if (container.chip && !container.initialized) {
+            // 空白芯片必须走初始化流程；不能借另存把未初始化的芯片变成已初始化。
+            if (!existed) {
+                containers.remove(targetId);
+            }
+            return false;
+        }
+        if (baseRevision != container.revision) {
+            if (!existed) {
+                containers.remove(targetId);
+            }
+            return false;
+        }
+        boolean sameContainer = targetId.equals(source.key());
+        Set<String> known = sameContainer ? knownPortableIds(container) : Set.of();
+        List<PathRule> accepted = validatePortableRules(incoming, known, sameContainer);
+        if (accepted == null) {
+            if (!existed) {
+                containers.remove(targetId);
+            }
+            return false;
+        }
+        List<String> safeRoot = PathRulePath.sanitize(rootPath);
+        if (safeRoot == null) {
+            if (!existed) {
+                containers.remove(targetId);
+            }
+            return false;
+        }
+        List<PathRule> assigned = new ArrayList<>(accepted.size());
+        for (PathRule rule : accepted) {
+            String id;
+            if (sameContainer && !rule.id().isBlank()) {
+                id = rule.id();
+            } else {
+                id = nextPortableId(container, knownPortableIds(container));
+            }
+            assigned.add(portableUserRule(id, rule.template(), rule.destinationPath(),
+                    rule.priority(), rule.enabled()));
+        }
+        assigned.sort(Comparator.comparingInt(PathRule::priority).reversed());
+        PathRule existingSpecial = specialOf(container.rules);
+        String requestedMode = specialMode == null ? "" : PathRuleSpecial.normalize(specialMode);
+        if (specialMode != null && !specialMode.isBlank() && requestedMode.isEmpty()) {
+            if (!existed) {
+                containers.remove(targetId);
+            }
+            return false;
+        }
+        String mode = !requestedMode.isEmpty() ? requestedMode
+                : existingSpecial != null && existingSpecial.special() != null
+                        ? existingSpecial.special().mode() : container.initMode;
+        boolean specialAuto = specialAutoCategorization != null
+                ? specialAutoCategorization
+                : existingSpecial != null && existingSpecial.special() != null
+                        ? existingSpecial.special().useAutoCategorizationFolder()
+                        : container.specialUseAutoCategorizationFolder;
+        List<PathRule> rebuilt = new ArrayList<>(assigned.size() + 2);
+        rebuilt.addAll(assigned);
+        if (!mode.isEmpty()) {
+            rebuilt.add(portableSpecialRule(mode, specialEnabled, specialAuto));
+        }
+        rebuilt.add(portableRootRule(safeRoot));
+        if (!fitsBudget(rebuilt)) {
+            if (!existed) {
+                containers.remove(targetId);
+            }
+            return false;
+        }
+        container.chip = target.kind() == RuleContainerKey.Kind.CHIP;
+        container.initialized = true;
+        container.initMode = mode;
+        container.specialUseAutoCategorizationFolder = specialAuto;
+        container.automatic = enabled;
+        container.autoCreateFolders = autoCreateFolders;
+        container.rules = List.copyOf(rebuilt);
+        container.revision = existed ? bump(container.revision) : 1;
+        setDirty();
+        return true;
+    }
+
+    /** 从旧芯片数据迁移出容器；有磁盘可用时先补齐旧 folderId 对应的名称链。 */
+    public boolean migrateChipContainer(String key, Function<String, PlayerDisk> disks) {
+        RuleContainerKey.Parsed parsed = RuleContainerKey.parse(key);
+        if (parsed == null || parsed.kind() != RuleContainerKey.Kind.CHIP
+                || containers.containsKey(parsed.key())) {
+            return false;
+        }
+        ChipRules chip = chips.get(parsed.uuid());
+        if (chip == null) {
+            return false;
+        }
+        if (disks != null) {
+            fillPaths(parsed.uuid(), disks);
+        }
+        containers.put(parsed.key(), portableFromChip(chip));
+        setDirty();
+        return true;
+    }
+
+    /** 把旧 v4 芯片规则转换为可移植规则；无法证明名称链的非根目标会被禁用，绝不静默改成根。 */
+    private static ContainerRules portableFromChip(ChipRules chip) {
+        ContainerRules container = newContainer(true);
+        container.initialized = chip.initialized;
+        container.initMode = chip.initMode;
+        container.specialUseAutoCategorizationFolder = chip.specialUseAutoCategorizationFolder;
+        container.automatic = chip.automatic;
+        container.autoCreateFolders = chip.autoCreateFolders;
+        container.revision = chip.revision;
+        container.sequence = chip.sequence;
+        List<PathRule> portable = new ArrayList<>();
+        PathRule oldRoot = rootOf(chip.rules);
+        List<String> rootPath = PathRulePath.sanitize(oldRoot.destinationPath());
+        if (rootPath == null) {
+            rootPath = List.of();
+        }
+        if (rootPath.isEmpty() && !isRootDestination(oldRoot.destination())) {
+            // 旧目标只有 folderId、没有名称链：无法安全迁移，关闭自动整理让玩家先确认。
+            container.automatic = false;
+        }
+        for (PathRule rule : userRules(chip.rules)) {
+            List<String> path = PathRulePath.sanitize(rule.destinationPath());
+            boolean enabled = rule.enabled();
+            if (path == null || (path.isEmpty() && !isRootDestination(rule.destination()))) {
+                path = List.of();
+                enabled = false;
+            }
+            portable.add(portableUserRule(rule.id(), rule.template(), path,
+                    rule.priority(), enabled));
+        }
+        portable.add(portableRootRule(rootPath));
+        PathRule special = specialOf(chip.rules);
+        if (special != null && special.special() != null) {
+            portable.add(portableSpecialRule(special.special().mode(), special.enabled(),
+                    special.special().useAutoCategorizationFolder()));
+            container.initMode = special.special().mode();
+            container.specialUseAutoCategorizationFolder =
+                    special.special().useAutoCategorizationFolder();
+        } else if (container.initialized && !container.initMode.isEmpty()) {
+            portable.add(portableSpecialRule(container.initMode, true,
+                    container.specialUseAutoCategorizationFolder));
+        }
+        container.rules = List.copyOf(portable);
+        return container;
+    }
+
+    private static boolean isRootDestination(String destination) {
+        return destination == null || destination.isBlank()
+                || DiskFolder.ROOT_ID.equals(destination) || "/".equals(destination);
+    }
+
+    private static ContainerRules newContainer(boolean chip) {
+        ContainerRules container = new ContainerRules();
+        container.chip = chip;
+        container.initialized = !chip;
+        container.rules = List.of(portableRootRule(List.of()));
+        return container;
+    }
+
+    private static ContainerState emptyContainerState(String key, boolean initialized) {
+        return new ContainerState(key, !initialized, initialized, "", false, false, true, 0,
+                List.of(portableRootRule(List.of())));
+    }
+
+    private static List<PathRule> validatePortableRules(List<PathRule> incoming, Set<String> known,
+                                                       boolean requireKnownIds) {
+        if (incoming.size() > MAX_RULES) {
+            return null;
+        }
+        List<PathRule> accepted = new ArrayList<>(incoming.size());
+        Set<String> seen = new HashSet<>();
+        for (PathRule rule : incoming) {
+            if (rule == null || rule.template() == null || rule.isRoot() || rule.isSpecial()) {
+                return null;
+            }
+            PathRuleTemplate template = rule.template();
+            if (template.name.isBlank() || !template.hasCondition()
+                    || template.encode().length() > MAX_ENCODED_TEMPLATE
+                    || rule.priority() < -MAX_PRIORITY || rule.priority() > MAX_PRIORITY) {
+                return null;
+            }
+            List<String> path = PathRulePath.sanitize(rule.destinationPath());
+            if (path == null) {
+                return null;
+            }
+            String id = rule.id() == null ? "" : rule.id().trim();
+            if (!id.isEmpty()) {
+                if (!id.matches(PathRule.ID_PATTERN) || PathRule.ROOT_ID.equals(id)
+                        || PathRule.SPECIAL_ID.equals(id) || !seen.add(id)) {
+                    return null;
+                }
+                if (requireKnownIds && !known.contains(id)) {
+                    return null;
+                }
+            }
+            accepted.add(portableUserRule(id, template, path, rule.priority(), rule.enabled()));
+        }
+        return accepted;
+    }
+
+    private static Set<String> knownPortableIds(ContainerRules container) {
+        Set<String> ids = new HashSet<>();
+        for (PathRule rule : container.rules) {
+            if (rule != null && !rule.isRoot() && !rule.isSpecial() && !rule.id().isBlank()) {
+                ids.add(rule.id());
+            }
+        }
+        return ids;
+    }
+
+    private static String nextPortableId(ContainerRules container, Set<String> known) {
+        int sequence = container.sequence;
+        String id;
+        do {
+            sequence++;
+            id = "r" + sequence;
+        } while ((known.contains(id) || PathRule.SPECIAL_ID.equals(id)) && sequence < MAX_REVISION);
+        container.sequence = sequence;
+        return id;
     }
 
     // ---------------------------------------------------------------- 保存
@@ -803,6 +1166,36 @@ public final class PathRuleStore extends SavedData {
             all.put(chipId.toString(), chipTag);
         }
         tag.put(TAG_CHIPS, all);
+        CompoundTag containerTags = new CompoundTag();
+        for (Map.Entry<String, ContainerRules> entry : containers.entrySet()) {
+            ContainerRules container = entry.getValue();
+            CompoundTag item = new CompoundTag();
+            item.putBoolean("chip", container.chip);
+            item.putBoolean("initialized", container.initialized);
+            item.putString("initMode", container.initMode);
+            item.putBoolean("specialAutoCategorization", container.specialUseAutoCategorizationFolder);
+            item.putBoolean("automatic", container.automatic);
+            item.putBoolean("autoCreate", container.autoCreateFolders);
+            item.putInt("revision", container.revision);
+            item.putInt("sequence", container.sequence);
+            int count = Math.min(MAX_RULES + 2, container.rules.size());
+            item.putInt("count", count);
+            for (int i = 0; i < count; i++) {
+                PathRule rule = container.rules.get(i);
+                CompoundTag value = new CompoundTag();
+                value.putString("id", rule.id());
+                value.putBoolean("enabled", rule.enabled());
+                value.putString("path", PathRulePath.encode(rule.destinationPath()));
+                value.putString("template", rule.template().encode());
+                value.putInt("priority", rule.priority());
+                if (rule.isSpecial()) {
+                    value.putString("special", rule.special().encode());
+                }
+                item.put("r" + i, value);
+            }
+            containerTags.put(entry.getKey(), item);
+        }
+        tag.put(TAG_CONTAINERS, containerTags);
         tag.put(TAG_LEGACY_PLAYERS, saveLegacy());
         return tag;
     }
@@ -847,6 +1240,17 @@ public final class PathRuleStore extends SavedData {
                 // 单枚芯片坏数据只丢弃该芯片，不拖垮整个世界存档。
             }
         }
+        CompoundTag containerTags = tag.getCompound(TAG_CONTAINERS);
+        for (String key : containerTags.getAllKeys()) {
+            if (RuleContainerKey.parse(key) == null) {
+                continue;
+            }
+            try {
+                store.containers.put(key, loadContainer(containerTags.getCompound(key)));
+            } catch (RuntimeException ignored) {
+                // 单个容器坏数据只丢弃该容器。
+            }
+        }
         CompoundTag legacyTags = tag.getCompound(TAG_LEGACY_PLAYERS);
         for (String key : legacyTags.getAllKeys()) {
             UUID playerId = parseUuid(key);
@@ -862,8 +1266,83 @@ public final class PathRuleStore extends SavedData {
         return store;
     }
 
-    private static ChipRules loadChip(CompoundTag tag) {
-        ChipRules chip = new ChipRules();
+    private static ContainerRules loadContainer(CompoundTag tag) {
+        ContainerRules container = new ContainerRules();
+        container.chip = tag.getBoolean("chip");
+        container.initialized = tag.getBoolean("initialized");
+        container.initMode = PathRuleSpecial.normalize(tag.getString("initMode"));
+        container.specialUseAutoCategorizationFolder = tag.getBoolean("specialAutoCategorization");
+        container.automatic = tag.getBoolean("automatic");
+        container.autoCreateFolders = !tag.contains("autoCreate") || tag.getBoolean("autoCreate");
+        container.revision = clampRevision(tag.getInt("revision"));
+        container.sequence = Math.max(0, tag.getInt("sequence"));
+        int count = Math.min(MAX_RULES + 2, Math.max(0, tag.getInt("count")));
+        List<PathRule> rules = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < count; i++) {
+            CompoundTag item = tag.getCompound("r" + i);
+            String id = item.getString("id");
+            List<String> path = PathRulePath.decode(item.getString("path"));
+            if (path == null) {
+                continue;
+            }
+            PathRuleSpecial special = PathRuleSpecial.decode(item.getString("special"));
+            if (special != null) {
+                if (!PathRule.SPECIAL_ID.equals(id) || !PathRuleSpecial.isValid(special.mode())) {
+                    continue;
+                }
+                rules.add(portableSpecialRule(special.mode(), item.getBoolean("enabled"),
+                        special.useAutoCategorizationFolder()));
+                continue;
+            }
+            if (PathRule.ROOT_ID.equals(id)) {
+                rules.add(portableRootRule(path));
+                continue;
+            }
+            PathRuleTemplate template = PathRuleTemplate.decode(item.getString("template"));
+            if (template == null || !template.hasCondition() || template.name.isBlank()
+                    || template.encode().length() > MAX_ENCODED_TEMPLATE) {
+                continue;
+            }
+            int priority = item.getInt("priority");
+            if (id.isBlank() || !id.matches(PathRule.ID_PATTERN) || PathRule.SPECIAL_ID.equals(id)
+                    || !seen.add(id) || priority < -MAX_PRIORITY || priority > MAX_PRIORITY) {
+                continue;
+            }
+            if (id.matches("r\\d+")) {
+                try {
+                    container.sequence = Math.max(container.sequence, Integer.parseInt(id.substring(1)));
+                } catch (NumberFormatException ignored) {
+                    // 超长 id 不会走到这里；保留当前序号即可。
+                }
+            }
+            rules.add(portableUserRule(id, template, path, priority,
+                    !item.contains("enabled") || item.getBoolean("enabled")));
+        }
+        List<PathRule> users = new ArrayList<>();
+        PathRule root = null;
+        PathRule special = null;
+        for (PathRule rule : rules) {
+            if (rule.isRoot()) {
+                root = rule;
+            } else if (rule.isSpecial()) {
+                special = rule;
+            } else {
+                users.add(rule);
+            }
+        }
+        users.sort(Comparator.comparingInt(PathRule::priority).reversed());
+        List<PathRule> ordered = new ArrayList<>(users.size() + 2);
+        ordered.addAll(users);
+        if (special != null) {
+            ordered.add(special);
+        }
+        ordered.add(root == null ? portableRootRule(List.of()) : root);
+        container.rules = List.copyOf(ordered);
+        return container;
+    }
+
+    private static ChipRules loadChip(CompoundTag tag) {        ChipRules chip = new ChipRules();
         chip.initialized = tag.getBoolean("initialized");
         chip.initMode = PathRuleSpecial.normalize(tag.getString("initMode"));
         // 旧存档没有这个键：默认 false，保持“分类树直接在磁盘根”的既有行为。

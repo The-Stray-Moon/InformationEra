@@ -31,7 +31,7 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                               String messageKey, String messageArg,
                               String withdrawTicket, int withdrawAliasCount, String withdrawRequestId,
                               String backpacks, String crossTicket, String crossPlan,
-                              String crossRequestId)
+                              String crossRequestId, String ruleContainers, String ruleContainer)
         implements INetworkPacket<DiskStatePacket> {
 
     public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
@@ -89,7 +89,29 @@ public record DiskStatePacket(String payload, String device, String pathRules, S
                 backpacks == null ? "" : backpacks,
                 crossTicket == null ? "" : crossTicket,
                 crossPlan == null ? "" : crossPlan,
-                crossRequestId == null ? "" : crossRequestId);
+                crossRequestId == null ? "" : crossRequestId,
+                "", "");
+    }
+
+    public static DiskStatePacket of(String payload, String device, String pathRules, UUID chipId,
+                                     boolean chipInitialized, String chipInitMode,
+                                     boolean automaticRules, boolean autoCreateFolders,
+                                     int rulesRevision, boolean ok, String messageKey, String messageArg,
+                                     String withdrawTicket, int withdrawAliasCount,
+                                     String withdrawRequestId, String backpacks,
+                                     String crossTicket, String crossPlan, String crossRequestId,
+                                     String ruleContainers, String ruleContainer) {
+        DiskStatePacket base = of(payload, device, pathRules, chipId, chipInitialized, chipInitMode,
+                automaticRules, autoCreateFolders, rulesRevision, ok, messageKey, messageArg,
+                withdrawTicket, withdrawAliasCount, withdrawRequestId, backpacks,
+                crossTicket, crossPlan, crossRequestId);
+        return new DiskStatePacket(base.payload(), base.device(), base.pathRules(), base.chipId(),
+                base.chipInitialized(), base.chipInitMode(), base.automaticRules(),
+                base.autoCreateFolders(), base.rulesRevision(), base.ok(), base.messageKey(),
+                base.messageArg(), base.withdrawTicket(), base.withdrawAliasCount(),
+                base.withdrawRequestId(), base.backpacks(), base.crossTicket(), base.crossPlan(),
+                base.crossRequestId(), ruleContainers == null ? "" : ruleContainers,
+                ruleContainer == null ? "" : ruleContainer);
     }
 
     @Override

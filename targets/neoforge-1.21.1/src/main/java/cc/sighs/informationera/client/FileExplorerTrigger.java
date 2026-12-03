@@ -442,10 +442,11 @@ public final class FileExplorerTrigger {
         boolean hasReactor = inGameScreen && DiskAccess.canConvert(mc.player);
         boolean hasDrive = inGameScreen && DiskStateHandler.hasAnyDrive();
         boolean hasChip = inGameScreen && DiskStateHandler.pathRuleChipInserted();
+        boolean hasRuleContainer = hasChip || hasDrive;
         startButton.setInlineStyleProperty("display", hasReactor ? "flex" : "none");
         explorerButton.setInlineStyleProperty("display", hasDrive ? "flex" : "none");
         if (rulesButton != null) {
-            rulesButton.setInlineStyleProperty("display", hasChip ? "flex" : "none");
+            rulesButton.setInlineStyleProperty("display", hasRuleContainer ? "flex" : "none");
             String rulesLabel = FileExplorerText.t("informationera.rules.window_title");
             rulesButton.setAttribute("aria-label", rulesLabel);
             rulesButton.setAttribute("title", rulesLabel);
@@ -459,7 +460,7 @@ public final class FileExplorerTrigger {
         if (!inGameScreen) {
             SettingsWindowController.close();
         }
-        if (!hasChip && PathRulesController.isOpen()) PathRulesController.close();
+        if (!hasRuleContainer && PathRulesController.isOpen()) PathRulesController.close();
         if (!hasChip || !inGameScreen) {
             PathRuleChipInitPrompt.reset();
         }

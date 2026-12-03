@@ -153,4 +153,46 @@ public final class PathRulePath {
     public static String joinForDisplay(List<String> path) {
         return path == null ? "" : String.join(" / ", path);
     }
+
+    /** 可移植的规范路径：根为 {@code /}，其余为 {@code /名称/名称}。 */
+    public static String canonical(List<String> path) {
+        List<String> safe = sanitize(path);
+        if (safe == null || safe.isEmpty()) {
+            return "/";
+        }
+        return "/" + String.join("/", safe);
+    }
+
+    /**
+     * 解析可移植路径；必须是规范形式或带前导斜杠的相对名称链。
+     * 空串/根返回空列表，非法分段、尾随斜杠、重复斜杠或超深返回 null。
+     */
+    public static List<String> parseCanonical(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.isEmpty() || "/".equals(value)) {
+            return List.of();
+        }
+        if (value.startsWith("/")) {
+            value = value.substring(1);
+        }
+        if (value.isEmpty() || value.endsWith("/") || value.contains("//")) {
+            return null;
+        }
+        String[] parts = value.split("/", -1);
+        if (parts.length > MAX_SEGMENTS) {
+            return null;
+        }
+        List<String> out = new ArrayList<>(parts.length);
+        for (String part : parts) {
+            String segment = sanitizeSegment(part);
+            if (segment == null) {
+                return null;
+            }
+            out.add(segment);
+        }
+        return List.copyOf(out);
+    }
 }

@@ -4,6 +4,7 @@ import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.server.PathRule;
 import cc.sighs.informationera.server.PathRulePath;
 import cc.sighs.informationera.server.PathRuleSpecial;
+import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PathRuleTemplate;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -253,5 +255,37 @@ class PathRuleRequestTest {
                     new PathRuleTemplate("Auto", "*", Set.of(), Set.of(), Set.of(), Set.of(), false, false),
                     "r_root", -10000, true, new PathRuleSpecial(PathRuleSpecial.TAG), List.of());
         }
+    }
+
+    @Test
+    void containerRequestKeepsSourceAndTargetIndependentAndUsesPortablePaths() {
+        List<PathRule> rules = List.of(PathRuleStore.portableUserRule("r1",
+                new PathRuleTemplate("Ores", "iron", Set.of(), Set.of(), Set.of(), Set.of(), false, false),
+                List.of("材料", "Ores"), 10, true));
+        List<String> args = PathRuleRequest.encodeContainer("chip:" + CHIP, "disk:bp:" + UUID.randomUUID(),
+                true, false, 7, 3, List.of("材料"), true, PathRuleSpecial.MOD, false, rules);
+        PathRuleRequest.Parsed5 parsed = PathRuleRequest.decodeContainer(args);
+        assertNotNull(parsed);
+        assertEquals("chip:" + CHIP, parsed.sourceKey());
+        assertEquals(true, parsed.enabled());
+        assertEquals(7, parsed.revision());
+        assertEquals(3, parsed.sourceRevision());
+        assertEquals(List.of("材料"), parsed.rootPath());
+        assertEquals(1, parsed.rules().size());
+        assertEquals("/材料/Ores", parsed.rules().get(0).destination());
+        assertEquals(List.of("材料", "Ores"), parsed.rules().get(0).destinationPath());
+        assertTrue(parsed.rules().get(0).isPortable());
+    }
+
+    @Test
+    void malformedContainerRequestIsRejected() {
+        List<String> args = PathRuleRequest.encodeContainer("chip:" + CHIP, "chip:" + CHIP,
+                true, true, 0, 0, List.of(), false, "", false, List.of());
+        List<String> bad = new ArrayList<>(args);
+        bad.set(7, "Li4"); // ".."
+        assertNull(PathRuleRequest.decodeContainer(bad));
+        List<String> wrongCount = new ArrayList<>(args);
+        wrongCount.set(11, "2");
+        assertNull(PathRuleRequest.decodeContainer(wrongCount));
     }
 }

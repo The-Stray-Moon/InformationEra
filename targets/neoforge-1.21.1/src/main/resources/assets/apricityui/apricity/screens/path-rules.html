@@ -53,13 +53,13 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20,10 15,10 15,5"/><path d="M20 10a8 8 0 1 0-2.3 5.7"/></svg><span id="pr-redo-label"></span>
                 </button>
                 <span class="fe-cmd-sep toolbar-separator"></span>
-                <button class="fe-cmd-btn button button-normal button-small" id="pr-reload" type="button">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,10 9,10 9,5"/><path d="M4 10a8 8 0 1 1 2.3 5.7"/></svg><span id="pr-reload-label"></span>
-                </button>
             </div>
             <div class="pr-toolbar-actions">
-                <button class="fe-cmd-btn button button-normal button-small pr-primary" id="pr-save" type="button">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><rect x="8" y="13" width="8" height="8"/></svg><span id="pr-save-label"></span>
+                <button class="fe-cmd-btn button button-normal button-small" id="pr-open" type="button">
+                    <span id="pr-open-label"></span>
+                </button>
+                <button class="fe-cmd-btn button button-normal button-small pr-primary" id="pr-save-as" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><rect x="8" y="13" width="8" height="8"/></svg><span id="pr-save-as-label"></span>
                 </button>
                 <button class="fe-cmd-btn button button-normal button-small" id="pr-cancel" type="button">
                     <span id="pr-cancel-label"></span>
@@ -177,6 +177,29 @@
             <button class="fe-conflict-btn button button-normal button-small" id="pr-folder-cancel" type="button">取消</button>
             <button class="fe-conflict-btn button button-normal button-small" id="pr-folder-ok" type="button">选择</button>
         </div>
+    </div>
+
+    <div class="pr-container-overlay modal-backdrop" id="pr-container-overlay" style="display:none;">
+        <section class="modal pr-container-dialog" id="pr-container-dialog" role="dialog" aria-modal="true" aria-labelledby="pr-container-title" style="display:none;">
+            <header class="modal-header"><div class="modal-title" id="pr-container-title"></div></header>
+            <div class="modal-body pr-container-body">
+                <div class="pr-container-list" id="pr-container-list" role="listbox"></div>
+            </div>
+            <footer class="modal-footer">
+                <button class="button button-normal button-small" id="pr-container-cancel" type="button"></button>
+                <button class="button button-primary button-small" id="pr-container-confirm" type="button"></button>
+            </footer>
+        </section>
+    </div>
+    <div class="pr-confirm-overlay modal-backdrop" id="pr-confirm-overlay" style="display:none;">
+        <section class="modal pr-confirm-dialog" id="pr-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="pr-confirm-title" style="display:none;">
+            <header class="modal-header"><div class="modal-title" id="pr-confirm-title"></div></header>
+            <div class="modal-body"><div class="pr-confirm-message" id="pr-confirm-message"></div></div>
+            <footer class="modal-footer">
+                <button class="button button-normal button-small" id="pr-confirm-cancel" type="button"></button>
+                <button class="button button-primary button-small" id="pr-confirm-ok" type="button"></button>
+            </footer>
+        </section>
     </div>
 
     <div class="pr-init-overlay modal-backdrop" id="pr-init-overlay"></div>

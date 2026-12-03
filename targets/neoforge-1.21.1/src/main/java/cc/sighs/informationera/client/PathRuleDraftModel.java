@@ -3,6 +3,7 @@ package cc.sighs.informationera.client;
 import cc.sighs.informationera.api.disk.DiskId;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.server.PathRule;
+import cc.sighs.informationera.server.PathRulePath;
 import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PathRuleTemplate;
@@ -50,8 +51,16 @@ final class PathRuleDraftModel {
              int priority, boolean enabled, String diskId) {
             this.id = id == null ? "" : id;
             this.template = template;
-            this.destination = normalizeDestination(destination);
-            this.destinationPath = destinationPath == null ? List.of() : List.copyOf(destinationPath);
+            List<String> path = destinationPath == null ? List.of() : List.copyOf(destinationPath);
+            if (path.isEmpty() && destination != null && !destination.isBlank()
+                    && !"/".equals(destination.trim())) {
+                List<String> parsed = PathRulePath.parseCanonical(destination);
+                if (parsed != null && !parsed.isEmpty()) {
+                    path = parsed;
+                }
+            }
+            this.destination = path.isEmpty() ? "/" : PathRulePath.canonical(path);
+            this.destinationPath = path;
             this.priority = priority;
             this.enabled = enabled;
             this.diskId = normalizeDiskId(diskId);
@@ -73,6 +82,10 @@ final class PathRuleDraftModel {
     }
 
     private final List<Rule> rules = new ArrayList<>();
+    private boolean loaded;
+    private String sourceKey = "";
+    private String sourceKind = "";
+    private String sourceName = "";
     private UUID chipId;
     private boolean initialized;
     private String initMode = "";
@@ -82,6 +95,7 @@ final class PathRuleDraftModel {
     private boolean automatic;
     private boolean autoCreateFolders = true;
     private boolean specialEnabled = true;
+    private boolean specialPresent;
     private boolean specialUseAutoCategorizationFolder;
     private String specialDiskId = DiskId.CARD.wire();
     private int revision;
@@ -89,11 +103,26 @@ final class PathRuleDraftModel {
     private final Deque<Snapshot> undoStack = new ArrayDeque<>();
     private final Deque<Snapshot> redoStack = new ArrayDeque<>();
 
+    PathRuleDraftModel() {
+        resetBlank();
+    }
+
     // ------------------------------------------------------------ 加载与同步
 
     void load(UUID chipId, boolean initialized, String initMode, boolean automatic, boolean autoCreateFolders,
               int revision, String rootDestination, List<PathRule> serverRules) {
+        load("", "", "", chipId, initialized, initMode, automatic, autoCreateFolders, revision,
+                rootDestination, serverRules);
+    }
+
+    void load(String sourceKey, String sourceKind, String sourceName, UUID chipId,
+              boolean initialized, String initMode, boolean automatic, boolean autoCreateFolders,
+              int revision, String rootDestination, List<PathRule> serverRules) {
         rules.clear();
+        this.loaded = true;
+        this.sourceKey = sourceKey == null ? "" : sourceKey;
+        this.sourceKind = sourceKind == null ? "" : sourceKind;
+        this.sourceName = sourceName == null ? "" : sourceName;
         this.chipId = chipId;
         this.initialized = initialized;
         String mode = PathRuleSpecial.normalize(initMode);
@@ -101,20 +130,23 @@ final class PathRuleDraftModel {
         List<String> rootPath = List.of();
         String rootDisk = DiskId.CARD.wire();
         String specialDisk = DiskId.CARD.wire();
-        boolean special = true;
+        boolean special = false;
         boolean specialAutoFolder = false;
+        this.specialEnabled = true;
         for (PathRule rule : serverRules == null ? List.<PathRule>of() : serverRules) {
             if (rule == null) {
                 continue;
             }
             if (rule.isRoot()) {
-                root = rule.destination();
-                rootPath = rule.destinationPath();
+                rootPath = portablePath(rule);
+                root = PathRulePath.canonical(rootPath);
                 rootDisk = rule.diskId();
                 continue;
             }
             if (rule.isSpecial()) {
-                special = rule.enabled();
+                special = true;
+                this.specialPresent = true;
+                specialEnabled = rule.enabled();
                 specialDisk = rule.diskId();
                 if (rule.special() != null) {
                     // 特殊规则自身携带的分类方式/基准优先于状态包里的初始化摘要。
@@ -123,13 +155,15 @@ final class PathRuleDraftModel {
                 }
                 continue;
             }
-            rules.add(new Rule(rule.id(), clientTemplate(rule.template()), rule.destination(),
-                    rule.destinationPath(), rule.priority(), rule.enabled(), rule.diskId()));
+            List<String> path = portablePath(rule);
+            rules.add(new Rule(rule.id(), clientTemplate(rule.template()),
+                    PathRulePath.canonical(path), path, rule.priority(), rule.enabled(),
+                    rule.diskId()));
         }
         this.initMode = mode;
         this.automatic = automatic;
         this.autoCreateFolders = autoCreateFolders;
-        this.specialEnabled = special;
+        this.specialPresent = special;
         this.specialUseAutoCategorizationFolder = specialAutoFolder;
         this.specialDiskId = normalizeDiskId(specialDisk);
         this.revision = Math.max(0, revision);
@@ -155,22 +189,30 @@ final class PathRuleDraftModel {
     Sync serverState(UUID chipId, boolean initialized, String initMode, boolean automatic,
                      boolean autoCreateFolders, int revision, String rootDestination,
                      List<PathRule> serverRules, boolean accepted) {
-        if (!Objects.equals(chipId, this.chipId)) {
-            load(chipId, initialized, initMode, automatic, autoCreateFolders, revision,
-                    rootDestination, serverRules);
+        return serverState(sourceKey.isEmpty() ? "" : sourceKey, chipId, initialized, initMode,
+                automatic, autoCreateFolders, revision, rootDestination, serverRules, accepted);
+    }
+
+    Sync serverState(String sourceKey, UUID chipId, boolean initialized, String initMode,
+                     boolean automatic, boolean autoCreateFolders, int revision,
+                     String rootDestination, List<PathRule> serverRules, boolean accepted) {
+        if (!Objects.equals(chipId, this.chipId)
+                || (!sourceKey.isEmpty() && !sourceKey.equals(this.sourceKey))) {
+            load(sourceKey, sourceKind, sourceName, chipId, initialized, initMode, automatic,
+                    autoCreateFolders, revision, rootDestination, serverRules);
             return Sync.RELOADED;
         }
         String incoming = signature(initialized, initMode, automatic, autoCreateFolders,
-                rootDisk(serverRules), rootDestination, specialDisk(serverRules),
+                rootPath(serverRules), specialPresent,
                 specialUseAutoCategorizationFolder(serverRules), serverRules);
         if (accepted && incoming.equals(currentSignature())) {
-            load(chipId, initialized, initMode, automatic, autoCreateFolders, revision,
-                    rootDestination, serverRules);
+            load(sourceKey, sourceKind, sourceName, chipId, initialized, initMode, automatic,
+                    autoCreateFolders, revision, rootDestination, serverRules);
             return Sync.RELOADED;
         }
         if (!isDirty()) {
-            load(chipId, initialized, initMode, automatic, autoCreateFolders, revision,
-                    rootDestination, serverRules);
+            load(sourceKey, sourceKind, sourceName, chipId, initialized, initMode, automatic,
+                    autoCreateFolders, revision, rootDestination, serverRules);
             return Sync.RELOADED;
         }
         if (revision == this.revision) {
@@ -202,8 +244,49 @@ final class PathRuleDraftModel {
         return rules.size();
     }
 
+    boolean hasDocument() {
+        return loaded || !rules.isEmpty();
+    }
+
+    /** 回到 VS Code 式空白工作区：没有来源、没有默认根规则、没有可保存内容。 */
+    void resetBlank() {
+        rules.clear();
+        loaded = false;
+        sourceKey = "";
+        sourceKind = "";
+        sourceName = "";
+        chipId = null;
+        initialized = false;
+        initMode = "";
+        rootDestination = "/";
+        rootDestinationPath = List.of();
+        rootDiskId = DiskId.CARD.wire();
+        specialDiskId = DiskId.CARD.wire();
+        automatic = false;
+        autoCreateFolders = true;
+        specialEnabled = true;
+        specialPresent = false;
+        specialUseAutoCategorizationFolder = false;
+        revision = 0;
+        baseSignature = signature();
+        undoStack.clear();
+        redoStack.clear();
+    }
+
     UUID chipId() {
         return chipId;
+    }
+
+    String sourceKey() {
+        return sourceKey;
+    }
+
+    String sourceKind() {
+        return sourceKind;
+    }
+
+    String sourceName() {
+        return sourceName;
     }
 
     boolean initialized() {
@@ -240,6 +323,10 @@ final class PathRuleDraftModel {
 
     boolean specialEnabled() {
         return specialEnabled;
+    }
+
+    boolean hasSpecial() {
+        return specialPresent;
     }
 
     boolean specialUseAutoCategorizationFolder() {
@@ -301,6 +388,7 @@ final class PathRuleDraftModel {
             return false;
         }
         pushUndo();
+        loaded = true;
         rules.add(new Rule("", template, destination, List.of(), clampPriority(priority), true, diskId));
         return true;
     }
@@ -323,6 +411,7 @@ final class PathRuleDraftModel {
         ExplorerFilterTemplate empty = new ExplorerFilterTemplate(
                 name == null || name.isBlank() ? "Rule" : name, "", List.of(), List.of(), List.of(), List.of(),
                 false, false);
+        loaded = true;
         rules.add(new Rule("", empty, destination, List.of(), clampPriority(priority), true, diskId));
         return true;
     }
@@ -337,6 +426,7 @@ final class PathRuleDraftModel {
                 source.template.tags, source.template.mods, source.template.tabs, source.template.keywords,
                 source.template.includeSubfolders, source.template.dedupe);
         pushUndo();
+        loaded = true;
         rules.add(index + 1, new Rule("", copy, source.destination, source.destinationPath,
                 source.priority, source.enabled, source.diskId));
         return true;
@@ -495,8 +585,8 @@ final class PathRuleDraftModel {
     /** 根兜底规则同时绑定磁盘与文件夹；切换磁盘时目标必须是该盘内的 id/名称链。 */
     void setRootTarget(String diskId, String destination, List<String> path) {
         String nextDisk = normalizeDiskId(diskId);
-        String next = normalizeDestination(destination);
         List<String> nextPath = path == null ? List.of() : List.copyOf(path);
+        String next = PathRulePath.canonical(nextPath);
         if (nextDisk.equals(rootDiskId) && next.equals(rootDestination)
                 && nextPath.equals(rootDestinationPath)) {
             return;
@@ -526,8 +616,8 @@ final class PathRuleDraftModel {
             return;
         }
         String nextDisk = normalizeDiskId(diskId);
-        String next = normalizeDestination(destination);
         List<String> nextPath = path == null ? List.of() : List.copyOf(path);
+        String next = PathRulePath.canonical(nextPath);
         if (nextDisk.equals(rule.diskId) && next.equals(rule.destination)
                 && nextPath.equals(rule.destinationPath)) {
             return;
@@ -594,8 +684,9 @@ final class PathRuleDraftModel {
     List<PathRule> toServerRules() {
         List<PathRule> out = new ArrayList<>(rules.size());
         for (Rule rule : rules) {
-            out.add(new PathRule(rule.id, serverTemplate(rule.template), rule.destination,
-                    rule.priority, rule.enabled, null, rule.destinationPath, rule.diskId));
+            out.add(new PathRule(rule.id, serverTemplate(rule.template),
+                    PathRulePath.canonical(rule.destinationPath), rule.priority, rule.enabled,
+                    null, rule.destinationPath, rule.diskId));
         }
         return out;
     }
@@ -609,47 +700,56 @@ final class PathRuleDraftModel {
     boolean matchesDraft(UUID chipId, boolean initialized, String initMode, boolean automatic,
                          boolean autoCreateFolders, String rootDestination, List<PathRule> serverRules) {
         return signature(initialized, initMode, automatic, autoCreateFolders,
-                rootDisk(serverRules), rootDestination, specialDisk(serverRules),
-                specialUseAutoCategorizationFolder(serverRules), serverRules)
-                .equals(signature());
+                rootPath(serverRules), specialPresent,
+                specialUseAutoCategorizationFolder(serverRules), serverRules).equals(signature());
     }
 
     // ------------------------------------------------------------ 内部
 
     private String signature() {
-        return signature(initialized, initMode, automatic, autoCreateFolders, rootDiskId,
-                rootDestination, specialDiskId, specialUseAutoCategorizationFolder, toServerRules());
+        return signature(initialized, initMode, automatic, autoCreateFolders,
+                rootDestinationPath, specialPresent, specialUseAutoCategorizationFolder,
+                toServerRules());
     }
 
-    private String signature(boolean initialized, String initMode, boolean automatic, boolean autoCreateFolders,
-                             String rootDiskId, String rootDestination, String specialDiskId,
-                             boolean specialAutoFolder, List<PathRule> serverRules) {
+    private String signature(boolean initialized, String initMode, boolean automatic,
+                             boolean autoCreateFolders, List<String> rootPath,
+                             boolean specialPresent, boolean specialAutoFolder,
+                             List<PathRule> serverRules) {
         StringBuilder sb = new StringBuilder();
-        // 服务端回包里的根 id 是 r_root，草稿统一存成 "/"；签名必须同一口径，否则刚载入或保存后
-        // 重开窗口会被误判成"有未保存修改"，进而误报冲突。
         sb.append(initialized ? '1' : '0')
           .append('|').append(PathRuleSpecial.normalize(initMode))
           .append('|').append(automatic ? '1' : '0')
           .append('|').append(autoCreateFolders ? '1' : '0')
+          .append('|').append(specialPresent ? '1' : '0')
           .append('|').append(specialEnabled ? '1' : '0')
           .append('|').append(specialAutoFolder ? '1' : '0')
-          .append('|').append(normalizeDiskId(rootDiskId))
-          .append('|').append(normalizeDestination(rootDestination)).append('|')
-          .append(normalizeDiskId(specialDiskId)).append('|');
+          .append('|').append(PathRulePath.canonical(rootPath)).append('|');
         if (serverRules != null) {
             for (PathRule rule : serverRules) {
                 if (rule == null || rule.isRoot() || rule.isSpecial()) {
                     continue;
                 }
-                // id 由服务端分配，不参与内容签名：保存回声里新规则会带上 id，不能因此判成不同内容。
-                // 磁盘是目标语义的一部分：只切磁盘、路径文字相同也必须算作修改。
+                List<String> path = portablePath(rule);
                 sb.append(rule.enabled() ? '1' : '0')
-                  .append(':').append(rule.priority()).append(':').append(normalizeDiskId(rule.diskId()))
-                  .append(':').append(rule.destination())
+                  .append(':').append(rule.priority()).append(':')
+                  .append(PathRulePath.canonical(path))
                   .append(':').append(rule.template().encode()).append(';');
             }
         }
         return sb.toString();
+    }
+
+    /** 服务端规则的目标路径：优先名称链，其次可移植路径字符串；旧 folderId 不参与。 */
+    static List<String> portablePath(PathRule rule) {
+        if (rule == null) {
+            return List.of();
+        }
+        List<String> path = PathRulePath.sanitize(rule.destinationPath());
+        if (path != null) {
+            return path;
+        }
+        return PathRulePath.parseCanonical(rule.destination());
     }
 
     private Snapshot snapshot() {
@@ -658,7 +758,7 @@ final class PathRuleDraftModel {
             copy.add(rule.copy());
         }
         return new Snapshot(copy, initMode, rootDiskId, rootDestination, rootDestinationPath,
-                specialDiskId, automatic, autoCreateFolders, specialEnabled,
+                specialDiskId, automatic, autoCreateFolders, specialEnabled, specialPresent,
                 specialUseAutoCategorizationFolder);
     }
 
@@ -675,13 +775,36 @@ final class PathRuleDraftModel {
         automatic = snapshot.automatic;
         autoCreateFolders = snapshot.autoCreateFolders;
         specialEnabled = snapshot.specialEnabled;
+        specialPresent = snapshot.specialPresent;
         specialUseAutoCategorizationFolder = snapshot.specialUseAutoCategorizationFolder;
     }
 
     private record Snapshot(List<Rule> rules, String initMode, String rootDiskId, String rootDestination,
                             List<String> rootDestinationPath, String specialDiskId, boolean automatic,
-                            boolean autoCreateFolders, boolean specialEnabled,
+                            boolean autoCreateFolders, boolean specialEnabled, boolean specialPresent,
                             boolean specialUseAutoCategorizationFolder) { }
+
+    private static boolean hasSpecialRule(List<PathRule> serverRules) {
+        if (serverRules != null) {
+            for (PathRule rule : serverRules) {
+                if (rule != null && rule.isSpecial()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<String> rootPath(List<PathRule> serverRules) {
+        if (serverRules != null) {
+            for (PathRule rule : serverRules) {
+                if (rule != null && rule.isRoot()) {
+                    return portablePath(rule);
+                }
+            }
+        }
+        return List.of();
+    }
 
     /** 服务端快照里根兜底规则绑定的磁盘；没有根规则时按储存卡。 */
     private static String rootDisk(List<PathRule> serverRules) {

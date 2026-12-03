@@ -45,6 +45,7 @@ public final class DiskStateHandler {
             PathRulesController.apply(packet.pathRules(), packet.chipId(), packet.chipInitialized(),
                     packet.chipInitMode(), packet.automaticRules(), packet.autoCreateFolders(),
                     packet.rulesRevision(), packet.ok(), packet.messageKey(), packet.messageArg());
+            PathRulesController.applyContainers(packet.ruleContainers(), packet.ruleContainer());
             String payload = DiskPayload.decode(packet.payload());
             if (payload == null) {
                 // 损坏、截断或超限的快照不能覆盖上一份有效镜像，也不能让界面误以为已更新。

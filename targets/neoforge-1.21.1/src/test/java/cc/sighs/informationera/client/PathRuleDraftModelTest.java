@@ -23,13 +23,12 @@ class PathRuleDraftModelTest {
     }
 
     private static PathRule serverRule(String id, String name, String destination, int priority, boolean enabled) {
-        return new PathRule(id, PathRuleDraftModel.serverTemplate(template(name, "stone")),
-                destination, priority, enabled);
+        return PathRuleStore.portableUserRule(id, PathRuleDraftModel.serverTemplate(template(name, "stone")),
+                List.of(destination), priority, enabled);
     }
 
     private static PathRule root(String destination) {
-        return new PathRule(PathRule.ROOT_ID, PathRuleStore.rootTemplate(), destination,
-                PathRuleStore.ROOT_PRIORITY, true);
+        return PathRuleStore.portableRootRule(List.of(destination));
     }
 
     private static PathRule special(String mode, boolean enabled) {
@@ -60,7 +59,7 @@ class PathRuleDraftModelTest {
         assertEquals(chip, model.chipId());
         assertTrue(model.initialized());
         assertEquals(PathRuleSpecial.TAG, model.initMode());
-        assertEquals("food", model.rootDestination());
+        assertEquals("/food", model.rootDestination());
         assertTrue(model.automatic());
         assertFalse(model.autoCreateFolders());
         assertFalse(model.specialEnabled());
@@ -327,9 +326,9 @@ class PathRuleDraftModelTest {
         List<PathRule> submitted = model.toServerRules();
         assertEquals(1, submitted.size());
         assertEquals("r1", submitted.get(0).id());
-        assertEquals("food", submitted.get(0).destination());
+        assertEquals("/Food", submitted.get(0).destination());
         assertEquals(List.of("Food"), submitted.get(0).destinationPath());
-        assertEquals("blocks", model.rootDestination());
+        assertEquals("/Blocks", model.rootDestination());
         assertEquals(List.of("Blocks"), model.rootDestinationPath());
         assertTrue(model.isDirty());
     }
@@ -390,7 +389,7 @@ class PathRuleDraftModelTest {
     }
 
     @Test
-    void diskSelectionIsPartOfTheDraftAndTheSignature() {
+    void portablePathIsPartOfTheDraftButDiskBrowseHintIsNot() {
         String bp = DiskId.backpack(UUID.fromString("44444444-5555-6666-7777-888888888888")).wire();
         UUID chip = UUID.randomUUID();
         PathRuleDraftModel model = new PathRuleDraftModel();
@@ -411,21 +410,21 @@ class PathRuleDraftModelTest {
         assertEquals(bp, model.toServerRules().get(0).diskId());
 
         model.markSaved(3);
-        model.setDestination(0, DiskId.CARD.wire(), "blocks", List.of());
-        assertTrue(model.isDirty(), "switching only the disk must still be a real change");
+        model.setDestination(0, DiskId.CARD.wire(), "/Blocks", List.of("Blocks"));
+        assertFalse(model.isDirty(), "disk browse hint is not part of the portable rule target");
         assertEquals(DiskId.CARD.wire(), model.rule(0).diskId);
+        model.setDestination(0, bp, "/Other", List.of("Other"));
+        assertTrue(model.isDirty(), "the portable path is the real target");
         assertTrue(model.undo());
-        assertEquals(bp, model.rule(0).diskId);
         assertFalse(model.isDirty());
 
         assertTrue(model.setSpecialDisk(DiskId.CARD.wire()));
-        assertTrue(model.isDirty());
-        assertTrue(model.undo());
+        assertFalse(model.isDirty(), "special disk browse hint is not persisted");
 
-        model.setRootTarget(bp, "food", List.of("Food"));
+        model.setRootTarget(bp, "/Food", List.of("Food"));
         assertFalse(model.isDirty());
-        model.setRootTarget(DiskId.CARD.wire(), "food", List.of("Food"));
-        assertTrue(model.isDirty());
+        model.setRootTarget(DiskId.CARD.wire(), "/Food", List.of("Food"));
+        assertFalse(model.isDirty());
     }
 
     @Test
@@ -449,5 +448,21 @@ class PathRuleDraftModelTest {
         assertEquals(PathRuleDraftModel.Sync.RELOADED, sync);
         assertEquals(bp, model.rule(0).diskId);
         assertFalse(model.isDirty());
+    }
+
+    @Test
+    void newDocumentStartsBlankAndResetRemovesEveryDefaultRule() {
+        PathRuleDraftModel model = new PathRuleDraftModel();
+        assertFalse(model.hasDocument());
+        assertEquals(0, model.size());
+        assertFalse(model.isDirty());
+
+        model.load(UUID.randomUUID(), true, PathRuleSpecial.TAG, false, true, 1,
+                "/", List.of(root("/")));
+        assertTrue(model.hasDocument());
+        model.resetBlank();
+        assertFalse(model.hasDocument());
+        assertEquals(0, model.size());
+        assertEquals("/", model.rootDestination());
     }
 }

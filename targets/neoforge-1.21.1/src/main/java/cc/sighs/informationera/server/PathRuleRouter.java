@@ -238,8 +238,43 @@ public final class PathRuleRouter {
     }
 
     /**
-     * 计算一条启用规则的目标文件夹；返回 null 表示规则无法安全落点，调用方应继续下一条规则
-     * 或让物品留在物品栏。
+     * 可移植规则：目标只相对**执行磁盘**的根解析，不读取旧 folderId/磁盘绑定。
+     * 自动建目录关闭时缺失目录返回 null；根兜底与旧语义一致，可回落到执行磁盘根。
+     */
+    public static String routePortable(PathRule rule, ItemFacts facts, PlayerDisk disk, boolean autoCreate) {
+        if (rule == null || disk == null) {
+            return null;
+        }
+        if (rule.isSpecial()) {
+            String base = specialBase(rule.special(), disk, autoCreate);
+            if (base == null) {
+                return null;
+            }
+            List<String> category = categorySegments(rule.special(), facts);
+            if (category == null || category.isEmpty()) {
+                if (PathRuleSpecial.TAB.equals(rule.special().mode())) {
+                    return tabFallback(facts, disk, base, autoCreate);
+                }
+                return base;
+            }
+            return ensurePath(disk, base, category, autoCreate);
+        }
+        List<String> path = PathRulePath.sanitize(rule.destinationPath());
+        if (path == null) {
+            return null;
+        }
+        if (path.isEmpty()) {
+            return DiskFolder.ROOT_ID;
+        }
+        String resolved = ensurePath(disk, DiskFolder.ROOT_ID, path, autoCreate);
+        if (resolved == null && rule.isRoot()) {
+            return DiskFolder.ROOT_ID;
+        }
+        return resolved;
+    }
+
+    /**
+     * 旧规则/旧调用：目标仍按绑定磁盘与 folderId 解析。
      */
     public static String route(PathRule rule, ItemFacts facts, PlayerDisk disk, boolean autoCreate) {
         if (rule == null || disk == null) {

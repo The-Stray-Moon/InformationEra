@@ -16,6 +16,8 @@ import cc.sighs.informationera.item.StorageCardItem;
 import cc.sighs.informationera.server.PathRuleRouter;
 import cc.sighs.informationera.server.PathRuleSpecial;
 import cc.sighs.informationera.server.PathRuleStore;
+import cc.sighs.informationera.server.RuleContainerKey;
+import cc.sighs.informationera.server.RuleContainerService;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.server.disk.DiskBackend;
 import cc.sighs.informationera.server.disk.PlayerDiskService;
@@ -63,6 +65,8 @@ public final class DiskRequestDispatcher {
             new CrossDriveTransfer.Tickets();
     private static final CrossDriveTransfer.BatchTickets CROSS_DRIVE_BATCH_TICKETS =
             new CrossDriveTransfer.BatchTickets();
+    /** 每个玩家当前在规则编辑器里选择的容器；只影响下发快照，不是授权凭据。 */
+    private static final Map<UUID, String> SELECTED_RULE_CONTAINER = new HashMap<>();
 
     private DiskRequestDispatcher() {
     }
@@ -248,6 +252,10 @@ public final class DiskRequestDispatcher {
         }
         if (packet.kind() == RequestType.PATH_RULES) {
             return updatePathRules(player, store, device, args);
+        }
+        if (packet.kind() == RequestType.PATH_RULE_LOAD) {
+            info.noMutation = true;
+            return loadRuleContainer(player, args);
         }
         if (packet.kind() == RequestType.PATH_RULE_INIT) {
             return initializePathRules(player, store, device, args);
@@ -439,6 +447,53 @@ public final class DiskRequestDispatcher {
         }
     }
 
+    private static OpResult loadRuleContainer(ServerPlayer player, List<String> args) {
+        PathRuleStore pathStore = PathRuleStore.get(player.getServer());
+        if (pathStore == null) {
+            return OpResult.fail("informationera.msg.no_disk");
+        }
+        String key = arg(args, 0, "");
+        RuleContainerService.Authorized source = RuleContainerService.resolve(player, pathStore, key);
+        if (source == null) {
+            return OpResult.fail("informationera.msg.rules_container_missing");
+        }
+        SELECTED_RULE_CONTAINER.put(player.getUUID(), source.info().key());
+        return OpResult.ok("informationera.msg.rules_loaded");
+    }
+
+    private static OpResult updateRuleContainer(ServerPlayer player, List<String> args) {
+        PathRuleRequest.Parsed5 parsed = PathRuleRequest.decodeContainer(args);
+        if (parsed == null) {
+            return OpResult.fail("informationera.msg.rules_rejected");
+        }
+        PathRuleStore pathStore = PathRuleStore.get(player.getServer());
+        if (pathStore == null) {
+            return OpResult.fail("informationera.msg.no_disk");
+        }
+        RuleContainerService.Authorized target = RuleContainerService.resolve(player, pathStore,
+                parsed.targetKey());
+        if (target == null) {
+            return OpResult.fail("informationera.msg.rules_target_missing");
+        }
+        RuleContainerService.Authorized source = RuleContainerService.resolve(player, pathStore,
+                parsed.sourceKey());
+        if (source == null) {
+            return OpResult.fail("informationera.msg.rules_source_missing");
+        }
+        if (source.info().revision() != parsed.sourceRevision()) {
+            return OpResult.fail("informationera.msg.rules_source_stale");
+        }
+        boolean saved = pathStore.saveContainer(target.info().key(), source.info().key(),
+                parsed.revision(), parsed.enabled(), parsed.autoCreateFolders(), parsed.rootPath(),
+                parsed.specialEnabled(), parsed.specialMode(),
+                parsed.specialUseAutoCategorizationFolder(), parsed.rules());
+        if (!saved) {
+            return OpResult.fail("informationera.msg.rules_rejected");
+        }
+        SELECTED_RULE_CONTAINER.put(player.getUUID(), target.info().key());
+        return OpResult.ok("informationera.msg.rules_saved");
+    }
+
     /**
      * 保存规则与自动整理/自动建目录开关。参数格式见 {@link PathRuleRequest}。
      *
@@ -448,6 +503,9 @@ public final class DiskRequestDispatcher {
      */
     private static OpResult updatePathRules(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
                                             List<String> args) {
+        if (!args.isEmpty() && "5".equals(args.get(0))) {
+            return updateRuleContainer(player, args);
+        }
         PathRuleRequest.Parsed parsed = PathRuleRequest.decode(args);
         if (parsed == null) {
             return OpResult.fail("informationera.msg.rules_rejected");
@@ -534,6 +592,10 @@ public final class DiskRequestDispatcher {
         if (!pathStore.initializeChip(installed, mode, useAutoCategorizationFolder)) {
             return OpResult.fail("informationera.msg.rules_rejected");
         }
+        pathStore.migrateChipContainer(RuleContainerKey.chip(installed),
+                RuleContainerService.disks(player)::get);
+        pathStore.initializeContainer(RuleContainerKey.chip(installed), mode,
+                useAutoCategorizationFolder);
         // 勾选自动归类时，初始化阶段就把根节点建好；没有储存卡或自动建目录关闭时跳过，
         // 规则本身仍然初始化成功，之后按同一开关在执行阶段安全解析/创建。
         if (pathStore.specialUseAutoCategorizationFolder(installed)
@@ -2362,6 +2424,12 @@ public final class DiskRequestDispatcher {
         boolean automatic = pathStore != null && chipId != null && pathStore.automatic(chipId);
         boolean autoCreate = pathStore == null || chipId == null || pathStore.autoCreateFolders(chipId);
         int revision = pathStore == null || chipId == null ? 0 : pathStore.revision(chipId);
+        List<RuleContainerService.Info> ruleInfos = pathStore == null
+                ? List.of() : RuleContainerService.list(player, pathStore);
+        String selectedRuleKey = selectedRuleContainer(player, ruleInfos);
+        String encodedRuleContainers = RuleContainerService.encodeInfos(ruleInfos);
+        String encodedRuleContainer = pathStore == null || selectedRuleKey.isEmpty()
+                ? "" : RuleContainerService.encodeState(pathStore.containerState(selectedRuleKey));
         // 设备插槽每次一并回推：客户端靠它渲染开始菜单、并决定资源管理器按钮是否出现。
         String encodedDevice = store == null ? "" : store.deviceOf(player.getUUID()).encode(player.registryAccess());
         boolean cardTooLarge = payload == null;
@@ -2375,14 +2443,35 @@ public final class DiskRequestDispatcher {
                     "informationera.msg.disk_state_too_large", "",
                     info.ticket, info.aliasCount, info.requestId,
                     extraTooLarge ? "" : extraPayload,
-                    info.crossTicket, info.crossPlan, info.crossRequestId), player);
+                    info.crossTicket, info.crossPlan, info.crossRequestId,
+                    encodedRuleContainers, encodedRuleContainer), player);
             return;
         }
         NetworkManager.sendToPlayer(DiskStatePacket.of(payload, encodedDevice, rules, chipId,
                 chipState.initialized(), chipState.initMode(), automatic, autoCreate, revision,
                 result.isOk(), result.messageKey(), result.arg(),
                 info.ticket, info.aliasCount, info.requestId, extraPayload,
-                info.crossTicket, info.crossPlan, info.crossRequestId), player);
+                info.crossTicket, info.crossPlan, info.crossRequestId,
+                encodedRuleContainers, encodedRuleContainer), player);
+    }
+
+    private static String selectedRuleContainer(ServerPlayer player,
+                                                 List<RuleContainerService.Info> infos) {
+        String stored = SELECTED_RULE_CONTAINER.get(player.getUUID());
+        if (stored != null) {
+            for (RuleContainerService.Info info : infos) {
+                if (info.key().equals(stored)) {
+                    return stored;
+                }
+            }
+        }
+        String fallback = infos.isEmpty() ? "" : infos.get(0).key();
+        if (!fallback.isEmpty()) {
+            SELECTED_RULE_CONTAINER.put(player.getUUID(), fallback);
+        } else {
+            SELECTED_RULE_CONTAINER.remove(player.getUUID());
+        }
+        return fallback;
     }
 
     private static List<String> tail(List<String> args) {
