@@ -284,7 +284,30 @@ InformationEraData (SavedData)
 - 禁止自套/嵌套循环；跨盘复制/剪切/拖动走真实数量转移票据，不再一律拒绝：真正单文件保留 t00 `.slider` 选量与别名流程；多选（即使去重后仅一种物品）或任何文件夹走一次整批预检/一次确认，复制只转移目标缺失种类的一半并跳过已有，剪切/拖动转移全部并合并目标已有同类，文件夹按相对目录结构重建，源盘 + ItemKey 去重。同真实储存身份、过期/重放/嵌套、无安全身份、回收站、陈旧子树和容量/存取限制不足时安全拒绝或只按实际接收量扣减。服务端 COMMON 配置 `config/informationera-common.toml` 的 `[backpackIntegration] enabled` 默认开启，关闭/未安装任一精妙模组/标准 ItemHandler 能力缺失时不扫描、不写布局、不把第三方库存当空库存，储存卡功能不变。
 - 标准 `Capabilities.ItemHandler.ITEM` 只用于识别兼容性：精妙背包在 contents UUID 未建立时返回 EmptyItemHandler，之后返回 Input/Output 过滤视图，均不等价完整库存；真实双向存取由最小隔离适配器走背包完整库存。
 
+## 7.7 客户端确认弹窗策略（NeoForge 1.21.1）
+
+`config/informationera-client.toml` 的 `[prompts]` 统一控制所有真正需要确认/取消的客户端弹窗，默认全部 `ASK`。非 `ASK` 值直接复用正常按钮动作，不创建/闪现窗口，服务端票据与权威校验不变；取消 0 写入，部分接收保留源别名。缺失、非法、未加载或按钮组合不支持时回退 `ASK`。
+
+- `fileConflict`：同盘移动重名冲突，ASK/REPLACE/SKIP/REPLACE_ALL/SKIP_ALL/CANCEL。
+- `withdrawAlias`：取空库存且多别名，ASK/KEEP/REMOVE/CANCEL。
+- `templateOverwrite`：同名筛选模板保存，ASK/CONFIRM/CANCEL。
+- `crossDriveQuantity`：单文件跨盘复制数量，ASK/ONE/HALF/MAX/EXACT/CANCEL，`crossDriveQuantityExact` 仅 EXACT 使用。
+- `crossDriveAlias`：单文件跨盘复制/剪切的别名阶段，ASK/KEEP/REMOVE/CANCEL；没有保留按钮时 KEEP 回退 ASK。
+- `crossDriveBatchCopy` / `crossDriveBatchTransfer`：多选/文件夹复制、剪切/拖动的一次确认，ASK/CONFIRM/CANCEL。
+- `chipInit`：自动空白芯片初始化提示，ASK/CONFIRM/CANCEL；CONFIRM 需同时给 `chipInitMode`（TAG/MOD/TAB/INITIAL）和 `chipInitAutoCategorization`（ON/OFF），任一为 ASK 则整项回退 ASK。手动“初始化芯片”入口始终打开弹窗。
+
+不是确认弹窗的操作不纳入：彻底删除/批量删除、清空回收站当前直接执行；路径规则草稿丢弃是二次点击/状态提示；属性、列、分组、筛选/模板选择与命名、文件夹选择是编辑器/选择器。
+
+## 7.8 任务栏按钮组与设置窗口（NeoForge 1.21.1）
+
+左下角任务栏由五个同尺寸（44×44）入口组成：开始菜单、资源管理器、路径规则、设置与主题皮肤。皮肤按钮沿用 AUI `theme-switcher`，左键打开主题面板；左键点击其余按钮保持各自原有功能。任意按钮按住右键超过 4px 后拖动整组，拖动结束落盘且不弹 Jump List；未拖动的右键在资源管理器按钮上仍打开 Jump List。组位置限制在视口内，保存为 `config/informationera-client.toml` 根级 `taskbarX` / `taskbarBottom`（UI 像素），窗口缩放后自动夹回；开始菜单、缩略图与 Jump List 跟随按钮组。
+
+“设置”按钮打开独立设置窗口。它是真实配置编辑器而非展示面板：资源管理器三个布尔开关与 `[prompts]` 的十一项策略由复选框/下拉框编辑，`EXACT` 数量带范围与数字校验，`CONFIRM` 芯片初始化缺少具体模式/复选框值时给出运行时回退 ASK 的警告；支持保存、取消、恢复默认、Esc/标题栏关闭和语言切换重绘。草稿只存在内存，保存只写白名单字段后 `SPEC.save()`，绝不重写 `destinations`、`viewState`、`filterUsage`、`filterTemplates` 等机器管理字段；取消/关窗丢弃草稿，重开从真实配置读回。
+
+服务端 `config/informationera-common.toml` 的 `[backpackIntegration] enabled` 在设置窗口中只读：界面不提供修改控件；联机时客户端不显示本机 common 文件的值，只说明该开关由服务端控制，避免把本地值伪装成服务器状态；只有内置服务器才显示主机实际开关。修改服务端配置仍需编辑主机文件。
+
 ## 8. Path Rules 自动分类（NeoForge 1.21.1）
+
 开始菜单可安装 Path Rules Chip；任务栏 Explorer 按钮右侧与开始菜单芯片槽旁的规则按钮打开与资源管理器同级的独立规则窗口：可拖动、缩放、最大化/最小化，左侧规则列表、右侧编辑器。编辑器直接挂载资源管理器的 `ExplorerFilterPanel`，因此搜索、展开子目录/去重、标签/模组/创造标签页/关键词 chips、补全、候选与高频/最近历史、模板 chip 和五区模板选择弹窗复用同一实现，不存在规则窗口专用的简化筛选。工具栏第二行只放操作按钮（增加、复制、删除、撤销/重做、重新载入、保存、还原），窄窗口下按钮文字收起但入口保留；自动整理与自动建目录开关放在底栏，动态分类与根兜底规则压缩成单行，避免两条固定规则挤占用户规则高度；左侧每条可切换规则使用紧凑的项目/AUI checkbox，单击勾选即启用、取消即禁用，根兜底保持锁定不可禁用。目标文件夹通过 Windows 式目录树 + 面包屑 + 搜索选择，选择器先选磁盘、再显示该盘目录树，手输路径不是入口。所有规则都绑定稳定 `DiskId`；切换磁盘只改变规则自己的绑定，不会把旧目标悄悄改到储存卡或另一块盘。规则支持启用/禁用、优先级上下移、增加/复制/删除、撤销/重做、脏状态、校验、保存/还原、快捷键与 tooltip；所有写操作先落在本地草稿，保存时整份提交。
 
 芯片携带持久 UUID 数据组件，服务端 SavedData 以芯片 UUID 为键保存一整套用户规则、根兜底目标、自动整理开关、自动建目录开关、特殊规则和 revision。换芯片即切换整套配置并清空客户端草稿；同一芯片在设备、玩家和重载世界之间保持配置。服务端只从 `DeviceSlots.pathRuleChip` 的真实组件读取身份；首次装入的无 UUID 芯片由服务端生成并同步回设备，客户端提交的 chip id 必须与当前已装芯片一致，revision 必须基于当前芯片状态，不能借请求改写别的芯片。旧存档按玩家保存的规则只迁移到该玩家第一次使用的芯片。

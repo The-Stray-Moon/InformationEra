@@ -42,6 +42,8 @@ public final class PathRuleChipInitPrompt {
     private static String currentChipId = "";
     private static String lastSeenChipId = "";
     private static String dismissedChipId = "";
+    private static String autoSubmittingChipId = "";
+    private static long autoSubmittingSince;
 
     private PathRuleChipInitPrompt() {
     }
@@ -126,14 +128,27 @@ public final class PathRuleChipInitPrompt {
             // 换芯片/重新插入：上一枚芯片的取消记录不能串到新芯片。
             lastSeenChipId = chipId;
             dismissedChipId = "";
+            if (!chipId.equals(autoSubmittingChipId)) {
+                autoSubmittingChipId = "";
+            }
             if (open && !chipId.equals(currentChipId)) {
                 hide();
             }
         }
         if (initialized) {
+            autoSubmittingChipId = "";
             hide();
             dismissedChipId = "";
             manualRequest = false;
+            return;
+        }
+        if (chipId.equals(autoSubmittingChipId)) {
+            if (!ok) {
+                // 自动初始化被服务端拒绝：不再静默重试，回退到正常弹窗显示原因。
+                autoSubmittingChipId = "";
+                show(chipId);
+                showMessage(messageKey, messageArg);
+            }
             return;
         }
         if (saving && open && chipId.equals(currentChipId)) {
@@ -151,8 +166,41 @@ public final class PathRuleChipInitPrompt {
         if (!manualRequest && chipId.equals(dismissedChipId)) {
             return;
         }
+        if (!manualRequest) {
+            PromptPolicy.Policies policies = ExplorerPreferences.prompts();
+            PromptPolicy.ChipInitPlan plan = PromptPolicy.resolveChipInit(
+                    policies.chipInit(), policies.chipInitMode(),
+                    policies.chipInitAutoCategorization());
+            if (plan.kind() == PromptPolicy.ChipPlanKind.CANCEL) {
+                // 自动取消沿用“稍后”按钮的状态：保持空白，不写服务端。
+                dismissedChipId = chipId;
+                hide();
+                return;
+            }
+            if (plan.kind() == PromptPolicy.ChipPlanKind.CONFIRM) {
+                autoSubmit(chipId, plan.mode(), plan.useAutoCategorizationFolder());
+                return;
+            }
+        }
         manualRequest = false;
         show(chipId);
+    }
+
+    /**
+     * 配置指定的自动初始化：不打开弹窗，直接走正常确认按钮的请求路径。失败/超时会回退到
+     * 正常弹窗，不静默重试。
+     */
+    private static void autoSubmit(String chipId, String mode, boolean useAutoFolder) {
+        UUID id;
+        try {
+            id = UUID.fromString(chipId);
+        } catch (IllegalArgumentException malformed) {
+            show(chipId);
+            return;
+        }
+        autoSubmittingChipId = chipId;
+        autoSubmittingSince = System.currentTimeMillis();
+        DiskClient.initializePathRuleChip(id, mode, useAutoFolder);
     }
 
     /** 设备界面“初始化芯片”按钮：即使之前取消过，也允许重新进入。 */
@@ -167,6 +215,7 @@ public final class PathRuleChipInitPrompt {
         }
         String chipId = PathRulesController.lastChipId().toString();
         dismissedChipId = "";
+        autoSubmittingChipId = "";
         manualRequest = false;
         if (open && chipId.equals(currentChipId)) {
             return;
@@ -196,12 +245,22 @@ public final class PathRuleChipInitPrompt {
             setConfirmEnabled(true);
             setNote(FileExplorerText.t("informationera.rules.save_timeout"));
         }
+        if (!autoSubmittingChipId.isEmpty()
+                && System.currentTimeMillis() - autoSubmittingSince > 12_000L) {
+            String chipId = autoSubmittingChipId;
+            autoSubmittingChipId = "";
+            if (!open) {
+                show(chipId);
+                setNote(FileExplorerText.t("informationera.rules.save_timeout"));
+            }
+        }
     }
 
     static void reset() {
         hide();
         lastSeenChipId = "";
         dismissedChipId = "";
+        autoSubmittingChipId = "";
         manualRequest = false;
         pendingCheck = false;
     }

@@ -8,20 +8,27 @@
     <link rel="stylesheet" href="/styles/path-rules.css">
 </head>
 <body class="t01-ore-theme fe-ui fe-trigger-body" style="background-color:transparent;background-image:none;">
-    <!-- 开始菜单：装备量子坍缩反应炉后才显示。 -->
-    <button class="icon-button fe-taskbar-btn fe-start-btn" id="fe-start-btn" type="button" aria-label="开始菜单">
-        <svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z" fill="currentColor"/></svg>
-    </button>
+    <!-- 任务栏按钮组：任意按钮右键拖动整组；左键保留各自功能。 -->
+    <div class="fe-taskbar-group" id="fe-taskbar-group">
+        <!-- 开始菜单：装备量子坍缩反应炉后才显示。 -->
+        <button class="icon-button fe-taskbar-btn fe-start-btn" id="fe-start-btn" type="button" aria-label="开始菜单">
+            <svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z" fill="currentColor"/></svg>
+        </button>
 
-    <button class="icon-button fe-taskbar-btn fe-rules-btn" id="fe-rules-btn" type="button" aria-label="Path Rules">
-        <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-5 3v4" stroke="currentColor" fill="none" stroke-width="2"/></svg>
-    </button>
+        <!-- 资源管理器：插卡区里有储存卡后才显示，紧挨在开始菜单右边。 -->
+        <button class="icon-button fe-taskbar-btn fe-explorer-btn" id="fe-explorer-btn" type="button" aria-label="打开文件资源管理器">
+            <svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v11H3z" fill="currentColor"/></svg>
+            <span class="fe-taskbar-badge" id="fe-taskbar-badge"></span>
+        </button>
 
-    <!-- 资源管理器：插卡区里有储存卡后才显示，紧挨在开始菜单右边。 -->
-    <button class="icon-button fe-taskbar-btn fe-explorer-btn" id="fe-explorer-btn" type="button" aria-label="打开文件资源管理器">
-        <svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v11H3z" fill="currentColor"/></svg>
-        <span class="fe-taskbar-badge" id="fe-taskbar-badge"></span>
-    </button>
+        <button class="icon-button fe-taskbar-btn fe-rules-btn" id="fe-rules-btn" type="button" aria-label="Path Rules">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-5 3v4" stroke="currentColor" fill="none" stroke-width="2"/></svg>
+        </button>
+
+        <button class="icon-button fe-taskbar-btn fe-settings-btn" id="fe-settings-btn" type="button" aria-label="设置">
+            <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.2 4a6.2 6.2 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15.7 3h-4l-.3 2.9a7 7 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a6.2 6.2 0 0 0-.1 1 6.2 6.2 0 0 0 .1 1l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.9h4l.3-2.9a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6a6.2 6.2 0 0 0 .1-1z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+    </div>
 
     <div class="fe-start-panel panel" id="fe-start-panel"></div>
 

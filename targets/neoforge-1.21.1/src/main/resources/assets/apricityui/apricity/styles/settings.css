@@ -1,0 +1,241 @@
+/* 设置窗口：独立 AUI Document，只编辑客户端可调配置；服务端 common 配置只读展示。 */
+
+.st-body {
+    margin: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+    user-select: none;
+    /* 浮在资源管理器与规则窗口之上，但仍在任务栏 Overlay 之下。 */
+    transform: translateZ(750px);
+}
+
+.st-window {
+    pointer-events: auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.st-titlebar {
+    cursor: move;
+}
+
+.st-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    color: #ffffff;
+    font-family: OreDisplay, "Microsoft YaHei";
+    font-size: 18px;
+    line-height: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.st-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 12px 14px 18px;
+}
+
+.st-section {
+    margin-bottom: 14px;
+    padding: 10px 12px 6px;
+    background: var(--surface-deep);
+    border: 2px solid var(--edge);
+    box-shadow: inset 2px 2px var(--edge-light), inset -2px -2px var(--edge);
+}
+
+.st-section:last-child {
+    margin-bottom: 0;
+}
+
+.st-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    margin-bottom: 2px;
+}
+
+.st-section-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #ffffff;
+    font-family: OreDisplay, "Microsoft YaHei";
+    font-size: 16px;
+    line-height: 1.2;
+}
+
+.st-section-desc {
+    margin: 0 0 4px;
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
+    line-height: 1.45;
+}
+
+.st-rows {
+    display: block;
+}
+
+/* 行本身用块级排版：AUI 的 flex 行高不会把换行后的说明文字算进去，
+ * 会把文字压到下一行分隔线上。右侧控件绝对定位，行高完全由文字决定。 */
+.st-row {
+    display: block;
+    position: relative;
+    min-height: 56px;
+    box-sizing: border-box;
+    padding: 9px 0;
+    border-top: 2px solid var(--edge);
+}
+
+.st-row:first-child {
+    border-top: 0;
+}
+
+.st-row .st-row-text {
+    padding-right: 188px;
+}
+
+.st-label {
+    display: block;
+    color: #ffffff;
+    font-size: var(--font-sm);
+    line-height: 1.35;
+}
+
+.st-help {
+    display: block;
+    margin-top: 2px;
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
+    line-height: 1.4;
+}
+
+.st-control {
+    position: absolute;
+    top: 9px;
+    right: 0;
+    width: 176px;
+    min-width: 176px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.st-select {
+    width: 176px;
+    min-height: 34px;
+    padding: 5px 8px;
+}
+
+.st-number {
+    width: 116px;
+    min-height: 34px;
+    padding: 5px 8px;
+}
+
+.st-exact-row.is-disabled .st-row-text,
+.st-exact-row.is-disabled .st-number {
+    opacity: 0.48;
+}
+
+.st-check {
+    flex: 0 0 auto;
+    margin: 4px 2px;
+}
+
+.st-badge {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    border: 2px solid var(--edge);
+    color: var(--gold);
+    background: var(--surface);
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.st-info-value {
+    color: #ffffff;
+    font-size: var(--font-sm);
+    line-height: 1.4;
+    text-align: right;
+}
+
+.st-footer {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--surface-deep);
+    border-top: 3px solid var(--edge);
+}
+
+/* 状态/错误可能很长：独占一行并按内容增高，按钮换到下一行且始终右对齐。
+ * 内容区是独立滚动区，footer 增高只会缩短它，不会盖住内容。 */
+.st-status {
+    flex: 1 1 100%;
+    min-width: 0;
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.st-status.is-error {
+    color: var(--red);
+}
+
+.st-status.is-warning {
+    color: var(--gold);
+}
+
+.st-status.is-ok {
+    color: var(--green);
+}
+
+.st-footer-spacer {
+    display: none;
+}
+
+.st-footer .button {
+    min-height: 34px;
+    padding: 4px 12px 8px;
+}
+
+/* 窄窗口：控件移到说明下方，避免 176px 宽的控件与文字互相挤压。 */
+.st-window.st-narrow .st-row .st-row-text {
+    padding-right: 0;
+    padding-bottom: 8px;
+}
+
+.st-window.st-narrow .st-row .st-control {
+    position: static;
+    width: auto;
+    min-width: 0;
+    justify-content: flex-start;
+}
+
+.st-window.st-narrow .st-row .st-select {
+    width: 100%;
+    max-width: 280px;
+}
+
+.st-window.st-narrow .st-info-value {
+    max-width: 100%;
+    text-align: left;
+}

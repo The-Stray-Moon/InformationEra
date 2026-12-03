@@ -1561,27 +1561,47 @@
     transform: translateZ(1000px);
 }
 
+/* 五个入口按钮同处一行：位置由整组统一设置，右键拖动任意按钮移动整组。 */
+.fe-taskbar-group {
+    position: fixed;
+    left: 8px;
+    bottom: 8px;
+    z-index: 40;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    pointer-events: none;
+}
+
+.fe-taskbar-group > * {
+    pointer-events: auto;
+}
+
 .fe-trigger-body .fe-taskbar-btn.icon-button {
     display: none;
     align-items: center;
     justify-content: center;
     padding: 0;
-    position: fixed;
-    bottom: 8px;
+    position: relative;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
     z-index: 40;
-    pointer-events: auto;
 }
 
-.fe-start-btn {
-    left: 8px;
+/* 皮肤按钮由 AUI 的 theme-switcher 动态创建；统一成与另外四个按钮相同的尺寸。 */
+.fe-taskbar-group > theme-switcher {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    position: relative;
+    box-sizing: border-box;
 }
-
-/* 资源管理器按钮紧挨在开始菜单右边，插了卡才显示。 */
-.fe-explorer-btn {
-    left: 48px;
-}
-
-.fe-rules-btn { left: 88px; }
 
 .fe-taskbar-btn svg {
     width: 22px;

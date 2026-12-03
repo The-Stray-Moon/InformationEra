@@ -224,6 +224,13 @@ final class CrossDrivePrompt {
             return;
         }
         activeBatchTicket = ticket;
+        PromptPolicy.Decision policy = activeBatch.transferAll()
+                ? ExplorerPreferences.prompts().crossDriveBatchTransfer()
+                : ExplorerPreferences.prompts().crossDriveBatchCopy();
+        if (policy != PromptPolicy.Decision.ASK) {
+            confirm(0L, policy == PromptPolicy.Decision.CONFIRM ? "remove" : "cancel");
+            return;
+        }
         FileExplorerController controller = focusController();
         if (controller == null) {
             cancelActive();

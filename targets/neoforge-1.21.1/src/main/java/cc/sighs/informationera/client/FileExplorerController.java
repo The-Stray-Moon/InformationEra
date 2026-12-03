@@ -5822,6 +5822,17 @@ public final class FileExplorerController {
 
     /** 显示冲突对话框，列出冲突项，按钮：替换 / 跳过 / 全部替换 / 全部跳过 / 取消。 */
     private void showConflictDialog(List<VirtualFileSystem.Entry> conflicts) {
+        PromptPolicy.ConflictDecision policy = ExplorerPreferences.prompts().fileConflict();
+        if (policy != PromptPolicy.ConflictDecision.ASK) {
+            switch (policy) {
+                case REPLACE -> resolveConflictReplace();
+                case SKIP -> resolveConflictSkip();
+                case REPLACE_ALL -> resolveConflictReplaceAll();
+                case SKIP_ALL -> resolveConflictSkipAll();
+                default -> resolveConflictCancel();
+            }
+            return;
+        }
         Element dialog = document.getElementById("fe-conflict-dialog");
         if (dialog == null) {
             return;
@@ -5885,6 +5896,15 @@ public final class FileExplorerController {
             return;
         }
         if (withdrawAliasOpen) {
+            return;
+        }
+        PromptPolicy.AliasDecision policy = ExplorerPreferences.prompts().withdrawAlias();
+        if (policy != PromptPolicy.AliasDecision.ASK) {
+            switch (policy) {
+                case KEEP -> DiskClient.confirmWithdrawAlias(ticket, "keep", context.fileId);
+                case REMOVE -> DiskClient.confirmWithdrawAlias(ticket, "remove", "");
+                default -> DiskClient.confirmWithdrawAlias(ticket, "cancel", "");
+            }
             return;
         }
         // 另一个窗口可能还开着旧确认框；先全部收起，保证屏幕上只有一个。
@@ -5989,13 +6009,68 @@ public final class FileExplorerController {
         }
         String sourceName = crossDriveDriveName(request.sourceDrive());
         String targetName = crossDriveDriveName(request.targetDrive());
+        PromptPolicy.Policies policies = ExplorerPreferences.prompts();
         if (transferAll) {
+            PromptPolicy.AliasDecision aliasPolicy = policies.crossDriveAlias();
+            if (aliasPolicy != PromptPolicy.AliasDecision.ASK) {
+                boolean keepAvailable = maxQuantity >= available && aliasCount > 1;
+                if (aliasPolicy == PromptPolicy.AliasDecision.KEEP && !keepAvailable) {
+                    // 当前按钮组合没有“保留点选文件”，不能凭空决定；回退正常弹窗。
+                    showCrossDriveAliasStep(request, ticket, available, aliasCount, maxQuantity,
+                            sourceName, targetName, 0L, maxQuantity < available);
+                    return;
+                }
+                submitCrossDriveDecision(0L, switch (aliasPolicy) {
+                    case KEEP -> "keep";
+                    case REMOVE -> "remove";
+                    default -> "cancel";
+                });
+                return;
+            }
             showCrossDriveAliasStep(request, ticket, available, aliasCount, maxQuantity,
                     sourceName, targetName, 0L, maxQuantity < available);
             return;
         }
-        showCrossDriveQuantity(request, ticket, available, aliasCount, maxQuantity,
-                sourceName, targetName);
+        PromptPolicy.QuantityResolution quantity = PromptPolicy.resolveQuantity(
+                policies.crossDriveQuantity(), available, maxQuantity,
+                policies.crossDriveQuantityExact());
+        if (quantity.kind() == PromptPolicy.QuantityKind.ASK) {
+            showCrossDriveQuantity(request, ticket, available, aliasCount, maxQuantity,
+                    sourceName, targetName);
+            return;
+        }
+        if (quantity.kind() == PromptPolicy.QuantityKind.CANCEL) {
+            submitCrossDriveDecision(0L, "cancel");
+            return;
+        }
+        confirmCrossDriveQuantityOrAlias(request, ticket, available, aliasCount, maxQuantity,
+                sourceName, targetName, quantity.value());
+    }
+
+    /**
+     * 数量已确定后的第二阶段：只有原本会弹出别名步骤时才应用别名策略；否则按正常“转移”
+     * 按钮直接提交，不额外弹窗。
+     */
+    private void confirmCrossDriveQuantityOrAlias(CrossDrivePrompt.Request request, String ticket,
+                                                  long available, int aliasCount, long maxQuantity,
+                                                  String sourceName, String targetName,
+                                                  long quantity) {
+        boolean aliasStep = quantity >= available && aliasCount > 1 && maxQuantity >= available;
+        if (!aliasStep) {
+            submitCrossDriveDecision(quantity, "remove");
+            return;
+        }
+        PromptPolicy.AliasDecision aliasPolicy = ExplorerPreferences.prompts().crossDriveAlias();
+        if (aliasPolicy == PromptPolicy.AliasDecision.ASK) {
+            showCrossDriveAliasStep(request, ticket, available, aliasCount, maxQuantity,
+                    sourceName, targetName, quantity, false);
+            return;
+        }
+        submitCrossDriveDecision(quantity, switch (aliasPolicy) {
+            case KEEP -> "keep";
+            case REMOVE -> "remove";
+            default -> "cancel";
+        });
     }
 
     /**
@@ -6120,15 +6195,8 @@ public final class FileExplorerController {
         appendCrossDriveButton(actions, t("informationera.fe.withdraw_alias_cancel"),
                 this::cancelCrossDrivePrompt);
         appendCrossDriveButton(actions, t("informationera.fe.cross_drive_transfer"),
-                () -> {
-                    if (crossDriveQuantity >= crossDriveAvailable && crossDriveAliasCount > 1
-                            && crossDriveMaxQuantity >= crossDriveAvailable) {
-                        showCrossDriveAliasStep(request, ticket, available, aliasCount,
-                                maxQuantity, sourceName, targetName, crossDriveQuantity, false);
-                    } else {
-                        confirmCrossDrivePrompt(crossDriveQuantity, "remove");
-                    }
-                });
+                () -> confirmCrossDriveQuantityOrAlias(request, ticket, available, aliasCount,
+                        maxQuantity, sourceName, targetName, crossDriveQuantity));
         setCrossDriveQuantity(crossDriveQuantity);
         Size viewport = document.getViewportSize();
         double width = 440;
@@ -6292,7 +6360,17 @@ public final class FileExplorerController {
         if (!crossDriveOpen) {
             return;
         }
-        closeCrossDrivePrompt();
+        submitCrossDriveDecision(quantity, choice);
+    }
+
+    /**
+     * 提交已经决定的跨盘动作。配置自动决定时不要求任何窗口处于打开状态；只要窗口存在，
+     * 走与按钮完全相同的关闭+发送路径。服务端票据仍然重新校验。
+     */
+    private void submitCrossDriveDecision(long quantity, String choice) {
+        if (crossDriveOpen) {
+            closeCrossDrivePrompt();
+        }
         CrossDrivePrompt.confirm(quantity, choice);
     }
 

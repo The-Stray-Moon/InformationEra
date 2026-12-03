@@ -801,17 +801,28 @@ final class ExplorerFilterPanel {
         }
         boolean exists = ExplorerPreferences.filterTemplateExists(name);
         if (exists && !templateSaveConfirmOverwrite) {
-            // 第一次只警告，第二次才真正覆盖：防止同名保存直接吞掉旧模板。
+            PromptPolicy.Decision policy = ExplorerPreferences.prompts().templateOverwrite();
+            if (policy == PromptPolicy.Decision.CANCEL) {
+                closeTemplateSaveDialog();
+                host.setStatusMessage(t("informationera.fe.filter_template_overwrite_cancelled"));
+                return;
+            }
+            if (policy != PromptPolicy.Decision.CONFIRM) {
+                // 第一次只警告，第二次才真正覆盖：防止同名保存直接吞掉旧模板。
+                templateSaveConfirmOverwrite = true;
+                templateSaveConfirmName = name;
+                if (message != null) {
+                    message.setTextContent(t("informationera.fe.filter_template_exists_confirm"));
+                }
+                Element ok = host.document() == null ? null : host.document().getElementById("fe-template-save-ok");
+                if (ok != null) {
+                    ok.setTextContent(t("informationera.fe.filter_template_overwrite"));
+                }
+                return;
+            }
+            // 自动确认沿用同一条正常保存路径，不额外弹窗、不重复写。
             templateSaveConfirmOverwrite = true;
             templateSaveConfirmName = name;
-            if (message != null) {
-                message.setTextContent(t("informationera.fe.filter_template_exists_confirm"));
-            }
-            Element ok = host.document() == null ? null : host.document().getElementById("fe-template-save-ok");
-            if (ok != null) {
-                ok.setTextContent(t("informationera.fe.filter_template_overwrite"));
-            }
-            return;
         }
         ExplorerFilterTemplate template = capture(name);
         ExplorerPreferences.saveFilterTemplate(template);

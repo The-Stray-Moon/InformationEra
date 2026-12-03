@@ -99,6 +99,17 @@ public final class ExplorerPreferences {
             .defineListAllowEmpty("filterTemplates", new ArrayList<String>(), () -> "", ExplorerPreferences::isValidEntry);
 
     /**
+     * 任务栏按钮组的位置（视口内像素）。五个入口按钮整组移动后落盘，窗口缩放后仍能找回。
+     */
+    private static final ModConfigSpec.IntValue TASKBAR_X = BUILDER
+            .comment("Taskbar button group horizontal position in UI pixels. Managed by the settings UI drag.")
+            .defineInRange("taskbarX", 8, 0, 100_000);
+
+    private static final ModConfigSpec.IntValue TASKBAR_BOTTOM = BUILDER
+            .comment("Taskbar button group distance from the viewport bottom in UI pixels. Managed by the settings UI drag.")
+            .defineInRange("taskbarBottom", 8, 0, 100_000);
+
+    /**
      * 双击物品文件时是否在 JEI/EMI 中查看配方。
      *
      * <p>关闭后双击仍走原来的「打开条目」行为；没有安装任何配方浏览器时也自动回退到原行为。
@@ -148,6 +159,82 @@ public final class ExplorerPreferences {
 
     /** 条目内部字段的分隔符。 */
     private static final char FIELD_SEP = '|';
+
+    // ---------------------------------------------------------------- 确认弹窗策略
+
+    /**
+     * 所有真正需要玩家决策的确认弹窗。默认全部 ASK（正常弹窗）；非 ASK 的值由正常按钮
+     * 动作直接执行，不创建/闪现窗口，服务端票据与校验完全不变。配置缺失、非法、未加载
+     * 或组合不完整时回退 ASK。
+     */
+    static {
+        BUILDER.comment("Confirmation prompt policy. ASK shows the normal modal; other values decide "
+                        + "without opening a window and still go through the normal server validation. "
+                        + "Invalid/unloaded values fall back to ASK.")
+                .push("prompts");
+    }
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.ConflictDecision> PROMPT_FILE_CONFLICT =
+            BUILDER.comment("Same-disk move conflict: ASK, REPLACE, SKIP, REPLACE_ALL, SKIP_ALL, CANCEL.")
+                    .defineEnum("fileConflict", PromptPolicy.ConflictDecision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.AliasDecision> PROMPT_WITHDRAW_ALIAS =
+            BUILDER.comment("Withdraw would empty stock with multiple aliases: ASK, KEEP, REMOVE, CANCEL.")
+                    .defineEnum("withdrawAlias", PromptPolicy.AliasDecision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.Decision> PROMPT_TEMPLATE_OVERWRITE =
+            BUILDER.comment("Saving a filter template with an existing name: ASK, CONFIRM, CANCEL.")
+                    .defineEnum("templateOverwrite", PromptPolicy.Decision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.QuantityDecision> PROMPT_CROSS_DRIVE_QUANTITY =
+            BUILDER.comment("Single-file cross-drive copy quantity: ASK, ONE, HALF, MAX, EXACT, CANCEL. "
+                            + "EXACT uses crossDriveQuantityExact and is clamped to what the target can accept.")
+                    .defineEnum("crossDriveQuantity", PromptPolicy.QuantityDecision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.IntValue PROMPT_CROSS_DRIVE_QUANTITY_EXACT =
+            BUILDER.comment("Exact quantity used only when crossDriveQuantity = EXACT. 0 or negative falls back to ASK.")
+                    .defineInRange("crossDriveQuantityExact", 0, 0, Integer.MAX_VALUE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.AliasDecision> PROMPT_CROSS_DRIVE_ALIAS =
+            BUILDER.comment("Cross-drive single-file alias/partial step: ASK, KEEP, REMOVE, CANCEL. "
+                            + "KEEP is only available when the keep-file button really exists; otherwise it falls back to ASK.")
+                    .defineEnum("crossDriveAlias", PromptPolicy.AliasDecision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.Decision> PROMPT_CROSS_DRIVE_BATCH_COPY =
+            BUILDER.comment("Batch cross-drive copy (multi-select/folder): ASK, CONFIRM, CANCEL.")
+                    .defineEnum("crossDriveBatchCopy", PromptPolicy.Decision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.Decision> PROMPT_CROSS_DRIVE_BATCH_TRANSFER =
+            BUILDER.comment("Batch cross-drive cut/drag: ASK, CONFIRM, CANCEL.")
+                    .defineEnum("crossDriveBatchTransfer", PromptPolicy.Decision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.Decision> PROMPT_CHIP_INIT =
+            BUILDER.comment("Automatic blank-chip initialization prompt: ASK, CONFIRM, CANCEL. "
+                            + "CONFIRM requires a concrete chipInitMode and chipInitAutoCategorization. "
+                            + "The manual 'Initialize chip' entry always opens the dialog.")
+                    .defineEnum("chipInit", PromptPolicy.Decision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.ChipModeDecision> PROMPT_CHIP_INIT_MODE =
+            BUILDER.comment("Chip initialization mode: ASK, TAG, MOD, TAB, INITIAL.")
+                    .defineEnum("chipInitMode", PromptPolicy.ChipModeDecision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    private static final ModConfigSpec.EnumValue<PromptPolicy.ToggleDecision> PROMPT_CHIP_INIT_AUTO_FOLDER =
+            BUILDER.comment("Chip Auto Categorization folder checkbox: ASK, ON, OFF.")
+                    .defineEnum("chipInitAutoCategorization", PromptPolicy.ToggleDecision.ASK,
+                            com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
+
+    static {
+        BUILDER.pop();
+    }
 
     public static final ModConfigSpec SPEC = BUILDER.build();
 
@@ -732,6 +819,117 @@ public final class ExplorerPreferences {
     /** 物品提示框是否追加磁盘数量。 */
     public static boolean showDiskCountInTooltips() {
         return booleanValue(SHOW_DISK_COUNT_IN_TOOLTIPS);
+    }
+
+    /**
+     * 当前确认弹窗策略。每项独立读取；未加载/非法值回退 ASK，不把错误值写回磁盘。
+     */
+    static PromptPolicy.Policies prompts() {
+        return new PromptPolicy.Policies(
+                enumValue(PROMPT_FILE_CONFLICT, PromptPolicy.ConflictDecision.ASK),
+                enumValue(PROMPT_WITHDRAW_ALIAS, PromptPolicy.AliasDecision.ASK),
+                enumValue(PROMPT_TEMPLATE_OVERWRITE, PromptPolicy.Decision.ASK),
+                enumValue(PROMPT_CROSS_DRIVE_QUANTITY, PromptPolicy.QuantityDecision.ASK),
+                intValue(PROMPT_CROSS_DRIVE_QUANTITY_EXACT, 0),
+                enumValue(PROMPT_CROSS_DRIVE_ALIAS, PromptPolicy.AliasDecision.ASK),
+                enumValue(PROMPT_CROSS_DRIVE_BATCH_COPY, PromptPolicy.Decision.ASK),
+                enumValue(PROMPT_CROSS_DRIVE_BATCH_TRANSFER, PromptPolicy.Decision.ASK),
+                enumValue(PROMPT_CHIP_INIT, PromptPolicy.Decision.ASK),
+                enumValue(PROMPT_CHIP_INIT_MODE, PromptPolicy.ChipModeDecision.ASK),
+                enumValue(PROMPT_CHIP_INIT_AUTO_FOLDER, PromptPolicy.ToggleDecision.ASK));
+    }
+
+    /**
+     * 设置窗口可编辑的客户端配置快照。
+     *
+     * <p>只包含用户可调项：三个资源管理器开关与全部确认弹窗策略。快速访问、视图状态、
+     * 筛选历史/模板等机器管理字段不在这里出现，保存时也不会被整体重写。
+     */
+    record ClientSettings(boolean doubleClickViewsRecipe, boolean hideExplorerOnRecipeViewer,
+                          boolean showDiskCountInTooltips, PromptPolicy.Policies prompts) {
+
+        static ClientSettings defaults() {
+            return new ClientSettings(true, true, false, PromptPolicy.Policies.defaults());
+        }
+    }
+
+    /** 从真实配置读取当前可编辑项（未加载时按声明默认值）。 */
+    static ClientSettings clientSettings() {
+        return new ClientSettings(doubleClickViewsRecipe(), hideExplorerOnRecipeViewer(),
+                showDiskCountInTooltips(), prompts());
+    }
+
+    /**
+     * 只写回设置窗口白名单字段，再保存配置。
+     *
+     * <p>不重建整个配置文件，也不触碰 destinations/viewState/filterUsage/filterTemplates；
+     * 配置尚未加载时直接放弃，避免用默认值覆盖磁盘内容。
+     */
+    static void saveClientSettings(ClientSettings settings) {
+        if (settings == null || !SPEC.isLoaded()) {
+            return;
+        }
+        try {
+            DOUBLE_CLICK_VIEWS_RECIPE.set(settings.doubleClickViewsRecipe());
+            HIDE_EXPLORER_ON_RECIPE_VIEW.set(settings.hideExplorerOnRecipeViewer());
+            SHOW_DISK_COUNT_IN_TOOLTIPS.set(settings.showDiskCountInTooltips());
+            PromptPolicy.Policies prompts = settings.prompts() == null
+                    ? PromptPolicy.Policies.defaults() : settings.prompts();
+            PROMPT_FILE_CONFLICT.set(prompts.fileConflict());
+            PROMPT_WITHDRAW_ALIAS.set(prompts.withdrawAlias());
+            PROMPT_TEMPLATE_OVERWRITE.set(prompts.templateOverwrite());
+            PROMPT_CROSS_DRIVE_QUANTITY.set(prompts.crossDriveQuantity());
+            PROMPT_CROSS_DRIVE_QUANTITY_EXACT.set(Math.max(0, prompts.crossDriveQuantityExact()));
+            PROMPT_CROSS_DRIVE_ALIAS.set(prompts.crossDriveAlias());
+            PROMPT_CROSS_DRIVE_BATCH_COPY.set(prompts.crossDriveBatchCopy());
+            PROMPT_CROSS_DRIVE_BATCH_TRANSFER.set(prompts.crossDriveBatchTransfer());
+            PROMPT_CHIP_INIT.set(prompts.chipInit());
+            PROMPT_CHIP_INIT_MODE.set(prompts.chipInitMode());
+            PROMPT_CHIP_INIT_AUTO_FOLDER.set(prompts.chipInitAutoCategorization());
+            SPEC.save();
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            // 配置未加载时保持原文件不变。
+        }
+    }
+
+    /** 任务栏按钮组的保存位置；读取失败时回到默认左下角。 */
+    static int taskbarX() {
+        return intValue(TASKBAR_X, 8);
+    }
+
+    static int taskbarBottom() {
+        return intValue(TASKBAR_BOTTOM, 8);
+    }
+
+    /** 拖动整组结束后落盘；只写这两个位置字段。 */
+    static void saveTaskbarPosition(int x, int bottom) {
+        if (!SPEC.isLoaded()) {
+            return;
+        }
+        try {
+            TASKBAR_X.set(Math.max(0, x));
+            TASKBAR_BOTTOM.set(Math.max(0, bottom));
+            SPEC.save();
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            // 配置未加载时保留内存位置，不写盘。
+        }
+    }
+
+    private static <V extends Enum<V>> V enumValue(ModConfigSpec.EnumValue<V> value, V fallback) {
+        try {
+            V configured = value.get();
+            return configured == null ? fallback : configured;
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            return fallback;
+        }
+    }
+
+    private static int intValue(ModConfigSpec.IntValue value, int fallback) {
+        try {
+            return value.get();
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            return fallback;
+        }
     }
 
     private static boolean booleanValue(ModConfigSpec.ConfigValue<Boolean> value) {
