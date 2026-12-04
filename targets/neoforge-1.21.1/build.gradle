@@ -77,6 +77,11 @@ dependencies {
     compileOnly "maven.modrinth:toms-storage:${tomsstorage_version}"
     runtimeOnly "maven.modrinth:toms-storage:${tomsstorage_version}"
 
+    // Optional Refined Storage integration. Only RefinedStorageNetworkAccess references its
+    // API types, and that adapter is resolved after the mod is loaded. Never bundled.
+    compileOnly "maven.modrinth:refined-storage:${refinedstorage_version}"
+    runtimeOnly "maven.modrinth:refined-storage:${refinedstorage_version}"
+
     // Optional recipe-viewer integrations. Never bundled or required by the published mod.
     compileOnly 'mezz.jei:jei-1.21.1-common-api:19.70.0.469'
     compileOnly 'maven.modrinth:emi:1.1.24+1.21.1+neoforge'

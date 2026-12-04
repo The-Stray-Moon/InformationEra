@@ -113,6 +113,21 @@ public final class SharedDiskBackend implements DiskBackend {
         return delegate.hasItemHandler();
     }
 
+    @Override
+    public boolean hasRealStorage() {
+        return delegate.hasRealStorage();
+    }
+
+    @Override
+    public long extractRawAmount(ItemKey key, long amount) {
+        return delegate.extractRawAmount(key, amount);
+    }
+
+    @Override
+    public long reinsertAmount(ItemKey key, long amount, net.minecraft.core.HolderLookup.Provider registries) {
+        return delegate.reinsertAmount(key, amount, registries);
+    }
+
     /** 故意不暴露；真实 handler 只在本次服务端请求内部由 delegate 使用。 */
     @Override
     public IItemHandler itemHandler() {
@@ -393,18 +408,18 @@ public final class SharedDiskBackend implements DiskBackend {
         if (!canWithdraw(key, keepFileId)) {
             return ItemStack.EMPTY;
         }
-        if (delegate.hasItemHandler()) {
-            ItemStack taken = delegate.extractRaw(key, amount);
-            if (taken.isEmpty()) {
+        if (delegate.hasRealStorage()) {
+            long taken = delegate.extractRawAmount(key, amount);
+            if (taken <= 0L) {
                 return ItemStack.EMPTY;
             }
-            long stored = withdrawStored(key, taken.getCount(), keepFileId);
-            if (stored != taken.getCount()) {
-                delegate.reinsert(taken);
+            long stored = withdrawStored(key, taken, keepFileId);
+            if (stored != taken) {
+                delegate.reinsertAmount(key, taken, server.registryAccess());
                 return ItemStack.EMPTY;
             }
             delegate.save();
-            return taken;
+            return ItemStacks.stackOf(key, taken, server.registryAccess());
         }
         long stored = withdrawStored(key, amount, keepFileId);
         if (stored <= 0L) {

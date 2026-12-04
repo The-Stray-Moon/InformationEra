@@ -37,13 +37,15 @@ final class ItemHandlerDiskBackend implements DiskBackend {
     private final DiskId id;
     private final PlayerDisk disk;
     private final IItemHandler handler;
+    private final boolean externalNetworkStorage;
     private String displayName;
     private ItemStack icon;
 
     private ItemHandlerDiskBackend(ServerPlayer player, PlayerDiskStore store,
                                    ItemDiskProvider provider, ItemStack stack, DiskId id,
                                    PlayerDisk disk, IItemHandler handler,
-                                   String displayName, ItemStack icon) {
+                                   String displayName, ItemStack icon,
+                                   boolean externalNetworkStorage) {
         this.player = player;
         this.store = store;
         this.provider = provider;
@@ -53,10 +55,17 @@ final class ItemHandlerDiskBackend implements DiskBackend {
         this.handler = handler;
         this.displayName = displayName;
         this.icon = icon;
+        this.externalNetworkStorage = externalNetworkStorage;
     }
 
     static ItemHandlerDiskBackend mount(ServerPlayer player, PlayerDiskStore store,
                                         ItemDiskProvider provider, ItemStack stack, DiskId id) {
+        return mount(player, store, provider, stack, id, false);
+    }
+
+    static ItemHandlerDiskBackend mount(ServerPlayer player, PlayerDiskStore store,
+                                        ItemDiskProvider provider, ItemStack stack, DiskId id,
+                                        boolean externalNetworkStorage) {
         if (player == null || store == null || provider == null || stack == null
                 || stack.isEmpty() || id == null) {
             return null;
@@ -98,7 +107,7 @@ final class ItemHandlerDiskBackend implements DiskBackend {
             boolean keepsZero = settings == null
                     || settings.keepZeroStock("drive:" + id.wire());
             disk.syncStock(contents.counts(), contents.names(), DiskFolder.ROOT_ID,
-                    !sharedBinding && !keepsZero, Map.of());
+                    !sharedBinding && !keepsZero && !externalNetworkStorage, Map.of());
             if (name != null && !name.isBlank() && !name.equals(disk.diskName())) {
                 disk.renameDisk(name);
             }
@@ -108,7 +117,7 @@ final class ItemHandlerDiskBackend implements DiskBackend {
         store.markProviderDirty(id.wire());
         ItemStack icon = iconOf(provider, stack);
         return new ItemHandlerDiskBackend(player, store, provider, stack, id, disk, handler,
-                disk.diskName(), icon);
+                disk.diskName(), icon, externalNetworkStorage);
     }
 
     @Override

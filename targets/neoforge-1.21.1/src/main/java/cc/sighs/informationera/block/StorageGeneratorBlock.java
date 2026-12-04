@@ -19,7 +19,8 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * 只能放在精妙存储控制器或 Tom 库存连接器正上方的储存发生器。
  *
- * <p>方块本身不认识两个可选模组的 Java 类型：只按注册 id 判断下方是否为受支持的锚点。
+ * <p>方块本身不认识可选模组的 Java 类型：只按注册 id 判断下方是否为受支持的锚点
+ * （精妙存储控制器、Tom 库存连接器或 Refined Storage 控制器）。
  * 锚点被拆除、替换或发生器的支撑失效时，发生器会自行掉落并释放强加载票据。
  */
 public class StorageGeneratorBlock extends BaseEntityBlock {

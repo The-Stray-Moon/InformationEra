@@ -370,7 +370,7 @@ public final class DiskRequestDispatcher {
                 if (!ref.nodeVisible(folderKey) || !ref.accessLevel(folderKey).canWrite()) {
                     return OpResult.fail("informationera.msg.shared_write_required");
                 }
-                if (ref.hasItemHandler()) {
+                if (ref.hasRealStorage()) {
                     return depositItemDisk(player, ref, args);
                 }
                 if (!ref.isRestricted() && !DiskAccess.canConvert(player)) {
@@ -384,7 +384,7 @@ public final class DiskRequestDispatcher {
                 if (ref == null) {
                     return missing(refDrive(drive));
                 }
-                if (ref.hasItemHandler()) {
+                if (ref.hasRealStorage()) {
                     return withdrawItemDiskToSlot(player, ref, args, info);
                 }
                 if (!ref.isRestricted() && !DiskAccess.canConvert(player)) {
@@ -398,7 +398,7 @@ public final class DiskRequestDispatcher {
                 if (ref == null) {
                     return missing(refDrive(drive));
                 }
-                if (ref.hasItemHandler()) {
+                if (ref.hasRealStorage()) {
                     return withdrawItemDiskToInventory(player, ref, args, info);
                 }
                 if (!ref.isRestricted() && !DiskAccess.canConvert(player)) {
@@ -1066,7 +1066,10 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.unknown_item", itemId);
         }
         int maxStack = Math.max(1, probe.getMaxStackSize());
-        long available = ref.disk().quantityOf(key);
+        long available = realQuantity(ref, key);
+        if (available < 0L) {
+            return OpResult.fail("informationera.msg.cross_drive_unknown_identity");
+        }
         if (available <= 0L) {
             return OpResult.fail("informationera.msg.not_enough", key.itemId());
         }
@@ -1354,18 +1357,18 @@ public final class DiskRequestDispatcher {
                 || !WithdrawAliasConfirmation.matches(ref.disk(), ticket, ticketAliases)) {
             return OpResult.fail("informationera.msg.withdraw_ticket_invalid");
         }
-        if (!ref.isRestricted() && !ref.hasItemHandler() && !DiskAccess.canConvert(player)) {
+        if (!ref.isRestricted() && !ref.hasRealStorage() && !DiskAccess.canConvert(player)) {
             return OpResult.fail("informationera.msg.no_reactor");
         }
         if (choice == WithdrawAliasConfirmation.Choice.KEEP_ONE
-                && !ticket.keepFileId().equals(ref.hasItemHandler() ? inner(keepFileId) : keepFileId)) {
+                && !ticket.keepFileId().equals(ref.hasRealStorage() ? inner(keepFileId) : keepFileId)) {
             return OpResult.fail("informationera.msg.withdraw_alias_mismatch");
         }
-        String effectiveKeep = ref.hasItemHandler() ? inner(keepFileId) : keepFileId;
+        String effectiveKeep = ref.hasRealStorage() ? inner(keepFileId) : keepFileId;
         if (!ref.canWithdraw(ticket.key(), effectiveKeep.isEmpty() ? null : effectiveKeep)) {
             return OpResult.fail("informationera.msg.shared_withdraw_denied");
         }
-        if (ref.hasItemHandler()) {
+        if (ref.hasRealStorage()) {
             return ticket.target() == WithdrawAliasConfirmation.Target.SLOT
                     ? confirmItemDiskSlot(player, ref, ticket, choice, effectiveKeep, info)
                     : confirmItemDiskInventory(player, ref, ticket, choice, effectiveKeep, info);
@@ -1443,7 +1446,10 @@ public final class DiskRequestDispatcher {
         if (!source.canWithdraw(key, sourceFileId)) {
             return OpResult.fail("informationera.msg.shared_withdraw_denied");
         }
-        long available = source.disk().quantityOf(key);
+        long available = realQuantity(source, key);
+        if (available < 0L) {
+            return OpResult.fail("informationera.msg.cross_drive_unknown_identity");
+        }
         if (available <= 0L) {
             return OpResult.fail("informationera.msg.not_enough", key.itemId());
         }
@@ -1464,7 +1470,7 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.cross_drive_target_invalid");
         }
         long maxQuantity = available;
-        if (!target.hasItemHandler()) {
+        if (!target.hasRealStorage()) {
             long capacity = cardCapacity(player);
             long used = target.disk().totalQuantity();
             maxQuantity = Math.min(maxQuantity, Math.max(0L, capacity - used));
@@ -1717,7 +1723,7 @@ public final class DiskRequestDispatcher {
             }
         }
 
-        long remainingCapacity = target.hasItemHandler()
+        long remainingCapacity = target.hasRealStorage()
                 ? Long.MAX_VALUE
                 : Math.max(0L, cardCapacity(player) - target.disk().totalQuantity());
         long totalAccepted = 0L;
@@ -1766,17 +1772,15 @@ public final class DiskRequestDispatcher {
                 continue;
             }
             PlayerDisk.Snapshot sourceSnapshot = source.snapshot();
-            ItemStack removed = ItemStack.EMPTY;
             long actual = accepted;
-            if (source.hasItemHandler()) {
+            if (source.hasRealStorage()) {
                 try {
-                    removed = source.extractRaw(line.key(), accepted);
+                    actual = source.extractRawAmount(line.key(), accepted);
                 } catch (RuntimeException | LinkageError failure) {
                     rollbackTarget(target, targetSnapshot, line.key(), accepted);
                     source.restore(sourceSnapshot);
                     continue;
                 }
-                actual = removed.getCount();
                 if (actual <= 0L) {
                     rollbackTarget(target, targetSnapshot, line.key(), accepted);
                     source.restore(sourceSnapshot);
@@ -1784,7 +1788,7 @@ public final class DiskRequestDispatcher {
                 }
                 if (actual < accepted) {
                     target.restore(targetSnapshot);
-                    if (target.hasItemHandler()) {
+                    if (target.hasRealStorage()) {
                         target.discard(line.key(), accepted - actual);
                     }
                     target.disk().deposit(folderId, line.key(), actual, line.displayName());
@@ -1799,8 +1803,8 @@ public final class DiskRequestDispatcher {
             }
             if (withdrawn != actual) {
                 source.restore(sourceSnapshot);
-                if (source.hasItemHandler() && !removed.isEmpty()) {
-                    source.reinsert(removed);
+                if (source.hasRealStorage() && actual > 0L) {
+                    source.reinsertAmount(line.key(), actual, player.registryAccess());
                 }
                 rollbackTarget(target, targetSnapshot, line.key(), accepted);
                 continue;
@@ -1915,7 +1919,7 @@ public final class DiskRequestDispatcher {
             return -1L;
         }
         try {
-            return backend.hasItemHandler()
+            return backend.hasRealStorage()
                     ? backend.count(key) : backend.disk().quantityOf(key);
         } catch (RuntimeException | LinkageError failure) {
             return -1L;
@@ -2039,7 +2043,7 @@ public final class DiskRequestDispatcher {
         }
 
         long maxQuantity = ticket.available();
-        if (!target.hasItemHandler()) {
+        if (!target.hasRealStorage()) {
             long capacity = cardCapacity(player);
             long used = target.disk().totalQuantity();
             maxQuantity = Math.min(maxQuantity, Math.max(0L, capacity - used));
@@ -2089,17 +2093,15 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.disk_target_full");
         }
 
-        ItemStack removed = ItemStack.EMPTY;
         long actual = accepted;
-        if (source.hasItemHandler()) {
+        if (source.hasRealStorage()) {
             try {
-                removed = source.extractRaw(ticket.key(), accepted);
+                actual = source.extractRawAmount(ticket.key(), accepted);
             } catch (RuntimeException | LinkageError failure) {
                 rollbackTarget(target, targetSnapshot, ticket.key(), accepted);
                 source.restore(sourceSnapshot);
                 return OpResult.fail("informationera.msg.internal_error");
             }
-            actual = removed.getCount();
             if (actual <= 0L) {
                 rollbackTarget(target, targetSnapshot, ticket.key(), accepted);
                 source.restore(sourceSnapshot);
@@ -2110,7 +2112,7 @@ public final class DiskRequestDispatcher {
         // 源真实库存只够一部分时，把目标多接收的部分退回，保持两边一致。
         if (actual < accepted) {
             target.restore(targetSnapshot);
-            if (target.hasItemHandler()) {
+            if (target.hasRealStorage()) {
                 target.discard(ticket.key(), accepted - actual);
             }
             target.disk().deposit(ticket.targetFolderId(), ticket.key(), actual, displayName);
@@ -2122,8 +2124,8 @@ public final class DiskRequestDispatcher {
                 source.preservedAliases(ticket.key()));
         if (!layoutApplied) {
             source.restore(sourceSnapshot);
-            if (source.hasItemHandler() && !removed.isEmpty()) {
-                source.reinsert(removed);
+            if (source.hasRealStorage() && actual > 0L) {
+                source.reinsertAmount(ticket.key(), actual, player.registryAccess());
             }
             rollbackTarget(target, targetSnapshot, ticket.key(), actual);
             return OpResult.fail("informationera.msg.cross_drive_source_changed");
@@ -2165,7 +2167,7 @@ public final class DiskRequestDispatcher {
     private static void rollbackTarget(DiskBackend target, PlayerDisk.Snapshot snapshot,
                                        ItemKey key, long inserted) {
         target.restore(snapshot);
-        if (target.hasItemHandler() && inserted > 0L) {
+        if (target.hasRealStorage() && inserted > 0L) {
             target.discard(key, inserted);
         }
         target.save();

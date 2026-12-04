@@ -128,8 +128,8 @@ public final class PathRuleAutomation {
                 long[] removed = new long[]{0L};
                 long accepted = 0L;
                 try {
-                    if (target.hasItemHandler()) {
-                        // 槽位型磁盘走真实 handler；容量/堆叠上限由提供方决定，只按实际接收量扣物品栏。
+                    if (target.hasRealStorage()) {
+                        // 槽位型/网络数量盘走真实库存；容量/堆叠上限由提供方决定，只按实际接收量扣物品栏。
                         accepted = target.insert(key, amount, displayName, match.destination());
                     } else if (DiskService.depositAll(disk, match.destination(),
                             List.of(new DiskService.Deposit(key, amount, displayName))).isOk()) {
@@ -150,7 +150,7 @@ public final class PathRuleAutomation {
                 } catch (RuntimeException failure) {
                     // 入账成功但还没扣物品栏时出错：撤销布局并丢弃真实库存里已接收的数量，
                     // 物品栏保持原样。已经扣过物品栏就不再整体回滚，避免一边丢物品一边丢库存。
-                    if (target.hasItemHandler()) {
+                    if (target.hasRealStorage()) {
                         if (accepted > removed[0]) {
                             target.discard(key, accepted - removed[0]);
                         }

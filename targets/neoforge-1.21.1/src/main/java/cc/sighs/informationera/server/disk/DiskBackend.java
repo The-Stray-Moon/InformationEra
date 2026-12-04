@@ -7,6 +7,8 @@ import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.share.ShareAccess;
+import cc.sighs.informationera.util.ItemStacks;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -21,8 +23,9 @@ import java.util.Set;
  * 网络层与公开 API 共同依赖的磁盘抽象。
  *
  * <p>磁盘的布局（文件夹/文件/数量镜像）始终在 {@link PlayerDisk} 里。槽位型磁盘的真实
- * 物品在提供方自己的 {@link IItemHandler} 里，数量型磁盘（储存卡）则只有布局库存。
- * 调用方只按 {@link #hasItemHandler()} 分支，不再检查具体实现类。
+ * 物品在提供方自己的 {@link IItemHandler} 里，外部数量盘的真实数量在提供方自己的长数量
+ * 库存里，数量型磁盘（储存卡）则只有布局库存。调用方必须按 {@link #hasRealStorage()} 与
+ * {@link #hasItemHandler()} 分支，不再检查具体实现类。
  */
 public interface DiskBackend {
 
@@ -86,6 +89,17 @@ public interface DiskBackend {
 
     default boolean hasItemHandler() {
         return capabilities().contains(DiskCapability.ITEM_HANDLER);
+    }
+
+    /**
+     * 是否有独立于布局库存的真实储存。
+     *
+     * <p>槽位型磁盘和网络数量盘为 true；储存卡这类“布局本身就是唯一库存”的数量盘为
+     * false。调用方必须按本方法决定是否执行真实取出/丢弃，不能只按 {@link #hasItemHandler()}
+     * 分支，否则外部数量盘会被当成卡盘凭空加减。
+     */
+    default boolean hasRealStorage() {
+        return hasItemHandler();
     }
 
     /** 真实、完整的槽位 handler；数量型磁盘返回 null。只在本次请求/回调内有效。 */
@@ -229,6 +243,42 @@ public interface DiskBackend {
     /** 只从真实库存取出，不改布局；用于确认票据流程。 */
     ItemStack extractRaw(ItemKey key, long amount);
 
+    /**
+     * 只从真实库存取出长数量，不改布局；用于跨盘真实转移。
+     *
+     * <p>默认实现受 {@link ItemStack} 数量上限约束；支持原生长数量的外部盘应覆盖。
+     */
+    default long extractRawAmount(ItemKey key, long amount) {
+        ItemStack stack = extractRaw(key, amount);
+        return stack == null || stack.isEmpty() ? 0L : stack.getCount();
+    }
+
+    /**
+     * 只把长数量放回真实库存，不改布局；用于跨盘失败回滚。
+     */
+    default long reinsertAmount(ItemKey key, long amount, HolderLookup.Provider registries) {
+        if (key == null || amount <= 0L) {
+            return 0L;
+        }
+        long remaining = amount;
+        long accepted = 0L;
+        while (remaining > 0L) {
+            int chunk = (int) Math.min(remaining, Integer.MAX_VALUE);
+            ItemStack stack = ItemStacks.stackOf(key, 1L, registries);
+            if (stack.isEmpty()) {
+                break;
+            }
+            stack.setCount(chunk);
+            long moved = reinsert(stack);
+            accepted += moved;
+            remaining -= moved;
+            if (moved <= 0L || moved < chunk) {
+                break;
+            }
+        }
+        return accepted;
+    }
+
     /** 真实数量；读不出来返回 -1，调用方不得当成 0。 */
     long count(ItemKey key);
 
@@ -262,7 +312,7 @@ public interface DiskBackend {
         if (!result.isOk()) {
             return result;
         }
-        if (!hasItemHandler()) {
+        if (!hasRealStorage()) {
             save();
             return result;
         }
@@ -288,7 +338,7 @@ public interface DiskBackend {
 
     /** 清空回收站。槽位型磁盘通过逐项 purge，保证真实库存同步丢弃。 */
     default OpResult emptyRecycleBin() {
-        if (!hasItemHandler()) {
+        if (!hasRealStorage()) {
             OpResult result = disk().emptyRecycleBin();
             if (result.isOk()) {
                 save();

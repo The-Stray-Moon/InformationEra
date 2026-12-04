@@ -1,14 +1,19 @@
 # Storage generator
 
 The storage generator is a NeoForge 1.21.1 block that turns a supported storage
-network into one disk owned by the player who placed it. Two optional anchors are
+network into one disk owned by the player who placed it. Three optional anchors are
 supported:
 
 - the **top face of a Sophisticated Storage controller**
   (`sophisticatedstorage:controller`, optional Sophisticated Storage/Core), and
 - the **top face of a Tom's Simple Storage Inventory Connector**
   (`toms_storage:inventory_connector`, optional Tom's Simple Storage 2.4.2 for
-  NeoForge 1.21.1).
+  NeoForge 1.21.1), and
+- the **top face of a Refined Storage controller** (optional Refined Storage 2.0.9
+  for NeoForge 1.21.1). Plain, dyed and creative controller variants are accepted:
+  `refinedstorage:controller`, `refinedstorage:<color>_controller`,
+  `refinedstorage:creative_controller` and
+  `refinedstorage:<color>_creative_controller`.
 
 ## Placement and identity
 
@@ -27,8 +32,10 @@ supported:
   position or the block slot. Existing generator UUIDs and their layouts are
   unchanged by the Tom integration.
 - A world-level index enforces one live generator per anchor position and one
-  generator per Sophisticated Storage controller. A stale index entry can only be
-  replaced when the old generator and its block entity can be proven absent.
+  generator per Sophisticated Storage controller. Refined Storage generators are
+  additionally limited to one per live `Network` at resolution time. A stale index
+  entry can only be replaced when the old generator and its block entity can be
+  proven absent.
 
 The generator's own chunk is force-loaded through NeoForge's `TicketController`
 API. The ticket is released when the block is removed and is validated on world
@@ -39,14 +46,16 @@ Other network chunks are never force-loaded.
 
 ## Disk behavior
 
-- The real inventory is always the live anchor capability handler. For Tom this is
-  the connector's own `PlatformMultiInventoryAccess`, so Tom's local filters,
-  priority order and remaining-stock behavior are executed by Tom itself; no second
-  inventory, item snapshot or shadow stack is created.
+- The real inventory is always the live anchor. For a slot-based anchor (Tom or a
+  capability-backed controller) this is the anchor's own handler; for Refined
+  Storage it is the network's `StorageNetworkComponent`, read and written with its
+  native long resource API. Tom's local filters, priority order and remaining-stock
+  behavior are executed by Tom itself. No second inventory, item snapshot, fake slot
+  or shadow stack is created.
 - Every read resolves the anchor block entity, verifies the owner and index, and
   re-reads the network. The layout (folders, file names, recycle bin) is stored by
   the existing per-disk layout store and its counts are synchronized from the real
-  handler.
+  source.
 - Zero-stock retention, cross-disk real transfers, path rules and automatic filing
   use the normal disk services. Node and inventory positions are included in the
   disk's storage identities, so two disks over the same real storage cannot perform
@@ -83,6 +92,38 @@ This also covers the first mount: a connector that has never been ticked is
 refreshed through Tom's public `updateServer()` before the scan is accepted, so an
 immediately opened disk does not see an empty merged handler.
 
+### Refined Storage network
+
+Refined Storage is network-based rather than slot-based, so its disk is a `QUANTITY`
+disk: there is no `IItemHandler`, no fake slot and no second inventory.
+
+- The only RS API surface lives in `RefinedStorageNetworkAccess`. It uses the
+  registered `NetworkNodeContainerProvider` capability and the network's
+  `StorageNetworkComponent`. No reflection and no optional RS type appears in the
+  public API or the network protocol.
+- Every mount, read, deposit, withdrawal and purge re-resolves the current
+  controller network. The disk is available only while the controller is loaded,
+  the network is assembled, the network has running energy (when RS requires
+  energy), and the viewer has the RS `OPEN` permission. Deposits additionally
+  require `INSERT`; withdrawals and destructive deletes require `EXTRACT`.
+  Permission or energy loss, topology changes or a broken optional-mod link make
+  the disk unavailable; its layout is preserved.
+- Only item resources from the network storage are shown. Fluids and non-storage
+  autocrafting data are never converted into files. Item identity includes the full
+  data-component patch; quantities and transfers use RS's long API. Inserts and
+  extracts run `SIMULATE` first and then `EXECUTE`, and only the amount RS actually
+  accepted or returned is written to the layout.
+- The same RS network can expose at most one generator disk. A later generator on
+  the same live `Network` object is hidden (its layout remains). Independent RS
+  networks, Tom/Sophisticated networks and local disks use the normal cross-drive
+  storage identity, real-quantity and ticket checks; there is no additional
+  network-type separation gate.
+- An external sync never removes existing folders, files or zero-stock aliases.
+  Disappearing networks, revoked permissions and topology changes therefore cannot
+  delete the player's classification. Only an explicit withdrawal of the whole
+  stock, an explicit purge or an empty recycle bin performs the corresponding real
+  RS extract and applies the per-disk zero-stock policy.
+
 ### Same real storage, multiple anchors
 
 Two Inventory Connectors or generators can end up on the same cable network, and a
@@ -103,6 +144,11 @@ nodes and inventory positions), not just generator or anchor UUIDs:
 - cross-drive transfer tickets additionally compare the disk storage identities,
   so a transient overlap cannot copy or move items between two views of the same
   real storage.
+- Refined Storage is compared by the live `Network` object: a later generator whose
+  controller resolves to the same network is hidden. Independent RS networks are
+  ordinary disks for cross-drive transfers and still go through the normal storage
+  identity, real-quantity and ticket checks; no network-type blanket rejection is
+  applied.
 
 ## Access boundaries
 
@@ -126,10 +172,11 @@ nodes and inventory positions), not just generator or anchor UUIDs:
   `1.21.1-1.5.44.2506` are `compileOnly` plus development `runtimeOnly`.
 - Tom's Simple Storage `WQAMoIMC` (2.4.2, NeoForge 1.21.1) is `compileOnly` plus
   development `runtimeOnly`.
-- Neither mod is bundled or required. Without either mod the client and server
-  still start; unsupported anchors are simply unavailable. With only Tom installed
-  the Tom path works without Sophisticated Storage; with only Sophisticated
-  Storage installed the original controller path is unchanged.
+- Refined Storage `2.0.9` (Modrinth version `lHHiI26k`, NeoForge 1.21.1) is
+  `compileOnly` plus development `runtimeOnly`.
+- None of these mods is bundled or required. Without them the client and server
+  still start; unsupported anchors are simply unavailable. With only one of them
+  installed, that path works without the others.
 - Tom networks whose merged handler contains a cable connector, wireless link or
   any other connector type that cannot expose its connected inventory positions
   are rejected. This is deliberate: the integration cannot prove the full member

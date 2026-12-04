@@ -27,9 +27,9 @@ import java.util.UUID;
  * 世界中方块实体磁盘的内置来源。
  *
  * <p>磁盘身份只由发生器方块实体里持久化的 UUID 派生；所有者只看发生器记录的 UUID。
- * 每次解析都会重新读取真实锚点（精妙存储控制器或 Tom 的库存连接器）并重新校验当前网络，
- * 不会缓存 handler。网络不完整、锚点缺失、失效索引或非所有者访问一律安全拒绝，绝不把
- * 未知网络当成空库存。
+ * 每次解析都会重新读取真实锚点（精妙存储控制器、Tom 库存连接器或 Refined Storage
+ * 控制器）并重新校验当前网络，不会缓存 handler。网络不完整、锚点缺失、失效索引或
+ * 非所有者访问一律安全拒绝，绝不把未知网络当成空库存。
  *
  * <p>完整网络的判定不能只看“当前列表全部已加载”：Tom 的网络扫描会跳过未加载节点。
  * 因此这里保存一份已证明的拓扑基线，只有当前扫描与基线完全一致，或扫描边界完整、
@@ -64,10 +64,11 @@ public final class StorageGeneratorDisks {
         }
     }
 
-    /** 发生器可以放在精妙存储控制器或 Tom 的库存连接器正上方。 */
+    /** 发生器可以放在精妙存储控制器、Tom 的库存连接器或 Refined Storage 控制器正上方。 */
     public static boolean isAnchorBlock(BlockState state) {
         return ControllerNetworkAccess.isControllerBlock(state)
-                || TomNetworkAccess.isConnectorBlock(state);
+                || TomNetworkAccess.isConnectorBlock(state)
+                || RefinedStorageNetworkAccess.isControllerBlock(state);
     }
 
     // ---------------------------------------------------------------- 放置 / 生命周期
@@ -181,11 +182,12 @@ public final class StorageGeneratorDisks {
     public static void reconcileWorld(MinecraftServer server) {
         boolean ssAvailable = ControllerNetworkAccess.available();
         boolean tomAvailable = TomNetworkAccess.available();
-        if (!ssAvailable && !tomAvailable) {
-            // 两个可选联动都缺失时不改动索引/票据，保留给重新安装后的下一次启动。
+        boolean rsAvailable = RefinedStorageNetworkAccess.available();
+        if (!ssAvailable && !tomAvailable && !rsAvailable) {
+            // 所有可选联动都缺失时不改动索引/票据，保留给重新安装后的下一次启动。
             return;
         }
-        boolean allModsAvailable = ssAvailable && tomAvailable;
+        boolean allModsAvailable = ssAvailable && tomAvailable && rsAvailable;
         StorageGeneratorIndex index = StorageGeneratorIndex.get(server);
         if (index == null) {
             return;
@@ -220,7 +222,8 @@ public final class StorageGeneratorDisks {
                 BlockState anchorState = level.getBlockState(entry.controllerPos());
                 boolean ssAnchor = ControllerNetworkAccess.isControllerBlock(anchorState);
                 boolean tomAnchor = TomNetworkAccess.isConnectorBlock(anchorState);
-                if (!ssAnchor && !tomAnchor) {
+                boolean rsAnchor = RefinedStorageNetworkAccess.isControllerBlock(anchorState);
+                if (!ssAnchor && !tomAnchor && !rsAnchor) {
                     if (!allModsAvailable) {
                         // 缺失模组的锚点方块不可见，保守保留索引与票据。
                         continue;
@@ -230,7 +233,8 @@ public final class StorageGeneratorDisks {
                     generator.setReady(false);
                     continue;
                 }
-                if ((ssAnchor && !ssAvailable) || (tomAnchor && !tomAvailable)) {
+                if ((ssAnchor && !ssAvailable) || (tomAnchor && !tomAvailable)
+                        || (rsAnchor && !rsAvailable)) {
                     continue;
                 }
                 StorageGeneratorIndex.Entry actual = new StorageGeneratorIndex.Entry(
@@ -300,10 +304,15 @@ public final class StorageGeneratorDisks {
             return null;
         }
         ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
+        if (network.rs()) {
+            ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
+            return RefinedStorageDiskBackend.mount(player, store, level, entry.controllerPos(),
+                    entry.generatorId(), id, icon.getHoverName().getString());
+        }
         GeneratorProvider provider = new GeneratorProvider(
                 id, network.handler(), identities(id, entry, network));
         try {
-            return ItemHandlerDiskBackend.mount(player, store, provider, icon, id);
+            return ItemHandlerDiskBackend.mount(player, store, provider, icon, id, true);
         } catch (RuntimeException | LinkageError failure) {
             return null;
         }
@@ -337,7 +346,8 @@ public final class StorageGeneratorDisks {
     private record Live(ServerLevel level, StorageGeneratorBlockEntity generator) {
     }
 
-    private record Network(IItemHandler handler, GeneratorTopology.Scan scan, boolean tom) {
+    private record Network(IItemHandler handler, GeneratorTopology.Scan scan, boolean tom,
+                           boolean rs) {
     }
 
     private static DiskInfo describe(ServerPlayer player, StorageGeneratorIndex.Entry entry,
@@ -349,8 +359,10 @@ public final class StorageGeneratorDisks {
         ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
         icon.setCount(1);
         Component name = icon.getHoverName();
-        return new DiskInfo(diskId(entry.generatorId()), name, icon,
-                Set.of(DiskCapability.ITEM_HANDLER));
+        Set<DiskCapability> capabilities = network.rs()
+                ? Set.of(DiskCapability.QUANTITY)
+                : Set.of(DiskCapability.ITEM_HANDLER);
+        return new DiskInfo(diskId(entry.generatorId()), name, icon, capabilities);
     }
 
     /**
@@ -361,6 +373,9 @@ public final class StorageGeneratorDisks {
         Live live = liveGenerator(player, entry);
         if (live == null) {
             return null;
+        }
+        if (RefinedStorageNetworkAccess.isControllerBlock(live.level().getBlockState(entry.controllerPos()))) {
+            return provenRsNetwork(player, live.level(), entry, index);
         }
         Network network = readNetwork(live.level(), entry);
         if (network == null) {
@@ -382,6 +397,41 @@ public final class StorageGeneratorDisks {
     }
 
     /**
+     * Refined Storage 网络不暴露可由方块位置枚举的成员集合，因此每次直接重新解析控制器
+     * 所在网络：必须已组成、有运行能量且查看者有 OPEN 权限。
+     *
+     * <p>同一个 RS 网络最多挂一台发生器。RS 的 Network 对象在合并/拆分时会更新到所有节点，
+     * 所以比较另一台早期发生器的当前网络身份即可判定“同一网络”；无法解析的另一台只会在
+     * 它自己解析时被更早的记录拒绝，不会让当前盘凭空占用同网第二份视图。
+     */
+    private static Network provenRsNetwork(ServerPlayer player, ServerLevel level,
+                                           StorageGeneratorIndex.Entry entry,
+                                           StorageGeneratorIndex index) {
+        BlockPos anchorPos = entry.controllerPos();
+        if (!RefinedStorageNetworkAccess.usable(level, anchorPos, player)) {
+            return null;
+        }
+        for (StorageGeneratorIndex.Entry other : index.entries()) {
+            if (other.generatorId().equals(entry.generatorId())
+                    || !other.dimension().equals(entry.dimension())
+                    || !index.isEarlier(other.generatorId(), entry.generatorId())) {
+                continue;
+            }
+            if (!entryLive(level.getServer(), other)
+                    || !RefinedStorageNetworkAccess.isControllerBlock(
+                    level.getBlockState(other.controllerPos()))) {
+                continue;
+            }
+            if (RefinedStorageNetworkAccess.sameNetwork(level, anchorPos, other.controllerPos())) {
+                return null;
+            }
+        }
+        LinkedHashSet<Long> anchorOnly = new LinkedHashSet<>();
+        anchorOnly.add(anchorPos.asLong());
+        return new Network(null, new GeneratorTopology.Scan(anchorOnly, Set.of(), true), false, true);
+    }
+
+    /**
      * 读取当前锚点的真实网络。
      *
      * <p>精妙存储的控制器自己会报告全部储存块位置，任一未加载即失败；Tom 的网络扫描
@@ -390,6 +440,16 @@ public final class StorageGeneratorDisks {
     private static Network readNetwork(ServerLevel level, StorageGeneratorIndex.Entry entry) {
         BlockPos anchorPos = entry.controllerPos();
         BlockState state = level.getBlockState(anchorPos);
+        if (RefinedStorageNetworkAccess.isControllerBlock(state)) {
+            if (!RefinedStorageNetworkAccess.available()) {
+                return null;
+            }
+            // 仅供放置时记录一个保守基线；实际解析走 provenRsNetwork，逐次校验能量/权限。
+            LinkedHashSet<Long> anchorOnly = new LinkedHashSet<>();
+            anchorOnly.add(anchorPos.asLong());
+            return new Network(null, new GeneratorTopology.Scan(anchorOnly, Set.of(), true),
+                    false, true);
+        }
         if (ControllerNetworkAccess.isControllerBlock(state)) {
             if (!ControllerNetworkAccess.available()) {
                 return null;
@@ -408,7 +468,7 @@ public final class StorageGeneratorDisks {
                 positions.add(pos.asLong());
             }
             return new Network(snapshot.handler(),
-                    new GeneratorTopology.Scan(positions, positions, true), false);
+                    new GeneratorTopology.Scan(positions, positions, true), false, false);
         }
         if (TomNetworkAccess.isConnectorBlock(state)) {
             if (!TomNetworkAccess.available()) {
@@ -421,7 +481,7 @@ public final class StorageGeneratorDisks {
             return new Network(snapshot.handler(),
                     new GeneratorTopology.Scan(longs(snapshot.nodes()),
                             longs(snapshot.inventories()), snapshot.boundaryComplete()),
-                    true);
+                    true, false);
         }
         return null;
     }
@@ -444,6 +504,12 @@ public final class StorageGeneratorDisks {
                 continue;
             }
             if (!entryLive(level.getServer(), other)) {
+                continue;
+            }
+            if (RefinedStorageNetworkAccess.isControllerBlock(
+                    level.getBlockState(other.controllerPos()))) {
+                // RS 网络的成员无法用位置集合证明；同网/重叠由 RS 自己的网络身份与
+                // 跨盘“无法证明分离”规则处理，不能拿锚点位置做假阳性交集。
                 continue;
             }
             GeneratorTopology.Baseline baseline = index.baseline(other.generatorId());
@@ -526,13 +592,18 @@ public final class StorageGeneratorDisks {
         if (TomNetworkAccess.isConnectorBlock(state)) {
             return TomNetworkAccess.available();
         }
+        if (RefinedStorageNetworkAccess.isControllerBlock(state)) {
+            return RefinedStorageNetworkAccess.available();
+        }
         return false;
     }
 
     /** 当前锚点方块无法识别时，是否可能属于一个暂时缺失的可选模组。 */
     private static boolean missingOptionalMod(BlockState state, ServerLevel level) {
         if (state == null || state.isAir()) {
-            return !ControllerNetworkAccess.available() || !TomNetworkAccess.available();
+            return !ControllerNetworkAccess.available()
+                    || !TomNetworkAccess.available()
+                    || !RefinedStorageNetworkAccess.available();
         }
         return false;
     }
@@ -552,7 +623,10 @@ public final class StorageGeneratorDisks {
         LinkedHashSet<String> identities = new LinkedHashSet<>();
         identities.add("drive:" + id.wire());
         identities.add("generator:" + entry.generatorId());
-        if (network.tom()) {
+        if (network.rs()) {
+            identities.add("rs_controller:" + entry.dimension() + ":"
+                    + entry.controllerPos().asLong());
+        } else if (network.tom()) {
             identities.add("tom_connector:" + entry.dimension() + ":"
                     + entry.controllerPos().asLong());
         } else {
