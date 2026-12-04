@@ -1,49 +1,108 @@
 # Storage generator
 
-The storage generator is a NeoForge 1.21.1 block that turns a Sophisticated Storage
-Storage Controller network into one disk owned by the player who placed it.
+The storage generator is a NeoForge 1.21.1 block that turns a supported storage
+network into one disk owned by the player who placed it. Two optional anchors are
+supported:
+
+- the **top face of a Sophisticated Storage controller**
+  (`sophisticatedstorage:controller`, optional Sophisticated Storage/Core), and
+- the **top face of a Tom's Simple Storage Inventory Connector**
+  (`toms_storage:inventory_connector`, optional Tom's Simple Storage 2.4.2 for
+  NeoForge 1.21.1).
 
 ## Placement and identity
 
 - The block id is `informationera:storage_generator` (`storage_generator` in code,
   resources and translation keys).
-- It can only be placed on the **top face of a Sophisticated Storage controller**
-  (`sophisticatedstorage:controller`). Normal right-clicking the controller uses the
-  controller itself, so place the generator while sneaking. It is a normal block
-  entity, not a storage network member.
+- Right-clicking the anchor normally uses the anchor itself, so place the generator
+  while sneaking. It is a normal block entity, not a storage network member.
+- Only the registered Inventory Connector block is accepted as a Tom anchor.
+  Terminals, cables, cable connectors, proxies, interfaces and wireless links are
+  never treated as the whole network.
 - The placing `ServerPlayer` is written to the block entity as the owner. A
   non-player placement is removed; no owner is inferred from item data, names or
   the client.
 - Each placement gets a fresh generator UUID. The disk id is
-  `informationera:storage_generator/<uuid>`. It is not the display name, the
-  controller position or the block slot.
-- A world-level index enforces one live generator per controller and one generator
-  per position. A stale index entry can only be replaced when the old generator and
-  its block entity can be proven absent.
+  `informationera:storage_generator/<uuid>`. It is not the display name, the anchor
+  position or the block slot. Existing generator UUIDs and their layouts are
+  unchanged by the Tom integration.
+- A world-level index enforces one live generator per anchor position and one
+  generator per Sophisticated Storage controller. A stale index entry can only be
+  replaced when the old generator and its block entity can be proven absent.
 
-The generator's own chunk is force-loaded through NeoForge's
-`TicketController` API. The ticket is released when the block is removed and is
-validated on world load; no vanilla `setChunkForced` call is used, so other mods'
-tickets are untouched. NeoForge region tickets load the current chunk plus the
-API's minimal surrounding radius; the generator does not request any additional
-storage chunks.
+The generator's own chunk is force-loaded through NeoForge's `TicketController`
+API. The ticket is released when the block is removed and is validated on world
+load; no vanilla `setChunkForced` call is used, so other mods' tickets are
+untouched. NeoForge region tickets load the current chunk plus the API's minimal
+surrounding radius; the generator does not request any additional storage chunks.
+Other network chunks are never force-loaded.
 
 ## Disk behavior
 
-- The real inventory is always the live controller capability handler. No second
+- The real inventory is always the live anchor capability handler. For Tom this is
+  the connector's own `PlatformMultiInventoryAccess`, so Tom's local filters,
+  priority order and remaining-stock behavior are executed by Tom itself; no second
   inventory, item snapshot or shadow stack is created.
-- Every read resolves the block entity, verifies the owner and index, and re-reads
-  the controller network. The layout (folders, file names, recycle bin) is stored by
+- Every read resolves the anchor block entity, verifies the owner and index, and
+  re-reads the network. The layout (folders, file names, recycle bin) is stored by
   the existing per-disk layout store and its counts are synchronized from the real
   handler.
-- The network is usable only when the controller and every storage position reported
-  by the controller are in loaded chunks with loaded block entities. If any position
-  is not loaded, the disk is unavailable. It is never treated as an empty network.
-- Only the generator's own chunk is force-loaded. Networks that cross unloaded chunks
-  stay unavailable until those chunks are loaded by other means.
 - Zero-stock retention, cross-disk real transfers, path rules and automatic filing
-  use the normal disk services. The controller identity is included in the disk's
-  storage identities.
+  use the normal disk services. Node and inventory positions are included in the
+  disk's storage identities, so two disks over the same real storage cannot perform
+  dangerous cross-drive transfers between each other.
+
+### Sophisticated Storage completeness
+
+The controller reports every storage block position in its network. The disk is
+usable only when the controller and every reported storage position are in loaded
+chunks with loaded block entities. If any position is not loaded, the disk is
+unavailable. It is never treated as an empty network.
+
+### Tom's Simple Storage completeness
+
+Tom's `InventoryCableNetwork` intentionally skips unloaded nodes, so "the current
+list is fully loaded" does **not** prove the network is complete. The integration
+therefore keeps a per-generator topology baseline:
+
+- a scan walks Tom's own cable connection rules and records topology nodes
+  (connectors, cables, interfaces) and directly connected inventory positions;
+- a scan is **boundary complete** only when every scanned face is in a loaded
+  chunk. A face pointing into an unloaded chunk makes the scan inconclusive;
+- the baseline is stored only after a boundary-complete scan;
+- later reads are usable only when the current scan exactly equals the baseline.
+  A missing baseline, a strict subset caused by unloaded chunks, or any topology
+  change without a boundary-complete scan fails closed: the disk is unavailable,
+  no layout is rewritten, and existing aliases are preserved;
+- when the current scan differs and the boundary is complete (for example after a
+  cable or connector was removed, or the network was extended while the player was
+  present), the disk may rebuild its baseline. This is the only path that adopts a
+  changed topology.
+
+This also covers the first mount: a connector that has never been ticked is
+refreshed through Tom's public `updateServer()` before the scan is accepted, so an
+immediately opened disk does not see an empty merged handler.
+
+### Same real storage, multiple anchors
+
+Two Inventory Connectors or generators can end up on the same cable network, and a
+Tom connector can touch storage that a Sophisticated Storage controller also
+exposes. Duplicate disks are prevented by comparing actual member sets (network
+nodes and inventory positions), not just generator or anchor UUIDs:
+
+- the first claimed generator wins; a later generator whose current members
+  intersect an earlier generator's proven baseline is not exposed;
+- an anchor that is already covered by another generator's proven network is
+  rejected at placement, while a network that merges later keeps both blocks and
+  hides the later disk;
+- an earlier generator whose baseline is missing is resolved live before the
+  comparison, so old worlds and newly placed generators cannot silently mount the
+  same storage twice;
+- the hidden disk's layout is never deleted. Once the overlap disappears the disk
+  can resolve again from its preserved layout;
+- cross-drive transfer tickets additionally compare the disk storage identities,
+  so a transient overlap cannot copy or move items between two views of the same
+  real storage.
 
 ## Access boundaries
 
@@ -54,22 +113,30 @@ storage chunks.
   second inventory is created for offline access.
 - The disk cannot be bound to the sharing system; shared entries never resolve to a
   generator disk.
-- The generator does **not** add an owner check to the Sophisticated Storage
-  controller itself. Other players, hoppers, pipes and the controller GUI still use
-  the storage mod's own rules. The owner UUID only controls this mod's disk listing
-  and access.
-- Breaking the generator or the controller removes the registration and releases
-  the ticket. A later generator gets a new UUID; an existing layout is not guessed
-  onto a new controller. The real storage blocks are never modified by this
-  lifecycle.
+- The generator does **not** add an owner check to the anchor itself. Other players,
+  hoppers, pipes, terminals and the anchor GUI still use the storage mod's own
+  rules. The owner UUID only controls this mod's disk listing and access.
+- Breaking the generator or the anchor removes the registration and releases the
+  ticket. A later generator gets a new UUID; an existing layout is not guessed onto
+  a new anchor. The real storage blocks are never modified by this lifecycle.
 
-## Optional dependency
+## Optional dependencies and limits
 
-The integration is compiled against Sophisticated Storage
-`1.21.1-1.6.24.2256` and Sophisticated Core `1.21.1-1.5.44.2506` as `compileOnly`
-and development `runtimeOnly` dependencies. Neither mod is bundled or required:
-without either mod the client and server still start, and the generator disk is
-simply unavailable. The only Sophisticated Storage type referenced is the
-controller block entity in a small isolated adapter used to read the loaded storage
-positions. Capability access uses the standard NeoForge item-handler capability with
-a `null` side.
+- Sophisticated Storage `1.21.1-1.6.24.2256` and Sophisticated Core
+  `1.21.1-1.5.44.2506` are `compileOnly` plus development `runtimeOnly`.
+- Tom's Simple Storage `WQAMoIMC` (2.4.2, NeoForge 1.21.1) is `compileOnly` plus
+  development `runtimeOnly`.
+- Neither mod is bundled or required. Without either mod the client and server
+  still start; unsupported anchors are simply unavailable. With only Tom installed
+  the Tom path works without Sophisticated Storage; with only Sophisticated
+  Storage installed the original controller path is unchanged.
+- Tom networks whose merged handler contains a cable connector, wireless link or
+  any other connector type that cannot expose its connected inventory positions
+  are rejected. This is deliberate: the integration cannot prove the full member
+  set, so it fails closed instead of showing a partial network.
+- A Tom network is first usable when its boundary can be proven (all scanned faces
+  loaded). A network that is already cut by unloaded chunks stays unavailable
+  until the player loads those chunks by other means; the generator never
+  force-loads the whole network.
+- Tom's filters, priority and remaining semantics are not bypassed or reimplemented;
+  the disk uses the real merged handler exactly as Tom builds it.

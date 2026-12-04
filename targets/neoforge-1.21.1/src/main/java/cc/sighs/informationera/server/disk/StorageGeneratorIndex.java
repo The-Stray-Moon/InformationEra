@@ -15,9 +15,11 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -37,10 +39,14 @@ public final class StorageGeneratorIndex extends SavedData {
     private static final String TAG_DIMENSION = "Dimension";
     private static final String TAG_POS = "Pos";
     private static final String TAG_CONTROLLER = "Controller";
+    private static final String TAG_TOPOLOGIES = "Topologies";
+    private static final String TAG_NODES = "Nodes";
+    private static final String TAG_INVENTORIES = "Inventories";
 
     private final Map<UUID, Entry> byGenerator = new LinkedHashMap<>();
     private final Map<String, UUID> byController = new LinkedHashMap<>();
     private final Map<String, UUID> byPosition = new LinkedHashMap<>();
+    private final Map<UUID, GeneratorTopology.Baseline> baselines = new LinkedHashMap<>();
 
     public static StorageGeneratorIndex get(MinecraftServer server) {
         if (server == null) {
@@ -141,6 +147,63 @@ public final class StorageGeneratorIndex extends SavedData {
         return List.copyOf(result);
     }
 
+    /** 已证明的网络拓扑；没有基线（旧存档或从未完整解析）时返回 null。 */
+    public GeneratorTopology.Baseline baseline(UUID generatorId) {
+        return generatorId == null ? null : baselines.get(generatorId);
+    }
+
+    /** 记录新的完整拓扑；只有确认无人共享同一真实库存后才应调用。 */
+    public void setBaseline(UUID generatorId, GeneratorTopology.Baseline baseline) {
+        if (generatorId == null || baseline == null) {
+            return;
+        }
+        GeneratorTopology.Baseline existing = baselines.get(generatorId);
+        if (existing != null
+                && existing.nodes().equals(baseline.nodes())
+                && existing.inventories().equals(baseline.inventories())) {
+            return;
+        }
+        baselines.put(generatorId, baseline);
+        setDirty();
+    }
+
+    /** 该位置是否已被另一台发生器的已证明拓扑覆盖。 */
+    public boolean anchorCoveredByOther(String dimension, BlockPos anchor, UUID self) {
+        if (dimension == null || anchor == null) {
+            return false;
+        }
+        long key = anchor.asLong();
+        for (Map.Entry<UUID, GeneratorTopology.Baseline> entry : baselines.entrySet()) {
+            if (self != null && self.equals(entry.getKey())) {
+                continue;
+            }
+            Entry owner = byGenerator.get(entry.getKey());
+            if (owner == null || !owner.dimension().equals(dimension)) {
+                continue;
+            }
+            if (entry.getValue().all().contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 按索引登记顺序判断 {@code first} 是否早于 {@code second}。 */
+    public boolean isEarlier(UUID first, UUID second) {
+        if (first == null || second == null || first.equals(second)) {
+            return false;
+        }
+        for (UUID id : byGenerator.keySet()) {
+            if (id.equals(first)) {
+                return true;
+            }
+            if (id.equals(second)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     /**
      * 登记一根发生器。
      *
@@ -194,6 +257,7 @@ public final class StorageGeneratorIndex extends SavedData {
         }
         byController.remove(entry.controllerKey(), generatorId);
         byPosition.remove(entry.positionKey(), generatorId);
+        baselines.remove(generatorId);
         setDirty();
         return true;
     }
@@ -225,6 +289,28 @@ public final class StorageGeneratorIndex extends SavedData {
             list.add(encoded);
         }
         tag.put(TAG_ENTRIES, list);
+        ListTag topologies = new ListTag();
+        for (Map.Entry<UUID, GeneratorTopology.Baseline> entry : baselines.entrySet()) {
+            GeneratorTopology.Baseline baseline = entry.getValue();
+            if (baseline == null) {
+                continue;
+            }
+            CompoundTag encoded = new CompoundTag();
+            encoded.putUUID(TAG_GENERATOR, entry.getKey());
+            encoded.putLongArray(TAG_NODES, toArray(baseline.nodes()));
+            encoded.putLongArray(TAG_INVENTORIES, toArray(baseline.inventories()));
+            topologies.add(encoded);
+        }
+        tag.put(TAG_TOPOLOGIES, topologies);
+    }
+
+    private static long[] toArray(Set<Long> values) {
+        long[] array = new long[values.size()];
+        int index = 0;
+        for (Long value : values) {
+            array[index++] = value == null ? 0L : value;
+        }
+        return array;
     }
 
     CompoundTag writeTag() {
@@ -273,7 +359,25 @@ public final class StorageGeneratorIndex extends SavedData {
             index.byController.put(entry.controllerKey(), entry.generatorId());
             index.byPosition.put(entry.positionKey(), entry.generatorId());
         }
+        ListTag topologies = tag.getList(TAG_TOPOLOGIES, Tag.TAG_COMPOUND);
+        for (int i = 0; i < topologies.size(); i++) {
+            CompoundTag encoded = topologies.getCompound(i);
+            if (!encoded.hasUUID(TAG_GENERATOR) || !index.byGenerator.containsKey(encoded.getUUID(TAG_GENERATOR))) {
+                continue;
+            }
+            index.baselines.put(encoded.getUUID(TAG_GENERATOR),
+                    new GeneratorTopology.Baseline(longSet(encoded.getLongArray(TAG_NODES)),
+                            longSet(encoded.getLongArray(TAG_INVENTORIES))));
+        }
         return index;
+    }
+
+    private static Set<Long> longSet(long[] values) {
+        Set<Long> result = new LinkedHashSet<>();
+        for (long value : values) {
+            result.add(value);
+        }
+        return result;
     }
 
     /** 维度字符串对应的服务端世界；无法解析或世界已移除时返回 null。 */

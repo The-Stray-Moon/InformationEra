@@ -1,6 +1,5 @@
 package cc.sighs.informationera.block;
 
-import cc.sighs.informationera.server.disk.ControllerNetworkAccess;
 import cc.sighs.informationera.server.disk.StorageGeneratorDisks;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
@@ -18,10 +17,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * 只能放在精妙存储控制器正上方的储存发生器。
+ * 只能放在精妙存储控制器或 Tom 库存连接器正上方的储存发生器。
  *
- * <p>方块本身不认识精妙存储的 Java 类型：只按注册 id 判断下方是否为控制器。控制器被拆除、
- * 替换或发生器的支撑失效时，发生器会自行掉落并释放强加载票据。
+ * <p>方块本身不认识两个可选模组的 Java 类型：只按注册 id 判断下方是否为受支持的锚点。
+ * 锚点被拆除、替换或发生器的支撑失效时，发生器会自行掉落并释放强加载票据。
  */
 public class StorageGeneratorBlock extends BaseEntityBlock {
 
@@ -45,13 +44,13 @@ public class StorageGeneratorBlock extends BaseEntityBlock {
             return null;
         }
         BlockPos below = context.getClickedPos().below();
-        return ControllerNetworkAccess.isControllerBlock(context.getLevel().getBlockState(below))
+        return StorageGeneratorDisks.isAnchorBlock(context.getLevel().getBlockState(below))
                 ? defaultBlockState() : null;
     }
 
     @Override
     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        return ControllerNetworkAccess.isControllerBlock(level.getBlockState(pos.below()));
+        return StorageGeneratorDisks.isAnchorBlock(level.getBlockState(pos.below()));
     }
 
     @Override

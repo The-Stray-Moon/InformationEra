@@ -54,7 +54,7 @@ A Minecraft mod about the Information Era.
 发布前验证承诺支持的每个 target：构建、检查 jar 的 metadata/共享类/资源、使用 AutoJS 做最小 client 和 dedicated server 行为验证，并记录实际范围。初始化没有运行这些验证，不得把上表的待验证状态当作兼容性承诺。
 
 - [发布指南](docs/PUBLISHING.md)
-- [储存发生器联动](docs/STORAGE_GENERATOR.md)
+- [储存发生器联动（精妙存储 / Tom's Simple Storage）](docs/STORAGE_GENERATOR.md)
 - [磁盘 provider API](docs/DISK_PROVIDERS.md)
 - [维护流程](docs/MAINTENANCE_WORKFLOW.md)
 - [自动发现与新增 target](docs/CI_TARGET_DISCOVERY.md)

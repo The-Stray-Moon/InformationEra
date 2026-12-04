@@ -99,6 +99,80 @@ class StorageGeneratorDiskTest {
         assertFalse(ControllerNetworkAccess.allStoragePositionsLoaded(null, pos -> true));
     }
 
+    @Test
+    void firstCompleteScanNeedsRebuildAndIncompleteScanFailsClosed() {
+        GeneratorTopology.Scan complete = scan(Set.of(1L, 2L), Set.of(3L), true);
+        GeneratorTopology.Scan incomplete = scan(Set.of(1L, 2L), Set.of(3L), false);
+        assertEquals(GeneratorTopology.Verdict.REBUILD,
+                GeneratorTopology.evaluate(complete, null));
+        assertEquals(GeneratorTopology.Verdict.INCOMPLETE,
+                GeneratorTopology.evaluate(incomplete, null));
+        assertEquals(GeneratorTopology.Verdict.INCOMPLETE,
+                GeneratorTopology.evaluate(null, null));
+    }
+
+    @Test
+    void matchingBaselineProvesEvenWhenChunksBoundaryIsNoLongerVisible() {
+        GeneratorTopology.Scan complete = scan(Set.of(1L, 2L), Set.of(3L), true);
+        GeneratorTopology.Baseline baseline = GeneratorTopology.Baseline.of(complete);
+        assertEquals(GeneratorTopology.Verdict.PROVEN,
+                GeneratorTopology.evaluate(scan(Set.of(1L, 2L), Set.of(3L), false), baseline));
+    }
+
+    @Test
+    void changedTopologyRequiresCompleteBoundaryBeforeRebuild() {
+        GeneratorTopology.Baseline baseline = GeneratorTopology.Baseline.of(
+                scan(Set.of(1L, 2L), Set.of(3L), true));
+        assertEquals(GeneratorTopology.Verdict.INCOMPLETE,
+                GeneratorTopology.evaluate(scan(Set.of(1L), Set.of(), false), baseline));
+        assertEquals(GeneratorTopology.Verdict.REBUILD,
+                GeneratorTopology.evaluate(scan(Set.of(1L), Set.of(), true), baseline));
+    }
+
+    @Test
+    void overlappingMemberOrNodeSetsAreDetected() {
+        GeneratorTopology.Scan first = scan(Set.of(1L, 2L), Set.of(10L, 11L), true);
+        GeneratorTopology.Scan sharedInventory = scan(Set.of(1L, 7L), Set.of(11L), true);
+        GeneratorTopology.Scan separate = scan(Set.of(8L, 9L), Set.of(12L), true);
+        assertTrue(GeneratorTopology.intersects(first.all(), sharedInventory.all()));
+        assertFalse(GeneratorTopology.intersects(first.all(), separate.all()));
+        assertFalse(GeneratorTopology.intersects(first.all(), Set.of()));
+    }
+
+    @Test
+    void baselineSurvivesNbtRoundTripAndIsClearedOnRelease() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        assertTrue(index.claim(entry(GENERATOR_A, GENERATOR_POS), entry -> true));
+        index.setBaseline(GENERATOR_A, GeneratorTopology.Baseline.of(
+                scan(Set.of(1L, 2L), Set.of(3L), true)));
+
+        StorageGeneratorIndex loaded = StorageGeneratorIndex.read(index.writeTag());
+        GeneratorTopology.Baseline baseline = loaded.baseline(GENERATOR_A);
+        assertEquals(Set.of(1L, 2L), baseline.nodes());
+        assertEquals(Set.of(3L), baseline.inventories());
+        assertTrue(loaded.anchorCoveredByOther(DIMENSION, BlockPos.of(2L), GENERATOR_B));
+
+        assertTrue(loaded.release(GENERATOR_A));
+        assertNull(loaded.baseline(GENERATOR_A));
+        assertFalse(loaded.anchorCoveredByOther(DIMENSION, BlockPos.of(2L), GENERATOR_B));
+    }
+
+    @Test
+    void generatorOrderIsStableForDuplicateNetworkResolution() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        assertTrue(index.claim(entry(GENERATOR_A, GENERATOR_POS), entry -> true));
+        assertTrue(index.claim(new StorageGeneratorIndex.Entry(GENERATOR_B, OWNER, DIMENSION,
+                GENERATOR_POS.offset(0, 0, 6), CONTROLLER.offset(0, 0, 6)), entry -> true));
+        assertTrue(index.isEarlier(GENERATOR_A, GENERATOR_B));
+        assertFalse(index.isEarlier(GENERATOR_B, GENERATOR_A));
+        assertFalse(index.isEarlier(GENERATOR_A, GENERATOR_A));
+    }
+
+    private static GeneratorTopology.Scan scan(Set<Long> nodes, Set<Long> inventories,
+                                               boolean boundaryComplete) {
+        return new GeneratorTopology.Scan(nodes, inventories, boundaryComplete);
+    }
+
     private static StorageGeneratorIndex.Entry entry(UUID generatorId, BlockPos pos) {
         return new StorageGeneratorIndex.Entry(generatorId, OWNER, DIMENSION, pos, CONTROLLER);
     }

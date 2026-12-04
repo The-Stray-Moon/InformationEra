@@ -15,7 +15,7 @@ import java.util.UUID;
  * 储存发生器的方块实体。
  *
  * <p>所有者与稳定发生器 UUID 只在这里持久化；放置时由权威的服务端玩家写入，不从物品数据
- * 或客户端消息推断。磁盘身份只由发生器 UUID 派生，不依赖精妙存储的方块实体类型。
+ * 或客户端消息推断。磁盘身份只由发生器 UUID 派生，不依赖任一存储模组的方块实体类型。
  */
 public class StorageGeneratorBlockEntity extends BlockEntity {
 
