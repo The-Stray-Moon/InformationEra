@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "OEO",
+    "RIR",
+    "OEO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "E": "minecraft:ender_eye",
+    "R": "minecraft:redstone",
+    "I": "minecraft:iron_block"
+  },
+  "result": {
+    "id": "informationera:storage_generator",
+    "count": 1
+  }
+}

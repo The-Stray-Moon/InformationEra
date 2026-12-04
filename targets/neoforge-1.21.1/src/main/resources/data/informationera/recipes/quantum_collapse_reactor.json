@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ODO",
+    "DND",
+    "ODO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "D": "minecraft:diamond",
+    "N": "minecraft:nether_star"
+  },
+  "result": {
+    "id": "informationera:quantum_collapse_reactor",
+    "count": 1
+  }
+}

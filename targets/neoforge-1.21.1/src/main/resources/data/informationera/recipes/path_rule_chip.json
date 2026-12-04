@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "RPR",
+    "PQP",
+    "RPR"
+  ],
+  "key": {
+    "R": "minecraft:redstone",
+    "P": "minecraft:paper",
+    "Q": "minecraft:quartz"
+  },
+  "result": {
+    "id": "informationera:path_rule_chip",
+    "count": 1
+  }
+}

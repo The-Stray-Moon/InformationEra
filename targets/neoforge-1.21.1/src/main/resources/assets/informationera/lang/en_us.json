@@ -176,6 +176,7 @@
   "item.informationera.storage_card.tooltip": "Provides %s items of storage space for the Information Disk",
   "item.informationera.storage_card.bound": "Disk %s",
   "item.informationera.storage_card.unbound": "Unbound: gets its disk id on first insert",
+  "block.informationera.storage_generator": "Quantum Coherence Generator",
   "item.informationera.quantum_collapse_reactor": "Quantum Collapse Reactor",
   "item.informationera.quantum_collapse_reactor.tooltip": "Collapses items into information, and restores information into items",
   "curios.identifier.trinkets": "Trinket",

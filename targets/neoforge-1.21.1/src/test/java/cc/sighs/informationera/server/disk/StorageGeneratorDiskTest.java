@@ -1,0 +1,105 @@
+package cc.sighs.informationera.server.disk;
+
+import cc.sighs.informationera.api.disk.DiskId;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import org.junit.jupiter.api.Test;
+
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** 世界方块磁盘的稳定身份、控制器唯一性与索引持久化。 */
+class StorageGeneratorDiskTest {
+
+    private static final UUID GENERATOR_A = UUID.fromString("11111111-2222-3333-4444-555555555555");
+    private static final UUID GENERATOR_B = UUID.fromString("66666666-7777-8888-9999-aaaaaaaaaaaa");
+    private static final UUID OWNER = UUID.fromString("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
+    private static final String DIMENSION = "minecraft:overworld";
+    private static final BlockPos CONTROLLER = new BlockPos(10, 64, -4);
+    private static final BlockPos GENERATOR_POS = CONTROLLER.above();
+
+    @Test
+    void diskIdIsStableAndRoundTrips() {
+        DiskId id = StorageGeneratorDisks.diskId(GENERATOR_A);
+        assertEquals("informationera:storage_generator/" + GENERATOR_A, id.canonical());
+        assertEquals(id.canonical(), id.wire());
+        assertFalse(id.isCard());
+        assertFalse(id.isBackpack());
+        assertTrue(StorageGeneratorDisks.isGeneratorDisk(id));
+        assertEquals(GENERATOR_A, StorageGeneratorDisks.generatorIdOf(id));
+        assertEquals(id, DiskId.parse(id.canonical()));
+        assertNotEquals(id, StorageGeneratorDisks.diskId(GENERATOR_B));
+    }
+
+    @Test
+    void rejectsMalformedGeneratorDiskIds() {
+        assertFalse(StorageGeneratorDisks.isGeneratorDisk(DiskId.CARD));
+        assertNull(StorageGeneratorDisks.generatorIdOf(DiskId.of("informationera",
+                "storage_generator/not-a-uuid")));
+        assertNull(StorageGeneratorDisks.generatorIdOf(DiskId.of("informationera", "other/x")));
+    }
+
+    @Test
+    void oneControllerAcceptsOnlyOneLiveGenerator() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        StorageGeneratorIndex.Entry first = entry(GENERATOR_A, GENERATOR_POS);
+        StorageGeneratorIndex.Entry second = entry(GENERATOR_B, GENERATOR_POS.offset(1, 0, 1));
+        assertTrue(index.claim(first, entry -> true));
+        assertFalse(index.claim(second, entry -> true));
+        assertEquals(GENERATOR_A, index.findByController(DIMENSION, CONTROLLER).generatorId());
+        assertNull(index.find(GENERATOR_B));
+    }
+
+    @Test
+    void staleControllerRecordCanBeReplaced() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        assertTrue(index.claim(entry(GENERATOR_A, GENERATOR_POS), entry -> true));
+        StorageGeneratorIndex.Entry replacement = entry(GENERATOR_B, GENERATOR_POS);
+        assertTrue(index.claim(replacement, entry -> false));
+        assertNull(index.find(GENERATOR_A));
+        assertEquals(GENERATOR_B, index.findByController(DIMENSION, CONTROLLER).generatorId());
+        assertEquals(1, index.entries().size());
+    }
+
+    @Test
+    void duplicateGeneratorPositionIsRejected() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        assertTrue(index.claim(entry(GENERATOR_A, GENERATOR_POS), entry -> true));
+        StorageGeneratorIndex.Entry otherController = new StorageGeneratorIndex.Entry(
+                GENERATOR_B, OWNER, DIMENSION, GENERATOR_POS, CONTROLLER.offset(0, 0, 8));
+        assertFalse(index.claim(otherController, entry -> true));
+    }
+
+    @Test
+    void indexSurvivesNbtRoundTripWithOwner() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        assertTrue(index.claim(entry(GENERATOR_A, GENERATOR_POS), entry -> true));
+        CompoundTag saved = index.writeTag();
+        StorageGeneratorIndex loaded = StorageGeneratorIndex.read(saved);
+        StorageGeneratorIndex.Entry entry = loaded.find(GENERATOR_A);
+        assertEquals(OWNER, entry.owner());
+        assertEquals(CONTROLLER, entry.controllerPos());
+        assertEquals(GENERATOR_POS, entry.pos());
+        assertEquals(DIMENSION, entry.dimension());
+    }
+
+    @Test
+    void storageNetworkFailsClosedWhenAnyPositionIsNotLoaded() {
+        Set<BlockPos> positions = Set.of(CONTROLLER, GENERATOR_POS);
+        assertTrue(ControllerNetworkAccess.allStoragePositionsLoaded(positions, pos -> true));
+        assertFalse(ControllerNetworkAccess.allStoragePositionsLoaded(positions,
+                pos -> !pos.equals(GENERATOR_POS)));
+        assertFalse(ControllerNetworkAccess.allStoragePositionsLoaded(Set.of(), pos -> true));
+        assertFalse(ControllerNetworkAccess.allStoragePositionsLoaded(null, pos -> true));
+    }
+
+    private static StorageGeneratorIndex.Entry entry(UUID generatorId, BlockPos pos) {
+        return new StorageGeneratorIndex.Entry(generatorId, OWNER, DIMENSION, pos, CONTROLLER);
+    }
+}

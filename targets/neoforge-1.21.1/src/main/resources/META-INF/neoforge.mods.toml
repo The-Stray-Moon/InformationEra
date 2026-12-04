@@ -51,3 +51,10 @@ versionRange = "[1.5.44,)"
 ordering = "AFTER"
 side = "BOTH"
 
+[[dependencies.${mod_id}]]
+modId = "sophisticatedstorage"
+type = "optional"
+versionRange = "[1.6.24,)"
+ordering = "AFTER"
+side = "BOTH"
+

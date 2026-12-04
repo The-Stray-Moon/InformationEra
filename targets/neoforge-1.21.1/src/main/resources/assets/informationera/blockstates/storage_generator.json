@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "informationera:block/storage_generator"
+    }
+  }
+}

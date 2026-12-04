@@ -9,6 +9,7 @@ import cc.sighs.informationera.item.StorageCardItem;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.server.disk.DiskBackend;
 import cc.sighs.informationera.server.disk.PlayerDiskService;
+import cc.sighs.informationera.server.disk.StorageGeneratorDisks;
 import cc.sighs.informationera.share.ShareAccess;
 import cc.sighs.informationera.share.ShareAcl;
 import cc.sighs.informationera.share.ShareRule;
@@ -124,6 +125,10 @@ public final class SharedDiskService {
         String driveId = PlayerDiskService.normalizeDriveId(driveOrKey);
         DiskId id = DiskId.parse(driveId);
         if (id == null || isSharedDriveId(id)) {
+            return null;
+        }
+        if (StorageGeneratorDisks.isGeneratorDisk(id)) {
+            // 世界方块磁盘只属于放置者本人，不能作为共享盘暴露。
             return null;
         }
         DiskBackend backend = PlayerDiskService.resolveLocal(player, id);
@@ -408,6 +413,9 @@ public final class SharedDiskService {
             ServerPlayer owner = server.getPlayerList().getPlayer(ownerId);
             DiskId diskId = DiskId.parse(entry.bindingId());
             if (diskId == null) {
+                return null;
+            }
+            if (StorageGeneratorDisks.isGeneratorDisk(diskId)) {
                 return null;
             }
             if (owner == null) {

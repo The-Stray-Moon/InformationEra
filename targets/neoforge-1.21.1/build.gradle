@@ -67,6 +67,11 @@ dependencies {
     runtimeOnly "maven.modrinth:sophisticated-backpacks:${sophisticatedbackpacks_version}"
     runtimeOnly "maven.modrinth:sophisticated-core:${sophisticatedcore_version}"
 
+    // Optional Sophisticated Storage integration. Only the controller network adapter
+    // references its types, and that adapter is resolved after the mods are loaded.
+    compileOnly "maven.modrinth:sophisticated-storage:${sophisticatedstorage_version}"
+    runtimeOnly "maven.modrinth:sophisticated-storage:${sophisticatedstorage_version}"
+
     // Optional recipe-viewer integrations. Never bundled or required by the published mod.
     compileOnly 'mezz.jei:jei-1.21.1-common-api:19.70.0.469'
     compileOnly 'maven.modrinth:emi:1.1.24+1.21.1+neoforge'

@@ -32,6 +32,9 @@ public final class InformationEraNeoForge121 {
     public InformationEraNeoForge121(IEventBus modEventBus, net.neoforged.fml.ModContainer modContainer, Dist dist) {
         // 物品注册两端都要做：客户端也要有物品定义才能画出图标。
         cc.sighs.informationera.item.ModItems.register(modEventBus);
+        cc.sighs.informationera.block.ModBlocks.register(modEventBus);
+        cc.sighs.informationera.block.ModBlockEntities.register(modEventBus);
+        modEventBus.addListener(cc.sighs.informationera.server.disk.StorageGeneratorTickets::register);
         // Server-authoritative optional integration switch. The client may load this file too,
         // but only the server uses it to decide whether backpack drives are scanned/sent.
         modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON,
@@ -48,6 +51,7 @@ public final class InformationEraNeoForge121 {
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerClone);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
+        NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
     }
 
@@ -102,6 +106,11 @@ public final class InformationEraNeoForge121 {
             cc.sighs.informationera.server.PathRuleAutomation.forget(player);
             cc.sighs.informationera.net.DiskRequestDispatcher.forgetWithdrawTickets(player);
         }
+    }
+
+    /** 服务端启动后校对发生器索引，恢复仍在的强加载票据并清理已被拆除的机器。 */
+    private void onServerStarted(net.neoforged.neoforge.event.server.ServerStartedEvent event) {
+        cc.sighs.informationera.server.disk.StorageGeneratorDisks.reconcileWorld(event.getServer());
     }
 
     /** 定期把标记为脏的磁盘刷进存档数据；真正写文件由 SavedData 自己按需完成。 */

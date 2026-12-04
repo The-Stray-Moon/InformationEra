@@ -1,6 +1,8 @@
 package cc.sighs.informationera.item;
 
 import cc.sighs.informationera.InformationEraNeoForge121;
+import cc.sighs.informationera.block.ModBlocks;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
@@ -11,8 +13,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 /**
  * 本模组的物品注册。
  *
- * <p>目前只有两件：储存卡（给磁盘加容量）和量子坍缩反应炉（负责虚实转换的核心饰品）。
- * 两件物品都只在这里定义、只注册一次，服务端和客户端都要注册——少了客户端那一半，
+ * <p>所有物品都在这里定义、只注册一次，服务端和客户端都要注册——少了客户端那一半，
  * 物品栏里的图标就渲染不出来。
  */
 public final class ModItems {
@@ -31,6 +32,10 @@ public final class ModItems {
     public static final DeferredItem<PathRuleChipItem> PATH_RULE_CHIP = ITEMS.registerItem(
             "path_rule_chip", PathRuleChipItem::new, new Item.Properties().stacksTo(1));
 
+    /** 储存发生器方块物品；显示名只来自语言文件。 */
+    public static final DeferredItem<BlockItem> STORAGE_GENERATOR = ITEMS.registerSimpleBlockItem(
+            "storage_generator", ModBlocks.STORAGE_GENERATOR::get);
+
     /** 量子坍缩反应炉：核心饰品，一次只带一个。 */
     public static final DeferredItem<QuantumCollapseReactorItem> QUANTUM_COLLAPSE_REACTOR = ITEMS.registerItem(
             "quantum_collapse_reactor", QuantumCollapseReactorItem::new, new Item.Properties().stacksTo(1));
@@ -46,6 +51,7 @@ public final class ModItems {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(STORAGE_CARD);
             event.accept(PATH_RULE_CHIP);
+            event.accept(STORAGE_GENERATOR);
             event.accept(QUANTUM_COLLAPSE_REACTOR);
         }
     }

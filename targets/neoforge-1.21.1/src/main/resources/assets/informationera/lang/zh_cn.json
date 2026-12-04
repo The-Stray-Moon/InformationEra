@@ -176,6 +176,7 @@
   "item.informationera.storage_card.tooltip": "为信息磁盘提供 %s 个物品的储存空间",
   "item.informationera.storage_card.bound": "磁盘 %s",
   "item.informationera.storage_card.unbound": "未绑定磁盘：插进设备后才会分配",
+  "block.informationera.storage_generator": "量子相干发生器",
   "item.informationera.quantum_collapse_reactor": "量子坍缩反应炉",
   "item.informationera.quantum_collapse_reactor.tooltip": "装备后可将物品坍缩为信息，或把信息还原为物品",
   "curios.identifier.trinkets": "饰品",
