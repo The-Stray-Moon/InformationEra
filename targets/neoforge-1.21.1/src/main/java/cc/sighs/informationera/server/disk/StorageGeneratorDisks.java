@@ -308,13 +308,23 @@ public final class StorageGeneratorDisks {
             return null;
         }
         ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
+        ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
+        if (level == null) {
+            return null;
+        }
         if (network.quantity()) {
-            ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
-            return NetworkQuantityDiskBackend.mount(player, store, level, entry.controllerPos(),
-                    entry.generatorId(), id, icon.getHoverName().getString());
+            QuantityNetwork quantity = QuantityNetwork.of(level.getBlockState(entry.controllerPos()));
+            QuantityDiskAccess access = QuantityDiskAccess.at(quantity, level,
+                    entry.controllerPos(), player);
+            if (access == null) {
+                return null;
+            }
+            return NetworkQuantityDiskBackend.mount(player, store, access, id,
+                    icon.getHoverName().getString(), icon,
+                    Set.of("generator:" + entry.generatorId()));
         }
         GeneratorProvider provider = new GeneratorProvider(
-                id, network.handler(), identities(id, entry, network));
+                id, network.handler(), identities(id, entry, network, level));
         try {
             return ItemHandlerDiskBackend.mount(player, store, provider, icon, id, true);
         } catch (RuntimeException | LinkageError failure) {
@@ -622,21 +632,76 @@ public final class StorageGeneratorDisks {
         return result;
     }
 
+    /** 当前玩家可见发生器网络的稳定 token；无线终端用同一组 token 去重。 */
+    public static Set<String> visibleNetworkIdentities(ServerPlayer player) {
+        if (player == null) {
+            return Set.of();
+        }
+        StorageGeneratorIndex index = StorageGeneratorIndex.get(player.getServer());
+        if (index == null) {
+            return Set.of();
+        }
+        LinkedHashSet<String> result = new LinkedHashSet<>();
+        for (StorageGeneratorIndex.Entry entry : index.entriesFor(player.getUUID())) {
+            try {
+                Network network = provenNetwork(player, entry, index);
+                if (network == null) {
+                    continue;
+                }
+                ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
+                if (level != null) {
+                    result.addAll(networkTokens(level, entry, network));
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                // 单个发生器网络不可证明时只跳过它自己。
+            }
+        }
+        return Set.copyOf(result);
+    }
+
+    private static Set<String> networkTokens(ServerLevel level,
+                                             StorageGeneratorIndex.Entry entry,
+                                             Network network) {
+        LinkedHashSet<String> tokens = new LinkedHashSet<>();
+        if (network.quantity()) {
+            QuantityNetwork quantity = QuantityNetwork.of(level.getBlockState(entry.controllerPos()));
+            if (quantity != null) {
+                Set<String> identities = quantity.identities(level, entry.controllerPos());
+                if (identities != null) {
+                    tokens.addAll(identities);
+                }
+            }
+            return tokens;
+        }
+        String dimension = entry.dimension();
+        if (network.tom()) {
+            for (Long node : network.scan().nodes()) {
+                if (TomNetworkAccess.isConnectorBlock(
+                        level.getBlockState(BlockPos.of(node)))) {
+                    tokens.add("tom_connector:" + dimension + ":" + node);
+                }
+            }
+            java.util.TreeSet<String> sorted = new java.util.TreeSet<>();
+            for (Long node : network.scan().nodes()) {
+                sorted.add(dimension + ":" + node);
+            }
+            if (!sorted.isEmpty()) {
+                tokens.add("tom_network:" + String.join(",", sorted));
+            }
+            tokens.add("tom_connector:" + dimension + ":" + entry.controllerPos().asLong());
+        } else {
+            tokens.add("controller:" + dimension + ":" + entry.controllerPos().asLong());
+            tokens.add("storage_generator:" + entry.generatorId());
+        }
+        return tokens;
+    }
+
     private static Set<String> identities(DiskId id, StorageGeneratorIndex.Entry entry,
-                                          Network network) {
+                                          Network network, ServerLevel level) {
         LinkedHashSet<String> identities = new LinkedHashSet<>();
         identities.add("drive:" + id.wire());
         identities.add("generator:" + entry.generatorId());
-        if (network.quantity()) {
-            identities.add("rs_controller:" + entry.dimension() + ":"
-                    + entry.controllerPos().asLong());
-        } else if (network.tom()) {
-            identities.add("tom_connector:" + entry.dimension() + ":"
-                    + entry.controllerPos().asLong());
-        } else {
-            identities.add("controller:" + entry.dimension() + ":"
-                    + entry.controllerPos().asLong());
-        }
+        identities.addAll(networkTokens(level, entry, network));
         for (Long pos : network.scan().nodes()) {
             identities.add("network:" + entry.dimension() + ":" + pos);
         }

@@ -57,6 +57,11 @@ public final class PlayerDiskService {
                 result.add(info);
             }
         }
+        for (DiskInfo info : CarriedTerminalDisks.describeAll(player)) {
+            if (seen.add(info.id())) {
+                result.add(info);
+            }
+        }
         for (ItemDiskCandidate candidate : scanItemDisks(player)) {
             if (!seen.add(candidate.id())) {
                 continue;
@@ -143,6 +148,9 @@ public final class PlayerDiskService {
         if (StorageGeneratorDisks.isGeneratorDisk(id)) {
             return StorageGeneratorDisks.resolve(player, id);
         }
+        if (CarriedTerminalDisks.isTerminalDisk(id)) {
+            return CarriedTerminalDisks.resolve(player, id);
+        }
         if (id.isCard()) {
             for (DeviceDiskProvider provider : DiskProviderRegistry.table().deviceProviders()) {
                 try {
@@ -192,6 +200,11 @@ public final class PlayerDiskService {
         List<DiskBackend> result = new ArrayList<>();
         Set<DiskId> seen = new HashSet<>();
         for (DiskBackend backend : StorageGeneratorDisks.extraBackends(player)) {
+            if (seen.add(backend.id())) {
+                result.add(backend);
+            }
+        }
+        for (DiskBackend backend : CarriedTerminalDisks.extraBackends(player)) {
             if (seen.add(backend.id())) {
                 result.add(backend);
             }

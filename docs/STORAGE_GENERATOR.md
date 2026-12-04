@@ -133,6 +133,70 @@ disk: there is no `IItemHandler`, no fake slot and no second inventory.
   stock, an explicit purge or an empty recycle bin performs the corresponding real
   RS extract and applies the per-disk zero-stock policy.
 
+### Carried wireless terminals
+
+A player carrying a terminal with its own persistent network link can use it as a
+real network disk without placing a storage generator. Supported terminals:
+
+- Tom's Simple Storage `adv_wireless_terminal`, bound through its `boundPos`
+  (`WorldPos`) component. Plain `wireless_terminal` has no persistent identity and
+  is never exposed.
+- Refined Storage `wireless_grid` and `creative_wireless_grid`, using the item's
+  `network_location` component.
+- AE2 `wireless_terminal` and `wireless_crafting_terminal`, using
+  `AEComponents.WIRELESS_LINK_TARGET`.
+
+The disk id is derived only from the terminal kind, the real dimension and the
+bound block position:
+`informationera:terminal/<kind>/<dimension>/<x>/<y>/<z>`. The dimension segment is
+length-prefixed (`<namespace length>_<namespace>_<path>`) so dimensions such as
+`a:b_c` and `a_b:c` cannot collide. The id is never derived from an inventory slot,
+display name, aim target or client-supplied value. The bound component is re-read
+from the currently carried `ItemStack` on every scan, mount, read and write. Removing the terminal, changing its link, forging an id or losing
+network compatibility makes the disk unavailable immediately; it is not
+synchronized to an empty disk and its layout is preserved.
+
+Quantity access always uses the terminal's own live storage:
+
+- RS uses the `NetworkItemHelper` context and the network's
+  `StorageNetworkComponent` with native long quantities. The context enforces the
+  bound `NetworkItemTargetBlockEntity`, its player-range validator, loaded chunks
+  and the item's energy; the adapter additionally checks RS `OPEN`/`INSERT`/
+  `EXTRACT`, network energy and the same controller/network identity.
+- AE2 resolves the bound Wireless Access Point, requires the WAP to be active and
+  ticking, the player to be in range and in the same dimension, the grid to be
+  booted and powered, and the terminal item to retain enough AE power. All moves
+  use AE2's powered item transfer APIs with the player's action source. This AE2
+  version exposes no separate console-security permission service in its public
+  API, so no invented gate is added.
+- Tom uses the real `StorageTerminalBlockEntity` at the bound position. The block
+  must be loaded, still in Tom's remote-activate tag and a real terminal, and the
+  player must pass Tom's own `canInteractWith` beacon/dimension rules plus the
+  advanced terminal range. Reads enumerate the live merged handler built from the
+  terminal's own network access; inserts and withdrawals use the terminal's real
+  `pushStack`/`pullStack` paths. Tom has no terminal item energy.
+
+Multiple carried terminals pointing at the same physical network produce one disk
+with a stable selection rule: available terminals are grouped by a stable network
+key (controller, grid or Tom cable network), then the earliest bound position wins.
+Networks already exposed by a storage generator are excluded by storage identities.
+Cross-drive transfers also compare the same network identities, so two views of the
+same real storage cannot exchange items.
+
+Terminal disks are transient: they are not added to path-rule automatic filing and
+cannot be bound to the sharing system. Offline or shared resolution fails closed;
+no snapshot, second inventory or shadow quantity is kept. The normal server-side
+transfer tickets, real-quantity checks and partial-acceptance rules still apply.
+
+```text
+# Development-only optional dependencies; none is bundled.
+toms-storage            compileOnly + runtimeOnly
+refined-storage 2.0.9   compileOnly + runtimeOnly
+ae2 19.2.20             compileOnly + runtimeOnly (+ GuideME for dev runtime)
+```
+
+
+
 ### Same real storage, multiple anchors
 
 Two Inventory Connectors or generators can end up on the same cable network, and a

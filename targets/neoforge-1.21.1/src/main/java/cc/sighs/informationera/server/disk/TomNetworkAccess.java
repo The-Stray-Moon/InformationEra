@@ -1,9 +1,13 @@
 package cc.sighs.informationera.server.disk;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -38,6 +42,8 @@ public final class TomNetworkAccess {
     public static final String MOD_ID = "toms_storage";
     public static final ResourceLocation CONNECTOR_ID =
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "inventory_connector");
+    private static final ResourceLocation ADV_WIRELESS_TERMINAL_ID =
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "adv_wireless_terminal");
 
     private TomNetworkAccess() {
     }
@@ -72,6 +78,81 @@ public final class TomNetworkAccess {
                 && state.is(BuiltInRegistries.BLOCK.get(CONNECTOR_ID));
     }
 
+    /** 普通 wireless_terminal 没有持久链接，绝不能当成盘；只有 adv 终端。 */
+    public static boolean isAdvancedTerminal(ItemStack stack) {
+        return stack != null && !stack.isEmpty()
+                && ADV_WIRELESS_TERMINAL_ID.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+    }
+
+    public static GlobalPos terminalLink(ItemStack stack) {
+        if (!available() || !isAdvancedTerminal(stack)) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalLink(stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    public static Set<String> terminalIdentities(ServerPlayer player, ItemStack stack) {
+        if (player == null || !available()) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalIdentities(player, stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    public static List<RefinedStorageNetworkAccess.Entry> terminalSnapshot(ServerPlayer player,
+                                                                           ItemStack stack) {
+        if (player == null || !available()) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalSnapshot(player, stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    public static long terminalCount(ServerPlayer player, ItemStack stack, ItemStack probe) {
+        if (player == null || !available()) {
+            return -1L;
+        }
+        try {
+            return RuntimeAccess.terminalCount(player, stack, probe);
+        } catch (RuntimeException | LinkageError failure) {
+            return -1L;
+        }
+    }
+
+    public static long terminalInsert(ServerPlayer player, ItemStack stack,
+                                      ItemStack probe, long amount) {
+        if (player == null || !available()) {
+            return 0L;
+        }
+        try {
+            return RuntimeAccess.terminalInsert(player, stack, probe, amount);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
+    }
+
+    public static long terminalExtract(ServerPlayer player, ItemStack stack,
+                                       ItemStack probe, long amount) {
+        if (player == null || !available()) {
+            return 0L;
+        }
+        try {
+            return RuntimeAccess.terminalExtract(player, stack, probe, amount);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
+    }
+
     /**
      * 解析连接器所在的整张网络；锚点不是库存连接器、网络含无法枚举的连接器类型、
      * 合并 handler 缺失或扫描跨越未加载区块时返回 {@code null} 或标记边界不完整。
@@ -94,6 +175,210 @@ public final class TomNetworkAccess {
     private static final class RuntimeAccess {
 
         private RuntimeAccess() {
+        }
+
+        static GlobalPos terminalLink(ItemStack stack) {
+            if (!isAdvancedTerminal(stack)) {
+                return null;
+            }
+            com.tom.storagemod.components.WorldPos bound = stack.get(
+                    com.tom.storagemod.Content.boundPosComponent.get());
+            return bound == null ? null : GlobalPos.of(bound.dim(), bound.pos());
+        }
+
+        static Set<String> terminalIdentities(ServerPlayer player, ItemStack stack) {
+            var terminal = terminal(player, stack);
+            return terminal == null ? null : identities(terminal);
+        }
+
+        static List<RefinedStorageNetworkAccess.Entry> terminalSnapshot(ServerPlayer player,
+                                                                        ItemStack stack) {
+            var terminal = terminal(player, stack);
+            if (terminal == null) {
+                return null;
+            }
+            IItemHandler handler = terminalHandler(terminal);
+            if (handler == null) {
+                return null;
+            }
+            List<RefinedStorageNetworkAccess.Entry> result = new ArrayList<>();
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                ItemStack item = handler.getStackInSlot(slot);
+                if (item == null || item.isEmpty()) {
+                    continue;
+                }
+                result.add(new RefinedStorageNetworkAccess.Entry(item, item.getCount()));
+            }
+            return List.copyOf(result);
+        }
+
+        static long terminalCount(ServerPlayer player, ItemStack stack, ItemStack probe) {
+            if (probe == null || probe.isEmpty()) {
+                return -1L;
+            }
+            var terminal = terminal(player, stack);
+            if (terminal == null) {
+                return -1L;
+            }
+            IItemHandler handler = terminalHandler(terminal);
+            if (handler == null) {
+                return -1L;
+            }
+            long total = 0L;
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                ItemStack item = handler.getStackInSlot(slot);
+                if (item != null && !item.isEmpty()
+                        && ItemStack.isSameItemSameComponents(item, probe)) {
+                    total += item.getCount();
+                }
+            }
+            return total;
+        }
+
+        private static IItemHandler terminalHandler(
+                com.tom.storagemod.block.entity.StorageTerminalBlockEntity terminal) {
+            if (!(terminal.getLevel() instanceof ServerLevel level) || terminal.isRemoved()) {
+                return null;
+            }
+            BlockState state = level.getBlockState(terminal.getBlockPos());
+            if (!(state.getBlock() instanceof com.tom.storagemod.block.AbstractStorageTerminalBlock)) {
+                return null;
+            }
+            Direction facing = state.getValue(com.tom.storagemod.block.AbstractStorageTerminalBlock.FACING);
+            com.tom.storagemod.block.AbstractStorageTerminalBlock.TerminalPos terminalPos =
+                    state.getValue(com.tom.storagemod.block.AbstractStorageTerminalBlock.TERMINAL_POS);
+            if (terminalPos == com.tom.storagemod.block.AbstractStorageTerminalBlock.TerminalPos.UP) {
+                facing = Direction.UP;
+            } else if (terminalPos == com.tom.storagemod.block.AbstractStorageTerminalBlock.TerminalPos.DOWN) {
+                facing = Direction.DOWN;
+            }
+            BlockPos accessPos = terminal.getBlockPos().relative(facing);
+            var network = new com.tom.storagemod.inventory.NetworkInventory();
+            network.onLoad(level, accessPos, facing.getOpposite(), terminal);
+            var access = network.getAccess(level, terminal.getBlockPos());
+            if (access == null) {
+                return null;
+            }
+            Object handler = access.getPlatformHandler();
+            return handler instanceof IItemHandler itemHandler ? itemHandler : null;
+        }
+
+        static long terminalInsert(ServerPlayer player, ItemStack stack, ItemStack probe,
+                                   long amount) {
+            if (probe == null || probe.isEmpty() || amount <= 0L) {
+                return 0L;
+            }
+            var terminal = terminal(player, stack);
+            if (terminal == null) {
+                return 0L;
+            }
+            long remaining = amount;
+            long accepted = 0L;
+            while (remaining > 0L) {
+                int chunk = (int) Math.min(remaining, probe.getMaxStackSize());
+                ItemStack input = probe.copyWithCount(chunk);
+                ItemStack leftover = terminal.pushStack(input);
+                int moved = chunk - (leftover == null ? 0 : leftover.getCount());
+                if (moved <= 0) {
+                    break;
+                }
+                accepted += moved;
+                remaining -= moved;
+            }
+            return accepted;
+        }
+
+        static long terminalExtract(ServerPlayer player, ItemStack stack, ItemStack probe,
+                                    long amount) {
+            if (probe == null || probe.isEmpty() || amount <= 0L) {
+                return 0L;
+            }
+            var terminal = terminal(player, stack);
+            if (terminal == null) {
+                return 0L;
+            }
+            long remaining = amount;
+            long extracted = 0L;
+            while (remaining > 0L) {
+                long chunk = Math.min(remaining, probe.getMaxStackSize());
+                var pulled = terminal.pullStack(
+                        new com.tom.storagemod.inventory.StoredItemStack(probe), chunk);
+                if (pulled == null || pulled.getQuantity() <= 0L) {
+                    break;
+                }
+                long moved = Math.min(chunk, pulled.getQuantity());
+                extracted += moved;
+                remaining -= moved;
+            }
+            return extracted;
+        }
+
+        private static com.tom.storagemod.block.entity.StorageTerminalBlockEntity terminal(
+                ServerPlayer player, ItemStack stack) {
+            if (player == null || stack == null || stack.isEmpty()
+                    || !(stack.getItem() instanceof com.tom.storagemod.item.WirelessTerminal wireless)) {
+                return null;
+            }
+            GlobalPos linked = terminalLink(stack);
+            if (linked == null || player.getServer() == null) {
+                return null;
+            }
+            ServerLevel level = player.getServer().getLevel(linked.dimension());
+            if (level == null || !level.isLoaded(linked.pos())
+                    || !level.getBlockState(linked.pos())
+                    .is(com.tom.storagemod.StorageTags.REMOTE_ACTIVATE)) {
+                return null;
+            }
+            BlockEntity blockEntity = level.getBlockEntity(linked.pos());
+            if (!(blockEntity instanceof com.tom.storagemod.block.entity.StorageTerminalBlockEntity terminal)
+                    || terminal.isRemoved()
+                    || !terminal.canInteractWith(player, false)) {
+                return null;
+            }
+            if (player.level() == level) {
+                int range = wireless.getRange(player, stack);
+                double distanceSquared = player.distanceToSqr(
+                        linked.pos().getX() + 0.5,
+                        linked.pos().getY() + 0.5,
+                        linked.pos().getZ() + 0.5);
+                if (range <= 0 || distanceSquared > (double) range * range) {
+                    return null;
+                }
+            }
+            return terminal;
+        }
+
+        private static Set<String> identities(
+                com.tom.storagemod.block.entity.StorageTerminalBlockEntity terminal) {
+            if (!(terminal.getLevel() instanceof ServerLevel level)) {
+                return null;
+            }
+            String dimension = level.dimension().location().toString();
+            LinkedHashSet<String> result = new LinkedHashSet<>();
+            result.add("tom_terminal:" + dimension + ":" + terminal.getBlockPos().asLong());
+            try {
+                java.util.Collection<BlockPos> networkNodes =
+                        com.tom.storagemod.inventory.InventoryCableNetwork.getNetwork(level)
+                                .getNetworkNodes(terminal.getBlockPos());
+                if (networkNodes != null) {
+                    java.util.TreeSet<String> sorted = new java.util.TreeSet<>();
+                    for (BlockPos node : networkNodes) {
+                        if (node == null) {
+                            continue;
+                        }
+                        sorted.add(dimension + ":" + node.asLong());
+                        if (level.isLoaded(node) && isConnectorBlock(level.getBlockState(node))) {
+                            result.add("tom_connector:" + dimension + ":" + node.asLong());
+                        }
+                    }
+                    if (!sorted.isEmpty()) {
+                        result.add("tom_network:" + String.join(",", sorted));
+                    }
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                // 网络节点只用于去重；终端真实库存仍由 getStacks/push/pull 提供。
+            }
+            return Set.copyOf(result);
         }
 
         static Snapshot snapshot(ServerLevel level, BlockPos anchorPos) {

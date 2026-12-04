@@ -339,7 +339,8 @@ public final class PathRuleAutomation {
     }
 
     private static void addContainer(List<DiskRules> out, PathRuleStore store, DiskBackend backend) {
-        if (backend == null) {
+        if (backend == null || backend.isTransientStorage()) {
+            // 无线终端依赖距离/电量/活动网络，不能成为自动归类目标。
             return;
         }
         String key = RuleContainerKey.ofBackend(backend);

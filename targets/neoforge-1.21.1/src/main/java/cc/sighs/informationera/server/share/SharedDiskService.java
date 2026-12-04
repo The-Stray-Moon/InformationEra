@@ -73,6 +73,11 @@ public final class SharedDiskService {
                 && id.path().startsWith("shared/");
     }
 
+    private static boolean isCarriedTerminalDisk(DiskId id) {
+        return id != null && DiskId.NAMESPACE.equals(id.namespace())
+                && id.path().startsWith("terminal/");
+    }
+
     public static SharedEntry entryByDriveId(String raw) {
         DiskId id = DiskId.parse(raw);
         if (!isSharedDriveId(id)) {
@@ -129,6 +134,10 @@ public final class SharedDiskService {
         }
         if (StorageGeneratorDisks.isGeneratorDisk(id)) {
             // 世界方块磁盘只属于放置者本人，不能作为共享盘暴露。
+            return null;
+        }
+        if (isCarriedTerminalDisk(id)) {
+            // 随身体终端依赖距离、电量和活动网络，离线/共享无法证明，不提供快照。
             return null;
         }
         DiskBackend backend = PlayerDiskService.resolveLocal(player, id);
@@ -416,6 +425,9 @@ public final class SharedDiskService {
                 return null;
             }
             if (StorageGeneratorDisks.isGeneratorDisk(diskId)) {
+                return null;
+            }
+            if (isCarriedTerminalDisk(diskId)) {
                 return null;
             }
             if (owner == null) {

@@ -2,16 +2,13 @@ package cc.sighs.informationera.server.disk;
 
 import cc.sighs.informationera.api.disk.DiskCapability;
 import cc.sighs.informationera.api.disk.DiskId;
-import cc.sighs.informationera.block.ModBlocks;
 import cc.sighs.informationera.disk.DiskFolder;
 import cc.sighs.informationera.disk.ItemKey;
 import cc.sighs.informationera.disk.OpResult;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.util.ItemStacks;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -19,62 +16,64 @@ import net.neoforged.neoforge.items.IItemHandler;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
- * 直接以 Refined Storage 网络库存为真实来源的数量型磁盘。
+ * 直接以真实长数量网络库存为来源的数量型磁盘。
  *
- * <p>磁盘身份仍由发生器 UUID 派生，布局（文件夹/文件名/回收站）仍由
- * {@link PlayerDiskStore} 持久化。每次操作都通过 {@link RefinedStorageNetworkAccess}
- * 重新解析当前锚点网络，逐次检查控制器、能量和 RS 权限；没有槽位 handler、没有缓存
- * 库存、没有第二份数量。
+ * <p>真实库存由 {@link QuantityDiskAccess} 每次重新解析；布局（文件夹/文件名/回收站）仍由
+ * {@link PlayerDiskStore} 按稳定身份持久化。没有槽位 handler、没有缓存库存、没有第二份数量。
  *
  * <p>外部扫描只更新数量并为新出现的物品种类建文件，从不因一次同步删除已有分类或别名：
- * 网络断电、失权或拓扑变化导致的不可读/空结果不能被当成“玩家取空”。只有玩家在本磁盘
- * 上明确取空或彻底删除时，才按磁盘的 0 库存设置处理别名。
+ * 网络断电、失权、终端卸下或拓扑变化导致的不可读/空结果不能被当成“玩家取空”。只有玩家在
+ * 本磁盘上明确取空或彻底删除时，才按磁盘的 0 库存设置处理别名。
  */
 final class NetworkQuantityDiskBackend implements DiskBackend {
 
-    private final QuantityNetwork network;
+    private final QuantityDiskAccess access;
     private final ServerPlayer player;
     private final PlayerDiskStore store;
-    private final ServerLevel level;
-    private final BlockPos controllerPos;
-    private final UUID generatorId;
     private final DiskId id;
     private final PlayerDisk disk;
     private final ItemStack icon;
+    private final Set<String> baseIdentities;
+    private final boolean transientStorage;
     private String displayName;
 
     private NetworkQuantityDiskBackend(ServerPlayer player, PlayerDiskStore store,
-                                      ServerLevel level, BlockPos controllerPos, UUID generatorId,
-                                      DiskId id, PlayerDisk disk, ItemStack icon,
-                                      String displayName) {
-        this.network = QuantityNetwork.of(level.getBlockState(controllerPos));
+                                      QuantityDiskAccess access, DiskId id, PlayerDisk disk,
+                                      ItemStack icon, String displayName,
+                                      Set<String> baseIdentities, boolean transientStorage) {
+        this.access = access;
         this.player = player;
         this.store = store;
-        this.level = level;
-        this.controllerPos = controllerPos;
-        this.generatorId = generatorId;
         this.id = id;
         this.disk = disk;
         this.icon = icon;
         this.displayName = displayName;
+        this.baseIdentities = Set.copyOf(baseIdentities);
+        this.transientStorage = transientStorage;
     }
 
     static NetworkQuantityDiskBackend mount(ServerPlayer player, PlayerDiskStore store,
-                                           ServerLevel level, BlockPos controllerPos,
-                                           UUID generatorId, DiskId id, String defaultName) {
-        if (player == null || store == null || level == null || controllerPos == null
-                || generatorId == null || id == null) {
+                                           QuantityDiskAccess access, DiskId id,
+                                           String defaultName, ItemStack icon,
+                                           Set<String> baseIdentities) {
+        return mount(player, store, access, id, defaultName, icon, baseIdentities, false);
+    }
+
+    static NetworkQuantityDiskBackend mount(ServerPlayer player, PlayerDiskStore store,
+                                           QuantityDiskAccess access, DiskId id,
+                                           String defaultName, ItemStack icon,
+                                           Set<String> baseIdentities,
+                                           boolean transientStorage) {
+        if (player == null || store == null || access == null || id == null) {
             return null;
         }
-        QuantityNetwork network = QuantityNetwork.of(level.getBlockState(controllerPos));
-        if (network == null) return null;
-        var contents = network.snapshot(level, controllerPos, player);
+        var contents = access.snapshot();
         if (contents == null) {
             return null;
         }
@@ -103,10 +102,11 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
             return null;
         }
         store.markProviderDirty(id.wire());
-        ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
-        icon.setCount(1);
-        return new NetworkQuantityDiskBackend(player, store, level, controllerPos.immutable(),
-                generatorId, id, disk, icon, disk.diskName());
+        ItemStack safeIcon = icon == null || icon.isEmpty()
+                ? ItemStack.EMPTY : icon.copyWithCount(1);
+        return new NetworkQuantityDiskBackend(player, store, access, id, disk, safeIcon,
+                disk.diskName(), baseIdentities == null ? Set.of() : baseIdentities,
+                transientStorage);
     }
 
     @Override
@@ -140,17 +140,26 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
     }
 
     @Override
+    public boolean isTransientStorage() {
+        return transientStorage;
+    }
+
+    @Override
     public IItemHandler itemHandler() {
         return null;
     }
 
     @Override
     public Set<String> storageIdentities() {
-        String dimension = level.dimension().location().toString();
-        return Set.of(
-                "drive:" + id.wire(),
-                "generator:" + generatorId,
-                network.identityPrefix + dimension + ":" + controllerPos.asLong());
+        Set<String> network = access.storageIdentities();
+        if (network == null) {
+            return null;
+        }
+        LinkedHashSet<String> identities = new LinkedHashSet<>();
+        identities.add("drive:" + id.wire());
+        identities.addAll(baseIdentities);
+        identities.addAll(network);
+        return Set.copyOf(identities);
     }
 
     @Override
@@ -184,7 +193,7 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return 0L;
         }
-        long accepted = network.insert(level, controllerPos, player, probe, amount);
+        long accepted = access.insert(probe, amount);
         if (accepted <= 0L) {
             return 0L;
         }
@@ -216,16 +225,12 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
 
     @Override
     public ItemStack extractRaw(ItemKey key, long amount) {
-        if (key == null || amount <= 0L) {
+        long actual = extractRawAmount(key, Math.min(amount, Integer.MAX_VALUE));
+        if (actual <= 0L) {
             return ItemStack.EMPTY;
         }
         ItemStack probe = probe(key);
         if (probe.isEmpty()) {
-            return ItemStack.EMPTY;
-        }
-        long actual = network.extract(level, controllerPos, player, probe,
-                Math.min(amount, Integer.MAX_VALUE));
-        if (actual <= 0L) {
             return ItemStack.EMPTY;
         }
         probe.setCount((int) actual);
@@ -241,7 +246,7 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return 0L;
         }
-        return network.extract(level, controllerPos, player, probe, amount);
+        return access.extract(probe, amount);
     }
 
     @Override
@@ -253,16 +258,16 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return -1L;
         }
-        return network.count(level, controllerPos, player, probe);
+        return access.count(probe);
     }
 
     @Override
     public long transferableAmount(ItemKey key, long amount) {
         ItemStack stack = probe(key);
-        if (stack.isEmpty() || amount <= 0) return 0;
-        return network == QuantityNetwork.AE2
-                ? Ae2NetworkAccess.simulateExtraction(level, controllerPos, player, stack, amount)
-                : RefinedStorageNetworkAccess.simulateExtraction(level, controllerPos, player, stack, amount);
+        if (stack.isEmpty() || amount <= 0) {
+            return 0;
+        }
+        return access.simulateExtraction(stack, amount);
     }
 
     @Override
@@ -291,7 +296,7 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return 0L;
         }
-        return network.insert(level, controllerPos, player, probe, amount);
+        return access.insert(probe, amount);
     }
 
     @Override

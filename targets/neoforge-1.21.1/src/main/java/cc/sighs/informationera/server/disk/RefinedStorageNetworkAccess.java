@@ -2,6 +2,7 @@ package cc.sighs.informationera.server.disk;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +36,11 @@ public final class RefinedStorageNetworkAccess {
 
     /** 实际注册的普通/染色/创造控制器 id；来自 RS 2.0.9 的 BlockColorMap。 */
     private static final Set<ResourceLocation> CONTROLLER_IDS = controllerIds();
+
+    /** 只有这两种无线网格带持久网络链接组件；普通终端/其他物品不能被当成盘。 */
+    private static final Set<ResourceLocation> WIRELESS_GRID_IDS = Set.of(
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "wireless_grid"),
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "creative_wireless_grid"));
 
     private RefinedStorageNetworkAccess() {
     }
@@ -77,7 +83,96 @@ public final class RefinedStorageNetworkAccess {
         return false;
     }
 
-    /** 网络已组成、有运行能量，且查看者拥有 OPEN（网格浏览）权限。 */
+    /** 只按注册 id 识别 RS 无线网格，不加载 RS 类型。 */
+    public static boolean isWirelessGridItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return id != null && WIRELESS_GRID_IDS.contains(id);
+    }
+
+    /** 物品自身的持久网络链接组件；未绑定返回 null。 */
+    public static GlobalPos terminalLink(ItemStack stack) {
+        if (!available() || !isWirelessGridItem(stack)) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalLink(stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    /** 终端网络可读时的稳定身份；不可用返回 null，调用方不得当成空集合。 */
+    public static Set<String> terminalIdentities(ServerPlayer player, ItemStack stack) {
+        if (player == null || stack == null || stack.isEmpty() || !available()) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalIdentities(player, stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    public static List<Entry> terminalSnapshot(ServerPlayer player, ItemStack stack) {
+        if (player == null || stack == null || stack.isEmpty() || !available()) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalSnapshot(player, stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    public static long terminalCount(ServerPlayer player, ItemStack stack, ItemStack probe) {
+        if (player == null || !available()) {
+            return -1L;
+        }
+        try {
+            return RuntimeAccess.terminalCount(player, stack, probe);
+        } catch (RuntimeException | LinkageError failure) {
+            return -1L;
+        }
+    }
+
+    public static long terminalInsert(ServerPlayer player, ItemStack stack,
+                                      ItemStack probe, long amount) {
+        if (player == null || !available()) {
+            return 0L;
+        }
+        try {
+            return RuntimeAccess.terminalInsert(player, stack, probe, amount);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
+    }
+
+    public static long terminalExtract(ServerPlayer player, ItemStack stack,
+                                       ItemStack probe, long amount, boolean simulate) {
+        if (player == null || !available()) {
+            return 0L;
+        }
+        try {
+            return RuntimeAccess.terminalExtract(player, stack, probe, amount, simulate);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
+    }
+
+    /** 控制器网络的稳定身份；不可用返回 null。 */
+    public static Set<String> identities(ServerLevel level, BlockPos controllerPos) {
+        if (!available()) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.identities(level, controllerPos);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
     public static boolean usable(ServerLevel level, BlockPos controllerPos, ServerPlayer player) {
         if (player == null || !available()) {
             return false;
@@ -183,7 +278,7 @@ public final class RefinedStorageNetworkAccess {
         private RuntimeAccess() {
         }
 
-        private record Session(Object network) {
+        private record Session(Object network, ServerLevel level) {
         }
 
         static boolean usable(ServerLevel level, BlockPos pos, ServerPlayer player) {
@@ -283,6 +378,188 @@ public final class RefinedStorageNetworkAccess {
             return a != null && b != null && a.network() == b.network();
         }
 
+        static GlobalPos terminalLink(ItemStack stack) {
+            if (stack == null || stack.isEmpty() || !isWirelessGridItem(stack)) {
+                return null;
+            }
+            return stack.get(com.refinedmods.refinedstorage.common.content.DataComponents.INSTANCE
+                    .getNetworkLocation());
+        }
+
+        static Set<String> identities(ServerLevel level, BlockPos pos) {
+            Session session = open(level, pos);
+            return session == null ? null : networkIdentities(session);
+        }
+
+        static Set<String> terminalIdentities(ServerPlayer player, ItemStack stack) {
+            Session session = terminalSession(player, stack);
+            return session == null ? null : networkIdentities(session);
+        }
+
+        static List<Entry> terminalSnapshot(ServerPlayer player, ItemStack stack) {
+            Session session = terminalSession(player, stack);
+            if (session == null) {
+                return null;
+            }
+            var storage = storage(session);
+            if (storage == null) {
+                return null;
+            }
+            Collection<com.refinedmods.refinedstorage.api.resource.ResourceAmount> all = storage.getAll();
+            if (all == null) {
+                return null;
+            }
+            List<Entry> result = new ArrayList<>();
+            for (com.refinedmods.refinedstorage.api.resource.ResourceAmount amount : all) {
+                if (amount == null || amount.amount() <= 0L
+                        || !(amount.resource()
+                        instanceof com.refinedmods.refinedstorage.common.support.resource.ItemResource item)) {
+                    continue;
+                }
+                ItemStack itemStack = item.toItemStack(1L);
+                if (!itemStack.isEmpty()) {
+                    result.add(new Entry(itemStack, amount.amount()));
+                }
+            }
+            return List.copyOf(result);
+        }
+
+        static long terminalCount(ServerPlayer player, ItemStack stack, ItemStack probe) {
+            if (probe == null || probe.isEmpty()) {
+                return -1L;
+            }
+            Session session = terminalSession(player, stack);
+            if (session == null) {
+                return -1L;
+            }
+            var storage = storage(session);
+            return storage == null ? -1L : storage.get(itemResource(probe));
+        }
+
+        static long terminalInsert(ServerPlayer player, ItemStack stack, ItemStack probe, long amount) {
+            if (probe == null || probe.isEmpty() || amount <= 0L) {
+                return 0L;
+            }
+            Session session = terminalSession(player, stack);
+            if (session == null || !allowed(session, permission("INSERT"), player)) {
+                return 0L;
+            }
+            var storage = storage(session);
+            if (storage == null) {
+                return 0L;
+            }
+            var resource = itemResource(probe);
+            var actor = new com.refinedmods.refinedstorage.common.api.storage.PlayerActor(player);
+            long simulated = storage.insert(resource, amount, action("SIMULATE"), actor);
+            if (simulated <= 0L) {
+                return 0L;
+            }
+            return storage.insert(resource, Math.min(amount, simulated), action("EXECUTE"), actor);
+        }
+
+        static long terminalExtract(ServerPlayer player, ItemStack stack, ItemStack probe,
+                                    long amount, boolean simulateOnly) {
+            if (probe == null || probe.isEmpty() || amount <= 0L) {
+                return 0L;
+            }
+            Session session = terminalSession(player, stack);
+            if (session == null || !allowed(session, permission("EXTRACT"), player)) {
+                return 0L;
+            }
+            var storage = storage(session);
+            if (storage == null) {
+                return 0L;
+            }
+            var resource = itemResource(probe);
+            var actor = new com.refinedmods.refinedstorage.common.api.storage.PlayerActor(player);
+            long simulated = storage.extract(resource, amount, action("SIMULATE"), actor);
+            if (simulated <= 0L) {
+                return 0L;
+            }
+            long allowedAmount = Math.min(amount, simulated);
+            return simulateOnly ? allowedAmount
+                    : storage.extract(resource, allowedAmount, action("EXECUTE"), actor);
+        }
+
+        private static Session terminalSession(ServerPlayer player, ItemStack stack) {
+            if (player == null || stack == null || stack.isEmpty() || !isWirelessGridItem(stack)) {
+                return null;
+            }
+            var helper = com.refinedmods.refinedstorage.common.api.RefinedStorageApi.INSTANCE
+                    .getNetworkItemHelper();
+            if (helper == null || !helper.isBound(stack)) {
+                return null;
+            }
+            var slotReference = new com.refinedmods.refinedstorage.common.api.support.slotreference.SlotReference() {
+                @Override
+                public boolean isDisabledSlot(int slot) {
+                    return false;
+                }
+
+                @Override
+                public java.util.Optional<ItemStack> resolve(net.minecraft.world.entity.player.Player ignored) {
+                    return java.util.Optional.of(stack);
+                }
+
+                @Override
+                public com.refinedmods.refinedstorage.common.api.support.slotreference.SlotReferenceFactory getFactory() {
+                    return null;
+                }
+            };
+            var context = helper.createContext(stack, player, slotReference);
+            if (context == null) {
+                return null;
+            }
+            var resolved = context.resolveNetwork();
+            if (resolved.isEmpty() || !context.isActive()) {
+                return null;
+            }
+            Session session = new Session(resolved.get(), (ServerLevel) player.level());
+            if (!allowed(session, permission("OPEN"), player) || !powered(session)) {
+                return null;
+            }
+            return session;
+        }
+
+        private static Set<String> networkIdentities(Session session) {
+            var graph = network(session).getComponent(
+                    com.refinedmods.refinedstorage.api.network.node.GraphNetworkComponent.class);
+            if (graph == null) {
+                return null;
+            }
+            java.util.TreeSet<String> positions = new java.util.TreeSet<>();
+            Set<String> controllers = new LinkedHashSet<>();
+            for (Object raw : graph.getContainers()) {
+                if (!(raw instanceof com.refinedmods.refinedstorage.common.api.support.network.InWorldNetworkNodeContainer container)) {
+                    continue;
+                }
+                GlobalPos position = container.getPosition();
+                if (position == null) {
+                    continue;
+                }
+                String dimension = position.dimension().location().toString();
+                positions.add(dimension + ":" + position.pos().asLong());
+                ServerLevel positionLevel = sessionLevel(session, position);
+                if (positionLevel != null && positionLevel.isLoaded(position.pos())
+                        && isControllerBlock(positionLevel.getBlockState(position.pos()))) {
+                    controllers.add("rs_controller:" + dimension + ":" + position.pos().asLong());
+                }
+            }
+            if (positions.isEmpty()) {
+                return null;
+            }
+            LinkedHashSet<String> identities = new LinkedHashSet<>(controllers);
+            identities.add("rs_network:" + String.join(",", positions));
+            return Set.copyOf(identities);
+        }
+
+        private static ServerLevel sessionLevel(Session session, GlobalPos position) {
+            ServerLevel source = session.level();
+            return source == null || source.getServer() == null ? null
+                    : source.getServer().getLevel(position.dimension());
+        }
+
+
         private static Session browse(ServerLevel level, BlockPos pos, ServerPlayer player) {
             Session session = open(level, pos);
             if (session == null || player == null
@@ -328,7 +605,7 @@ public final class RefinedStorageNetworkAccess {
             if (!(network instanceof com.refinedmods.refinedstorage.api.network.Network rsNetwork)) {
                 return null;
             }
-            return new Session(rsNetwork);
+            return new Session(rsNetwork, level);
         }
 
         private static com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent storage(

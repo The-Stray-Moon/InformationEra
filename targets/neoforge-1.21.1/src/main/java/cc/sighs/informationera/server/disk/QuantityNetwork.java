@@ -7,6 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
+import java.util.Set;
 
 /** Dispatch for controller-backed quantity disks. No optional mod types in signatures. */
 enum QuantityNetwork {
@@ -51,5 +52,18 @@ enum QuantityNetwork {
 
     long extract(ServerLevel level, BlockPos pos, ServerPlayer player, ItemStack stack, long amount) {
         return this == AE2 ? Ae2NetworkAccess.move(level, pos, player, stack, amount, false) : RefinedStorageNetworkAccess.extract(level, pos, player, stack, amount);
+    }
+
+    long simulateExtraction(ServerLevel level, BlockPos pos, ServerPlayer player, ItemStack stack, long amount) {
+        return this == AE2
+                ? Ae2NetworkAccess.simulateExtraction(level, pos, player, stack, amount)
+                : RefinedStorageNetworkAccess.simulateExtraction(level, pos, player, stack, amount);
+    }
+
+    /** 稳定网络身份；控制器网络返回控制器位置，读不出来时返回 null。 */
+    Set<String> identities(ServerLevel level, BlockPos pos) {
+        return this == AE2
+                ? Ae2NetworkAccess.identities(level, pos)
+                : RefinedStorageNetworkAccess.identities(level, pos);
     }
 }

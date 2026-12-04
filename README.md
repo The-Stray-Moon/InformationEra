@@ -55,6 +55,7 @@ A Minecraft mod about the Information Era.
 
 - [发布指南](docs/PUBLISHING.md)
 - [储存发生器联动（精妙存储 / Tom's Simple Storage / Refined Storage / Applied Energistics 2）](docs/STORAGE_GENERATOR.md)
+- [随身无线终端磁盘（Tom 高级终端 / Refined Storage 无线网格 / AE2 无线终端）](docs/STORAGE_GENERATOR.md#carried-wireless-terminals)
 - [磁盘 provider API](docs/DISK_PROVIDERS.md)
 - [维护流程](docs/MAINTENANCE_WORKFLOW.md)
 - [自动发现与新增 target](docs/CI_TARGET_DISCOVERY.md)
