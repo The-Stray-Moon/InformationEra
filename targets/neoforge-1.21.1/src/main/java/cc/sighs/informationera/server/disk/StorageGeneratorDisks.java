@@ -64,11 +64,15 @@ public final class StorageGeneratorDisks {
         }
     }
 
-    /** 发生器可以放在精妙存储控制器、Tom 的库存连接器或 Refined Storage 控制器正上方。 */
+    public static boolean requiresSneaking(BlockState state) {
+        return Ae2NetworkAccess.isControllerBlock(state);
+    }
+
+    /** 支持已注册的控制器与 Tom 库存连接器，不依赖可选模组的方块类型。 */
     public static boolean isAnchorBlock(BlockState state) {
         return ControllerNetworkAccess.isControllerBlock(state)
                 || TomNetworkAccess.isConnectorBlock(state)
-                || RefinedStorageNetworkAccess.isControllerBlock(state);
+                || QuantityControllers.isControllerBlock(state);
     }
 
     // ---------------------------------------------------------------- 放置 / 生命周期
@@ -182,12 +186,12 @@ public final class StorageGeneratorDisks {
     public static void reconcileWorld(MinecraftServer server) {
         boolean ssAvailable = ControllerNetworkAccess.available();
         boolean tomAvailable = TomNetworkAccess.available();
-        boolean rsAvailable = RefinedStorageNetworkAccess.available();
+        boolean rsAvailable = QuantityControllers.available();
         if (!ssAvailable && !tomAvailable && !rsAvailable) {
             // 所有可选联动都缺失时不改动索引/票据，保留给重新安装后的下一次启动。
             return;
         }
-        boolean allModsAvailable = ssAvailable && tomAvailable && rsAvailable;
+        boolean allModsAvailable = ssAvailable && tomAvailable && QuantityNetwork.RS.available() && QuantityNetwork.AE2.available();
         StorageGeneratorIndex index = StorageGeneratorIndex.get(server);
         if (index == null) {
             return;
@@ -222,7 +226,7 @@ public final class StorageGeneratorDisks {
                 BlockState anchorState = level.getBlockState(entry.controllerPos());
                 boolean ssAnchor = ControllerNetworkAccess.isControllerBlock(anchorState);
                 boolean tomAnchor = TomNetworkAccess.isConnectorBlock(anchorState);
-                boolean rsAnchor = RefinedStorageNetworkAccess.isControllerBlock(anchorState);
+                boolean rsAnchor = QuantityControllers.isControllerBlock(anchorState);
                 if (!ssAnchor && !tomAnchor && !rsAnchor) {
                     if (!allModsAvailable) {
                         // 缺失模组的锚点方块不可见，保守保留索引与票据。
@@ -304,9 +308,9 @@ public final class StorageGeneratorDisks {
             return null;
         }
         ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
-        if (network.rs()) {
+        if (network.quantity()) {
             ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
-            return RefinedStorageDiskBackend.mount(player, store, level, entry.controllerPos(),
+            return NetworkQuantityDiskBackend.mount(player, store, level, entry.controllerPos(),
                     entry.generatorId(), id, icon.getHoverName().getString());
         }
         GeneratorProvider provider = new GeneratorProvider(
@@ -347,7 +351,7 @@ public final class StorageGeneratorDisks {
     }
 
     private record Network(IItemHandler handler, GeneratorTopology.Scan scan, boolean tom,
-                           boolean rs) {
+                           boolean quantity) {
     }
 
     private static DiskInfo describe(ServerPlayer player, StorageGeneratorIndex.Entry entry,
@@ -359,7 +363,7 @@ public final class StorageGeneratorDisks {
         ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
         icon.setCount(1);
         Component name = icon.getHoverName();
-        Set<DiskCapability> capabilities = network.rs()
+        Set<DiskCapability> capabilities = network.quantity()
                 ? Set.of(DiskCapability.QUANTITY)
                 : Set.of(DiskCapability.ITEM_HANDLER);
         return new DiskInfo(diskId(entry.generatorId()), name, icon, capabilities);
@@ -374,8 +378,8 @@ public final class StorageGeneratorDisks {
         if (live == null) {
             return null;
         }
-        if (RefinedStorageNetworkAccess.isControllerBlock(live.level().getBlockState(entry.controllerPos()))) {
-            return provenRsNetwork(player, live.level(), entry, index);
+        if (QuantityControllers.isControllerBlock(live.level().getBlockState(entry.controllerPos()))) {
+            return provenQuantityNetwork(player, live.level(), entry, index);
         }
         Network network = readNetwork(live.level(), entry);
         if (network == null) {
@@ -404,11 +408,11 @@ public final class StorageGeneratorDisks {
      * 所以比较另一台早期发生器的当前网络身份即可判定“同一网络”；无法解析的另一台只会在
      * 它自己解析时被更早的记录拒绝，不会让当前盘凭空占用同网第二份视图。
      */
-    private static Network provenRsNetwork(ServerPlayer player, ServerLevel level,
+    private static Network provenQuantityNetwork(ServerPlayer player, ServerLevel level,
                                            StorageGeneratorIndex.Entry entry,
                                            StorageGeneratorIndex index) {
         BlockPos anchorPos = entry.controllerPos();
-        if (!RefinedStorageNetworkAccess.usable(level, anchorPos, player)) {
+        if (!QuantityControllers.usable(level, anchorPos, player)) {
             return null;
         }
         for (StorageGeneratorIndex.Entry other : index.entries()) {
@@ -418,11 +422,11 @@ public final class StorageGeneratorDisks {
                 continue;
             }
             if (!entryLive(level.getServer(), other)
-                    || !RefinedStorageNetworkAccess.isControllerBlock(
+                    || !QuantityControllers.isControllerBlock(
                     level.getBlockState(other.controllerPos()))) {
                 continue;
             }
-            if (RefinedStorageNetworkAccess.sameNetwork(level, anchorPos, other.controllerPos())) {
+            if (QuantityControllers.sameNetwork(level, anchorPos, other.controllerPos())) {
                 return null;
             }
         }
@@ -440,11 +444,11 @@ public final class StorageGeneratorDisks {
     private static Network readNetwork(ServerLevel level, StorageGeneratorIndex.Entry entry) {
         BlockPos anchorPos = entry.controllerPos();
         BlockState state = level.getBlockState(anchorPos);
-        if (RefinedStorageNetworkAccess.isControllerBlock(state)) {
-            if (!RefinedStorageNetworkAccess.available()) {
+        if (QuantityControllers.isControllerBlock(state)) {
+            if (!QuantityControllers.available()) {
                 return null;
             }
-            // 仅供放置时记录一个保守基线；实际解析走 provenRsNetwork，逐次校验能量/权限。
+            // 仅供放置时记录一个保守基线；实际解析走 provenQuantityNetwork，逐次校验能量/权限。
             LinkedHashSet<Long> anchorOnly = new LinkedHashSet<>();
             anchorOnly.add(anchorPos.asLong());
             return new Network(null, new GeneratorTopology.Scan(anchorOnly, Set.of(), true),
@@ -506,7 +510,7 @@ public final class StorageGeneratorDisks {
             if (!entryLive(level.getServer(), other)) {
                 continue;
             }
-            if (RefinedStorageNetworkAccess.isControllerBlock(
+            if (QuantityControllers.isControllerBlock(
                     level.getBlockState(other.controllerPos()))) {
                 // RS 网络的成员无法用位置集合证明；同网/重叠由 RS 自己的网络身份与
                 // 跨盘“无法证明分离”规则处理，不能拿锚点位置做假阳性交集。
@@ -592,8 +596,8 @@ public final class StorageGeneratorDisks {
         if (TomNetworkAccess.isConnectorBlock(state)) {
             return TomNetworkAccess.available();
         }
-        if (RefinedStorageNetworkAccess.isControllerBlock(state)) {
-            return RefinedStorageNetworkAccess.available();
+        if (QuantityControllers.isControllerBlock(state)) {
+            return QuantityControllers.available();
         }
         return false;
     }
@@ -603,7 +607,7 @@ public final class StorageGeneratorDisks {
         if (state == null || state.isAir()) {
             return !ControllerNetworkAccess.available()
                     || !TomNetworkAccess.available()
-                    || !RefinedStorageNetworkAccess.available();
+                    || !QuantityNetwork.RS.available() || !QuantityNetwork.AE2.available();
         }
         return false;
     }
@@ -623,7 +627,7 @@ public final class StorageGeneratorDisks {
         LinkedHashSet<String> identities = new LinkedHashSet<>();
         identities.add("drive:" + id.wire());
         identities.add("generator:" + entry.generatorId());
-        if (network.rs()) {
+        if (network.quantity()) {
             identities.add("rs_controller:" + entry.dimension() + ":"
                     + entry.controllerPos().asLong());
         } else if (network.tom()) {

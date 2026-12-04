@@ -144,6 +144,15 @@ public final class RefinedStorageNetworkAccess {
         }
     }
 
+    static long simulateExtraction(ServerLevel level, BlockPos pos, ServerPlayer player, ItemStack stack, long amount) {
+        if (player == null || !available()) return 0;
+        try {
+            return RuntimeAccess.extract(level, pos, player, stack, amount, true);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0;
+        }
+    }
+
     /** 两个控制器当前是否属于同一个已组成的 RS 网络。 */
     public static boolean sameNetwork(ServerLevel level, BlockPos first, BlockPos second) {
         if (level == null || first == null || second == null || !available()) {
@@ -244,6 +253,11 @@ public final class RefinedStorageNetworkAccess {
 
         static long extract(ServerLevel level, BlockPos pos, ServerPlayer player,
                             ItemStack probe, long amount) {
+            return extract(level, pos, player, probe, amount, false);
+        }
+
+        static long extract(ServerLevel level, BlockPos pos, ServerPlayer player, ItemStack probe,
+                            long amount, boolean simulateOnly) {
             Session session = browse(level, pos, player);
             if (session == null || !allowed(session, permission("EXTRACT"), player)) {
                 return 0L;
@@ -259,7 +273,8 @@ public final class RefinedStorageNetworkAccess {
             if (simulated <= 0L) {
                 return 0L;
             }
-            return storage.extract(resource, Math.min(amount, simulated), action("EXECUTE"), actor);
+            long allowed = Math.min(amount, simulated);
+            return simulateOnly ? allowed : storage.extract(resource, allowed, action("EXECUTE"), actor);
         }
 
         static boolean sameNetwork(ServerLevel level, BlockPos first, BlockPos second) {

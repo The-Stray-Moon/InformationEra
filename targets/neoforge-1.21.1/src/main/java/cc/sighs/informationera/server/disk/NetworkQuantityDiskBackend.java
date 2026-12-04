@@ -36,8 +36,9 @@ import java.util.UUID;
  * 网络断电、失权或拓扑变化导致的不可读/空结果不能被当成“玩家取空”。只有玩家在本磁盘
  * 上明确取空或彻底删除时，才按磁盘的 0 库存设置处理别名。
  */
-final class RefinedStorageDiskBackend implements DiskBackend {
+final class NetworkQuantityDiskBackend implements DiskBackend {
 
+    private final QuantityNetwork network;
     private final ServerPlayer player;
     private final PlayerDiskStore store;
     private final ServerLevel level;
@@ -48,10 +49,11 @@ final class RefinedStorageDiskBackend implements DiskBackend {
     private final ItemStack icon;
     private String displayName;
 
-    private RefinedStorageDiskBackend(ServerPlayer player, PlayerDiskStore store,
+    private NetworkQuantityDiskBackend(ServerPlayer player, PlayerDiskStore store,
                                       ServerLevel level, BlockPos controllerPos, UUID generatorId,
                                       DiskId id, PlayerDisk disk, ItemStack icon,
                                       String displayName) {
+        this.network = QuantityNetwork.of(level.getBlockState(controllerPos));
         this.player = player;
         this.store = store;
         this.level = level;
@@ -63,22 +65,23 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         this.displayName = displayName;
     }
 
-    static RefinedStorageDiskBackend mount(ServerPlayer player, PlayerDiskStore store,
+    static NetworkQuantityDiskBackend mount(ServerPlayer player, PlayerDiskStore store,
                                            ServerLevel level, BlockPos controllerPos,
                                            UUID generatorId, DiskId id, String defaultName) {
         if (player == null || store == null || level == null || controllerPos == null
                 || generatorId == null || id == null) {
             return null;
         }
-        List<RefinedStorageNetworkAccess.Entry> contents =
-                RefinedStorageNetworkAccess.snapshot(level, controllerPos, player);
+        QuantityNetwork network = QuantityNetwork.of(level.getBlockState(controllerPos));
+        if (network == null) return null;
+        var contents = network.snapshot(level, controllerPos, player);
         if (contents == null) {
             return null;
         }
         PlayerDisk disk = store.providerDisk(id.wire(), defaultName);
         Map<ItemKey, Long> counts = new LinkedHashMap<>();
         Map<ItemKey, String> names = new LinkedHashMap<>();
-        for (RefinedStorageNetworkAccess.Entry entry : contents) {
+        for (var entry : contents) {
             if (entry == null || entry.stack().isEmpty() || entry.amount() <= 0L) {
                 continue;
             }
@@ -86,7 +89,7 @@ final class RefinedStorageDiskBackend implements DiskBackend {
             if (key == null) {
                 continue;
             }
-            counts.merge(key, entry.amount(), RefinedStorageDiskBackend::saturatingAdd);
+            counts.merge(key, entry.amount(), NetworkQuantityDiskBackend::saturatingAdd);
             names.putIfAbsent(key, entry.stack().getHoverName().getString());
         }
         try {
@@ -102,7 +105,7 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         store.markProviderDirty(id.wire());
         ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
         icon.setCount(1);
-        return new RefinedStorageDiskBackend(player, store, level, controllerPos.immutable(),
+        return new NetworkQuantityDiskBackend(player, store, level, controllerPos.immutable(),
                 generatorId, id, disk, icon, disk.diskName());
     }
 
@@ -147,7 +150,7 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         return Set.of(
                 "drive:" + id.wire(),
                 "generator:" + generatorId,
-                "rs_controller:" + dimension + ":" + controllerPos.asLong());
+                network.identityPrefix + dimension + ":" + controllerPos.asLong());
     }
 
     @Override
@@ -181,7 +184,7 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return 0L;
         }
-        long accepted = RefinedStorageNetworkAccess.insert(level, controllerPos, player, probe, amount);
+        long accepted = network.insert(level, controllerPos, player, probe, amount);
         if (accepted <= 0L) {
             return 0L;
         }
@@ -220,7 +223,7 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return ItemStack.EMPTY;
         }
-        long actual = RefinedStorageNetworkAccess.extract(level, controllerPos, player, probe,
+        long actual = network.extract(level, controllerPos, player, probe,
                 Math.min(amount, Integer.MAX_VALUE));
         if (actual <= 0L) {
             return ItemStack.EMPTY;
@@ -238,7 +241,7 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return 0L;
         }
-        return RefinedStorageNetworkAccess.extract(level, controllerPos, player, probe, amount);
+        return network.extract(level, controllerPos, player, probe, amount);
     }
 
     @Override
@@ -250,7 +253,16 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return -1L;
         }
-        return RefinedStorageNetworkAccess.count(level, controllerPos, player, probe);
+        return network.count(level, controllerPos, player, probe);
+    }
+
+    @Override
+    public long transferableAmount(ItemKey key, long amount) {
+        ItemStack stack = probe(key);
+        if (stack.isEmpty() || amount <= 0) return 0;
+        return network == QuantityNetwork.AE2
+                ? Ae2NetworkAccess.simulateExtraction(level, controllerPos, player, stack, amount)
+                : RefinedStorageNetworkAccess.simulateExtraction(level, controllerPos, player, stack, amount);
     }
 
     @Override
@@ -279,7 +291,7 @@ final class RefinedStorageDiskBackend implements DiskBackend {
         if (probe.isEmpty()) {
             return 0L;
         }
-        return RefinedStorageNetworkAccess.insert(level, controllerPos, player, probe, amount);
+        return network.insert(level, controllerPos, player, probe, amount);
     }
 
     @Override
@@ -326,12 +338,11 @@ final class RefinedStorageDiskBackend implements DiskBackend {
 
         List<Map.Entry<ItemKey, Long>> extracted = new ArrayList<>();
         for (Map.Entry<ItemKey, Long> entry : removed.entrySet()) {
-            long real = count(entry.getKey());
-            if (real < entry.getValue()) {
-                boolean restored = reinsertAll(extracted);
-                if (restored) {
-                    disk.restore(snapshot);
-                }
+            if (transferableAmount(entry.getKey(), entry.getValue()) < entry.getValue()) {
+                reinsertAll(extracted);
+                // Restore classification even when powered compensation is partial.
+                // The next mount reconciles stock from the real network.
+                disk.restore(snapshot);
                 save();
                 return OpResult.fail("informationera.msg.disk_unstable");
             }
@@ -340,10 +351,10 @@ final class RefinedStorageDiskBackend implements DiskBackend {
                 extracted.add(Map.entry(entry.getKey(), actual));
             }
             if (actual != entry.getValue()) {
-                boolean restored = reinsertAll(extracted);
-                if (restored) {
-                    disk.restore(snapshot);
-                }
+                reinsertAll(extracted);
+                // Restore classification even when powered compensation is partial.
+                // The next mount reconciles stock from the real network.
+                disk.restore(snapshot);
                 save();
                 return OpResult.fail("informationera.msg.disk_unstable");
             }
@@ -400,6 +411,6 @@ final class RefinedStorageDiskBackend implements DiskBackend {
 
     @Override
     public String toString() {
-        return "RefinedStorageDiskBackend{" + id + '}';
+        return "NetworkQuantityDiskBackend{" + id + '}';
     }
 }

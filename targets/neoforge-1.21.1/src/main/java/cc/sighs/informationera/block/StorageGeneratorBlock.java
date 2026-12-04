@@ -40,12 +40,22 @@ public class StorageGeneratorBlock extends BaseEntityBlock {
     }
 
     @Override
+    public void appendHoverText(ItemStack stack, net.minecraft.world.item.Item.TooltipContext context,
+                                java.util.List<net.minecraft.network.chat.Component> lines,
+                                net.minecraft.world.item.TooltipFlag flag) {
+        super.appendHoverText(stack, context, lines, flag);
+        lines.add(net.minecraft.network.chat.Component.translatable("block.informationera.storage_generator.hint"));
+    }
+
+    @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         if (context.getClickedFace() != Direction.UP) {
             return null;
         }
         BlockPos below = context.getClickedPos().below();
-        return StorageGeneratorDisks.isAnchorBlock(context.getLevel().getBlockState(below))
+        var anchor = context.getLevel().getBlockState(below);
+        if (StorageGeneratorDisks.requiresSneaking(anchor) && !context.isSecondaryUseActive()) return null;
+        return StorageGeneratorDisks.isAnchorBlock(anchor)
                 ? defaultBlockState() : null;
     }
 

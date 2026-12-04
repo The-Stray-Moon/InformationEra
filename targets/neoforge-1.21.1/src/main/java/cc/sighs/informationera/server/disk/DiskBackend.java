@@ -150,6 +150,11 @@ public interface DiskBackend {
         return disk().restoreFromRecycleBin(nodeIds);
     }
 
+    /** Cap a transfer before writing the destination when the source has powered/permission-limited extraction. */
+    default long transferableAmount(ItemKey key, long requested) {
+        return requested;
+    }
+
     /** 入账到真实库存/布局，返回实际接收数量。 */
     long insert(ItemKey key, long amount, String displayName, String folderId);
 

@@ -82,6 +82,11 @@ dependencies {
     compileOnly "maven.modrinth:refined-storage:${refinedstorage_version}"
     runtimeOnly "maven.modrinth:refined-storage:${refinedstorage_version}"
 
+    compileOnly "maven.modrinth:ae2:${ae2_version}"
+    runtimeOnly "maven.modrinth:ae2:${ae2_version}"
+    // Modrinth Maven does not supply AE2's required GuideME runtime transitively.
+    runtimeOnly "maven.modrinth:guideme:${guideme_version}"
+
     // Optional recipe-viewer integrations. Never bundled or required by the published mod.
     compileOnly 'mezz.jei:jei-1.21.1-common-api:19.70.0.469'
     compileOnly 'maven.modrinth:emi:1.1.24+1.21.1+neoforge'

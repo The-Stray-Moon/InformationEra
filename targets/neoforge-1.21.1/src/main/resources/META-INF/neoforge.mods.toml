@@ -72,3 +72,10 @@ versionRange = "[2.0.9,)"
 ordering = "AFTER"
 side = "BOTH"
 
+[[dependencies.${mod_id}]]
+modId = "ae2"
+type = "optional"
+versionRange = "[19.2.20,20)"
+ordering = "AFTER"
+side = "BOTH"
+

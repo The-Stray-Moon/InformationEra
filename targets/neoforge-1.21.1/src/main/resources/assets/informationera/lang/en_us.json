@@ -177,6 +177,7 @@
   "item.informationera.storage_card.bound": "Disk %s",
   "item.informationera.storage_card.unbound": "Unbound: gets its disk id on first insert",
   "block.informationera.storage_generator": "Quantum Coherence Generator",
+  "block.informationera.storage_generator.hint": "Sneak to place on a storage controller (ME, RS or Sophisticated Storage) or a Tom's Inventory Connector.",
   "item.informationera.quantum_collapse_reactor": "Quantum Collapse Reactor",
   "item.informationera.quantum_collapse_reactor.tooltip": "Collapses items into information, and restores information into items",
   "curios.identifier.trinkets": "Trinket",

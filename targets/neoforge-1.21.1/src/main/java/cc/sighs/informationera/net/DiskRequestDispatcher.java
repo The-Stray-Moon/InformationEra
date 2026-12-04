@@ -1742,7 +1742,7 @@ public final class DiskRequestDispatcher {
                     continue;
                 }
             }
-            long desired = line.planned();
+            long desired = source.transferableAmount(line.key(), line.planned());
             if (remainingCapacity != Long.MAX_VALUE) {
                 desired = Math.min(desired, remainingCapacity);
             }
@@ -2055,7 +2055,8 @@ public final class DiskRequestDispatcher {
         if (chosen <= 0L || chosen > ticket.available()) {
             return OpResult.fail("informationera.msg.cross_drive_invalid_amount");
         }
-        long quantity = Math.min(chosen, maxQuantity);
+        long quantity = source.transferableAmount(ticket.key(), Math.min(chosen, maxQuantity));
+        if (quantity <= 0L) return OpResult.fail("informationera.msg.not_enough", ticket.key().itemId());
         boolean fullDrain = quantity == ticket.available();
         ItemStack probe = ItemStacks.stackOf(ticket.key(), 1L, player.registryAccess());
         if (probe.isEmpty()) {

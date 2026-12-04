@@ -1,8 +1,17 @@
 # Storage generator
 
 The storage generator is a NeoForge 1.21.1 block that turns a supported storage
-network into one disk owned by the player who placed it. Three optional anchors are
-supported:
+network into one disk owned by the player who placed it. Four optional anchors are supported:
+
+- the **top face of an ME Controller** (`ae2:controller`). Sneak to place. AE2
+  19.2.20 requires NeoForge 21.1.169+ and GuideME 21.1.1+; development uses
+  NeoForge 21.1.238 and GuideME 21.1.22. No ME terminal, extra node or channel is
+  needed. Only an active, powered, booted grid with an online controller mounts;
+  the earliest generator on a multiblock/grid wins. Item quantities come from
+  ME storage, not crafting patterns or fluids. Insert and extract use the real
+  player's action source and AE2's powered operations. Removing cells can show
+  zero for existing files without erasing their names or folders; reconnecting
+  restores the quantities. Transfers to RS, Tom or cards use normal disk rules.
 
 - the **top face of a Sophisticated Storage controller**
   (`sophisticatedstorage:controller`, optional Sophisticated Storage/Core), and
