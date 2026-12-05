@@ -226,6 +226,14 @@ public final class VirtualFileSystem {
         recycleCount = disk.recycleCount();
     }
 
+    private static boolean isCardMount(DriveMount mount) {
+        if (mount == null) {
+            return false;
+        }
+        return (mount.id() != null && mount.id().startsWith("informationera:card/"))
+                || (mount.iconKey() != null && "informationera:storage_card".equals(mount.iconKey().itemId()));
+    }
+
     private void attachExtraDrive(DriveMount mount) {
         String id = mount.id();
         String prefix = id + ":";
@@ -240,7 +248,8 @@ public final class VirtualFileSystem {
         if (parent != null) {
             parent.entries.add(new Entry(rootKey, name, true,
                     mount.disk().root() == null ? 0 : mount.disk().childrenOf(DiskFolder.ROOT_ID).size(),
-                    -1L, null, null, FileExplorerText.t("informationera.fe.drive_type"),
+                    -1L, null, null, FileExplorerText.t(isCardMount(mount)
+                            ? "informationera.fe.drive_storage_card" : "informationera.fe.drive_type"),
                     "", "", null, rootKey, ownerKey, null, false, id, mount.iconKey()));
             parents.put(rootKey, ownerKey);
         }
@@ -274,6 +283,10 @@ public final class VirtualFileSystem {
     private static String clientDriveName(DriveMount mount) {
         if (mount.shared()) {
             // 共享盘的名称由服务端按真实磁盘名下发；不能用图标物品名（可能是通用箱子）。
+            return mount.name() == null || mount.name().isBlank() ? mount.id() : mount.name();
+        }
+        if (mount.iconKey() != null && "informationera:storage_card".equals(mount.iconKey().itemId())) {
+            // 附加储存卡使用卡物品作图标，但显示名必须是磁盘自己的名字，不是物品名。
             return mount.name() == null || mount.name().isBlank() ? mount.id() : mount.name();
         }
         if (mount.iconKey() != null) {

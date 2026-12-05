@@ -1608,67 +1608,221 @@
     height: 22px;
 }
 
-/* ---------- 开始菜单面板：插卡区 + 功能模块区 + 物品栏换槽视图 ---------- */
+/* ---------- 开始菜单：设置页式大窗口（封面 + 插槽表 + 自绘背包） ---------- */
 .fe-start-panel {
     position: fixed;
     left: 8px;
-    bottom: 56px;
+    top: 12px;
     z-index: 70;
     display: none;
-    width: 360px;
-    padding: 10px;
+    flex-direction: column;
+    width: 760px;
+    height: 412px;
+    padding: 0;
+    box-sizing: border-box;
+    overflow: hidden;
     pointer-events: auto;
 }
 
-.fe-start-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
+.fe-start-titlebar {
+    flex: 0 0 40px;
 }
 
 .fe-start-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
     color: #ffffff;
+    font-family: OreDisplay, "Microsoft YaHei";
+    font-size: 18px;
+    line-height: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .fe-start-disk {
-    flex: 1;
-    text-align: right;
+    flex: 0 1 240px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 10px;
+    color: var(--ink-muted);
     font-size: var(--font-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fe-start-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 8px 12px 12px;
+    box-sizing: border-box;
+}
+
+.fe-start-cover {
+    display: flex;
+    justify-content: center;
+    margin: 0 0 8px;
+}
+
+.fe-start-cover-img {
+    display: block;
+    width: 320px;
+    height: 200px;
+    border: 2px solid var(--edge);
+    box-sizing: border-box;
+    image-rendering: pixelated;
+}
+
+/* 插槽表：左列名称，右列真实设备槽。 */
+.fe-start-table {
+    margin: 0 0 8px;
+    border: 2px solid var(--edge);
+    background: var(--surface-deep);
+    box-sizing: border-box;
+}
+
+.fe-start-table-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+    min-height: 34px;
+    padding: 2px 10px;
+    border-top: 2px solid var(--edge);
+    box-sizing: border-box;
+}
+
+.fe-start-table-row:first-child {
+    border-top: 0;
+}
+
+.fe-start-table-head {
+    min-height: 22px;
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
+}
+
+.fe-start-table-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #ffffff;
+    font-size: var(--font-sm);
+    line-height: 1.3;
+}
+
+.fe-start-table-head .fe-start-table-name,
+.fe-start-table-head .fe-start-table-slot {
     color: var(--ink-muted);
 }
 
-.fe-start-close {
-    width: 16px;
-    height: 16px;
-    text-align: center;
-    line-height: 16px;
+.fe-start-table-slot {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+}
+
+.fe-start-install-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.fe-start-append {
+    border-style: dashed;
     color: var(--ink-muted);
+}
+
+.fe-start-append-mark {
+    font-size: 18px;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.fe-start-table-row-reserved .fe-start-table-name {
+    color: var(--ink-muted);
+}
+
+.fe-start-badge {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border: 1px solid var(--edge);
+    color: var(--ink-muted);
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+.fe-start-reserved {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--edge);
+    box-sizing: border-box;
+    color: var(--ink-muted);
+    opacity: 0.55;
+    cursor: default;
+}
+
+.fe-start-reserved-mark {
+    font-size: 16px;
+    line-height: 1;
+}
+
+/* 紧凑互换页：没有标题/说明/标题文字，只包裹 36 个格子。 */
+.fe-start-content-compact {
+    padding: 0;
+    overflow: hidden;
+}
+
+.fe-start-pickerbar {
+    flex: 0 0 40px;
+}
+
+.fe-start-picker-spacer {
+    flex: 1 1 auto;
+}
+
+.fe-start-pickerbar .fe-start-back {
+    border-left: 0;
+    border-right: 2px solid var(--edge);
+}
+
+.fe-start-inv-grid {
+    display: grid;
+    grid-template-columns: repeat(9, 32px);
+    gap: 4px;
+    justify-content: center;
+}
+
+.fe-start-inv-gap {
+    width: 320px;
+    height: 5px;
+    margin: 0 auto;
+    border: 0;
+}
+
+.fe-start-inv-empty {
     cursor: pointer;
 }
 
-.fe-start-close:hover {
-    color: #ffffff;
-    background: var(--red);
-}
-
-.fe-start-label {
-    margin: 6px 0 4px;
-    font-size: var(--font-sm);
-    color: var(--ink-muted);
-}
-
-.fe-start-slots {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-}
-
-/* 物品栏视图：固定 9 列，和原版物品栏的排布一致。 */
-.fe-start-inventory {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(32px, 32px));
-    gap: 4px;
+.fe-start-inv-hidden {
+    pointer-events: none;
+    cursor: default;
 }
 
 .fe-start-slot {
@@ -1678,17 +1832,17 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    border: 2px solid var(--edge);
+    background: var(--surface-deep);
+    box-sizing: border-box;
     pointer-events: auto;
     cursor: pointer;
 }
 
-
-.fe-start-icon-box {
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.fe-start-device-slot:hover,
+.fe-start-inv-empty:hover,
+.fe-start-tip:hover {
+    border-color: var(--gold);
 }
 
 /* 格子里的物品图标：靠 Java 侧写在 <item> 上的 transform 放大，这里只负责占位与居中。 */
@@ -2655,8 +2809,8 @@
 }
 
 .fe-ui .fe-start-panel.panel {
-    width: 360px;
-    padding: 10px;
+    width: auto;
+    padding: 0;
 }
 
 .fe-ui .fe-start-slot.slot {

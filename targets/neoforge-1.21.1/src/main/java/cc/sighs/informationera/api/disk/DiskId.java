@@ -23,6 +23,8 @@ public final class DiskId {
     public static final String NAMESPACE = "informationera";
     /** 储存卡磁盘的路径。 */
     public static final String CARD_PATH = "card";
+    /** 第二张及以后储存卡的路径前缀；第一张仍用 {@link #CARD} 兼容旧协议。 */
+    public static final String CARD_DISK_PATH_PREFIX = "card/";
     /** 精妙背包磁盘路径前缀（规范形式）。 */
     public static final String BACKPACK_PATH_PREFIX = "backpack/";
     /** 旧协议里背包磁盘的前缀。 */
@@ -71,6 +73,19 @@ public final class DiskId {
             throw new IllegalArgumentException("backpack id is required");
         }
         return new DiskId(NAMESPACE, BACKPACK_PATH_PREFIX + id);
+    }
+
+    /**
+     * 第二张及以后储存卡的稳定身份。
+     *
+     * <p>第一张卡继续使用 {@link #CARD} 以便旧协议/旧存档直接工作；附加卡必须按真实
+     * 卡 UUID 派生唯一身份，绝不能按槽位或顺序。卡被拔出后再插回，同一 UUID 仍是同一块盘。
+     */
+    public static DiskId cardDisk(UUID id) {
+        if (id == null) {
+            throw new IllegalArgumentException("card id is required");
+        }
+        return new DiskId(NAMESPACE, CARD_DISK_PATH_PREFIX + id);
     }
 
     /**
@@ -136,6 +151,31 @@ public final class DiskId {
 
     public boolean isCard() {
         return CARD.equals(this);
+    }
+
+    /**
+     * 卡磁盘的 UUID；第一张卡的旧身份 {@link #CARD} 返回 null（它由设备槽位解析），
+     * 附加卡返回路径里的真实 UUID。
+     */
+    public UUID cardUuid() {
+        if (!NAMESPACE.equals(namespace) || !path.startsWith(CARD_DISK_PATH_PREFIX)) {
+            return null;
+        }
+        try {
+            return UUID.fromString(path.substring(CARD_DISK_PATH_PREFIX.length()));
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    /** 是否是按 UUID 标识的附加储存卡磁盘。 */
+    public boolean isCardDisk() {
+        return cardUuid() != null;
+    }
+
+    /** 是否是任何形式的储存卡磁盘（第一张旧身份或附加 UUID 身份）。 */
+    public boolean isCardLike() {
+        return isCard() || isCardDisk();
     }
 
     public boolean isBackpack() {

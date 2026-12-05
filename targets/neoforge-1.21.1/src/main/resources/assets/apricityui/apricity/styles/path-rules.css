@@ -250,21 +250,27 @@
     flex-direction: column;
     width: min(520px, 100%);
     max-width: 100%;
-    max-height: 100%;
     min-height: 0;
     overflow: hidden;
 }
 
 .pr-container-body {
     min-height: 0;
-    overflow-y: auto;
+    overflow: hidden;
     padding: 8px 12px 12px;
 }
 
+/* 长芯片/磁盘列表在标题与按钮之间独立滚动；限制高度，避免撑出对话框。 */
 .pr-container-list {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    max-height: 360px;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-right: 4px;
+    box-sizing: border-box;
 }
 
 .pr-container-row {

@@ -147,6 +147,21 @@ public final class ExplorerItemTooltip {
         if (mouse == null) {
             return;
         }
+        drawStackTooltip(graphics, mc, stack, location, mouse);
+    }
+
+    /**
+     * 用原版 tooltip 绘制一个物品栈；资源管理器和开始菜单共用，保证组件、模组追加行、
+     * 附魔/耐久与容器预览都和原版一致。
+     *
+     * <p>绘制期间 {@link #renderDepth} 大于 0，{@link DepositHintTooltip} 会据此跳过
+     * 「Alt+左键存入」那一行。
+     */
+    static void drawStackTooltip(GuiGraphics graphics, Minecraft mc, ItemStack itemStack,
+                                 String tooltipLocation, Position mouse) {
+        if (graphics == null || mc == null || itemStack == null || itemStack.isEmpty() || mouse == null) {
+            return;
+        }
         // 原版的物品提示构造与绘制都放在这里：期间触发的 ItemTooltipEvent 就是这个物品
         // 自己的提示，不是容器槽位上的提示，DepositHintTooltip 会据此跳过「存入」那一行。
         renderDepth++;
@@ -155,14 +170,14 @@ public final class ExplorerItemTooltip {
         // +400 更深。把整块提示再抬到一个足够高的 Z，保证它画在窗口和物品图标之上。
         graphics.pose().translate(0.0F, 0.0F, TOOLTIP_Z);
         try {
-            List<Component> lines = new ArrayList<>(Screen.getTooltipFromItem(mc, stack));
+            List<Component> lines = new ArrayList<>(Screen.getTooltipFromItem(mc, itemStack));
             if (lines.isEmpty()) {
                 return;
             }
-            if (location != null) {
-                lines.add(Component.literal(location).withStyle(ChatFormatting.GRAY));
+            if (tooltipLocation != null) {
+                lines.add(Component.literal(tooltipLocation).withStyle(ChatFormatting.GRAY));
             }
-            graphics.renderTooltip(mc.font, lines, stack.getTooltipImage(), stack,
+            graphics.renderTooltip(mc.font, lines, itemStack.getTooltipImage(), itemStack,
                     (int) mouse.x, (int) mouse.y);
         } finally {
             graphics.pose().popPose();

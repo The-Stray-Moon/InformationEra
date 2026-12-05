@@ -185,6 +185,16 @@
   "informationera.start.card_slot": "插卡区",
   "informationera.start.path_rule_slot": "轨道量子化芯片",
   "informationera.start.module_slots": "功能模块区",
+  "informationera.start.name_column": "名称",
+  "informationera.start.slot_column": "插槽",
+  "informationera.start.item.storage_card": "量子自陷记忆卡",
+  "informationera.start.item.path_rule_chip": "轨道量子化芯片",
+  "informationera.start.item.quantum_locator": "量子纠缠定位器",
+  "informationera.start.reserved": "预留",
+  "informationera.start.main_inventory": "主背包",
+  "informationera.start.hotbar": "快捷栏",
+  "informationera.start.back": "返回",
+  "informationera.start.slot_hint": "点击右侧插槽装卸物品",
   "informationera.start.pick_inventory": "点击物品栏里的格子与之互换",
   "informationera.start.swap_hint": "与「%s」互换",
   "informationera.start.no_card_hint": "插入储存卡后才能使用资源管理器",
@@ -883,5 +893,7 @@
   "informationera.generator.msg.saved": "区块强加载地图已保存。",
   "informationera.generator.msg.invalid": "区块选择无效。",
   "informationera.generator.msg.runtime_invalid": "发生器网络不可用，已撤销附加强加载。",
-  "informationera.generator.msg.denied": "请求被拒绝。"
+  "informationera.generator.msg.denied": "请求被拒绝。",
+  "informationera.msg.slot_stale": "设备插槽已变化，本次操作已取消",
+  "informationera.msg.slot_duplicate": "这张卡或芯片已经安装，不能重复安装"
 }

@@ -90,6 +90,7 @@ public final class FileExplorerTrigger {
         }
         requestStatusOnScreenChange();
         updateTaskbar();
+        StartMenuController.tick();
         PathRuleChipInitPrompt.tick();
         processPreviewHide();
     }
@@ -125,11 +126,8 @@ public final class FileExplorerTrigger {
             startButton.addEventListener("click", e -> {
                 StartMenuController.toggle();
                 // 面板打开时铺一层全屏拦截层，点空白就能收起。
-                if (StartMenuController.isOpen()) {
-                    positionStartPanel();
-                    if (capture != null) {
-                        capture.setInlineStyleProperty("display", "block");
-                    }
+                if (StartMenuController.isOpen() && capture != null) {
+                    capture.setInlineStyleProperty("display", "block");
                 }
             });
         }
@@ -312,12 +310,6 @@ public final class FileExplorerTrigger {
         panel.setInlineStyleProperty("bottom", FileExplorerController.px(bottom));
     }
 
-    /** 开始菜单面板跟随按钮组位置（打开时和每 tick 都会调用）。 */
-    static void positionStartPanel() {
-        Element panel = document == null ? null : document.getElementById("fe-start-panel");
-        positionAboveTaskbar(panel, 4, 360, 200);
-    }
-
     private static double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }
@@ -473,9 +465,6 @@ public final class FileExplorerTrigger {
 
         // 视口变大/变小时只影响显示位置，配置里的期望位置保留，窗口恢复后按钮会回到原处。
         applyTaskbarPosition();
-        if (StartMenuController.isOpen()) {
-            positionStartPanel();
-        }
         if (preview != null && "block".equals(preview.getInlineStylePropertyValue("display"))) {
             positionAboveTaskbar(preview, 4, 200, 80);
         }

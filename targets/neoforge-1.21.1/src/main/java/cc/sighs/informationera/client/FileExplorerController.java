@@ -6355,7 +6355,9 @@ public final class FileExplorerController {
 
     /** 磁盘显示名：实际名称优先；卡默认 UUID 尾号或裸身份回退到友好名称。 */
     private String crossDriveDriveName(String driveId) {
-        String fallback = DriveKey.CARD.equals(driveId)
+        boolean cardDrive = DriveKey.CARD.equals(driveId)
+                || (driveId != null && driveId.startsWith("informationera:card/"));
+        String fallback = cardDrive
                 ? t("informationera.fe.drive_storage_card")
                 : t("informationera.fe.drive_unknown");
         PlayerDisk disk = DiskClient.diskFor(driveId);

@@ -68,11 +68,11 @@ public final class RuleContainerKey {
         if (backend == null) {
             return null;
         }
-        DiskId id = backend.id();
-        if (id.isCard()) {
-            return card(backend);
+        String cardKey = card(backend);
+        if (cardKey != null) {
+            return cardKey;
         }
-        return disk(id);
+        return disk(backend.id());
     }
 
     public static String card(DiskBackend backend) {

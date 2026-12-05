@@ -343,10 +343,19 @@ public final class DiskClient {
      * @param inventoryIndex 玩家物品栏自己的容器下标（0–35 是快捷栏与主物品栏）
      */
     public static void swapSlot(String slotId, int inventoryIndex) {
+        swapSlot(slotId, inventoryIndex, "");
+    }
+
+    /**
+     * 换槽并携带客户端看到的槽位物品令牌。服务端在槽位已被其它操作改变时拒绝，
+     * 避免陈旧请求把另一件卡/芯片换走。
+     */
+    public static void swapSlot(String slotId, int inventoryIndex, String expectedToken) {
         if (slotId == null || slotId.isEmpty() || inventoryIndex < 0) {
             return;
         }
-        send(new DiskRequestPacket(RequestType.SWAP_SLOT, slotId, String.valueOf(inventoryIndex)));
+        send(new DiskRequestPacket(RequestType.SWAP_SLOT, slotId,
+                String.valueOf(inventoryIndex), expectedToken == null ? "" : expectedToken));
     }
 
     /**

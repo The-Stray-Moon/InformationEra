@@ -61,7 +61,7 @@ public final class DiskStateHandler {
             }
             if (decoded != null) {
                 mirror = decoded;
-            } else if (device.card().isEmpty()) {
+            } else if (device.cardCount() == 0) {
                 // 没插卡：镜像清掉，界面不该还挂着上一张卡的内容。
                 mirror = null;
             }
@@ -77,7 +77,7 @@ public final class DiskStateHandler {
                 boolean unchanged = packet.ok() && packet.payload().isEmpty()
                         && packet.backpacks().equals(lastExtraDrives)
                         && packet.device().equals(lastDevice)
-                        && (device.card().isEmpty() || mirror != null);
+                        && (device.cardCount() == 0 || mirror != null);
                 lastExtraDrives = packet.backpacks();
                 lastDevice = packet.device();
                 if (unchanged && (packet.crossRequestId() == null
@@ -117,7 +117,7 @@ public final class DiskStateHandler {
 
     /** 设备里是否插着储存卡：资源管理器按钮与开窗都看它。 */
     public static boolean cardInserted() {
-        return !device.card().isEmpty();
+        return device.cardCount() > 0;
     }
 
     /** 是否至少有一块盘可看（卡或背包）。 */
@@ -139,6 +139,6 @@ public final class DiskStateHandler {
     }
 
     public static boolean pathRuleChipInserted() {
-        return !device.pathRuleChip().isEmpty();
+        return device.chipCount() > 0;
     }
 }

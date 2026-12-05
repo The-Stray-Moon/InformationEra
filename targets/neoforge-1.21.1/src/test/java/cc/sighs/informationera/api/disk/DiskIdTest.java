@@ -36,6 +36,20 @@ class DiskIdTest {
     }
 
     @Test
+    void additionalCardUsesUuidNotSlotOrName() {
+        UUID uuid = UUID.randomUUID();
+        DiskId id = DiskId.cardDisk(uuid);
+        assertEquals("informationera:card/" + uuid, id.canonical());
+        assertEquals(id, DiskId.parse(id.wire()));
+        assertTrue(id.isCardDisk());
+        assertTrue(id.isCardLike());
+        assertFalse(id.isCard());
+        assertEquals(uuid, id.cardUuid());
+        assertFalse(DiskId.CARD.isCardDisk());
+        assertNull(DiskId.CARD.cardUuid());
+    }
+
+    @Test
     void thirdPartyIdsAreNamespacedAndAndRoundTrip() {
         DiskId id = DiskId.of("example", "machine/7f3c");
         assertEquals("example:machine/7f3c", id.canonical());

@@ -7,6 +7,7 @@ import cc.sighs.informationera.server.disk.PlayerDiskService;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.util.DeviceSlots;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -42,18 +43,24 @@ public final class RuleContainerService {
         PathRuleStore pathStore = store;
         List<Info> result = new ArrayList<>();
         DeviceSlots device = deviceOf(player);
-        net.minecraft.world.item.ItemStack chipStack = device.pathRuleChip();
-        UUID chipId = PathRuleChipData.uuid(chipStack);
-        if (PathRuleChipData.isChip(chipStack) && chipId != null) {
+        java.util.Set<UUID> seenChips = new java.util.HashSet<>();
+        for (int i = 0; i < device.chipCount(); i++) {
+            net.minecraft.world.item.ItemStack chipStack = device.chipAt(i);
+            UUID chipId = PathRuleChipData.uuid(chipStack);
+            if (!PathRuleChipData.isChip(chipStack) || chipId == null || !seenChips.add(chipId)) {
+                continue;
+            }
             String key = RuleContainerKey.chip(chipId);
             migrateChip(player, pathStore, key);
             String name = chipStack.getHoverName().getString();
             PathRuleStore.ContainerState state = pathStore.containerState(key);
             result.add(new Info(key, "chip", name, state.revision(), state.initialized()));
         }
-        DiskBackend card = PlayerDiskService.resolveLocal(player, DiskId.CARD);
-        String cardKey = RuleContainerKey.ofBackend(card);
-        if (cardKey != null) {
+        for (DiskBackend card : PlayerDiskService.cardBackends(player)) {
+            String cardKey = RuleContainerKey.ofBackend(card);
+            if (cardKey == null || result.stream().anyMatch(info -> info.key().equals(cardKey))) {
+                continue;
+            }
             result.add(new Info(cardKey, "card", card.displayName(),
                     pathStore.containerRevision(cardKey), true));
         }
@@ -80,25 +87,36 @@ public final class RuleContainerService {
         }
         if (parsed.kind() == RuleContainerKey.Kind.CHIP) {
             DeviceSlots device = deviceOf(player);
-            net.minecraft.world.item.ItemStack chip = device.pathRuleChip();
-            UUID installed = PathRuleChipData.uuid(chip);
-            if (!PathRuleChipData.isChip(chip) || installed == null || !installed.equals(parsed.uuid())) {
+            net.minecraft.world.item.ItemStack matchedChip = ItemStack.EMPTY;
+            UUID installed = null;
+            for (int i = 0; i < device.chipCount(); i++) {
+                net.minecraft.world.item.ItemStack chip = device.chipAt(i);
+                UUID chipId = PathRuleChipData.uuid(chip);
+                if (PathRuleChipData.isChip(chip) && chipId != null && chipId.equals(parsed.uuid())) {
+                    matchedChip = chip;
+                    installed = chipId;
+                    break;
+                }
+            }
+            if (installed == null) {
                 return null;
             }
             migrateChip(player, store, parsed.key());
             PathRuleStore.ContainerState state = store.containerState(parsed.key());
-            Info info = new Info(parsed.key(), "chip", chip.getHoverName().getString(),
+            Info info = new Info(parsed.key(), "chip", matchedChip.getHoverName().getString(),
                     state.revision(), state.initialized());
             return new Authorized(info, null, installed, null);
         }
         if (parsed.kind() == RuleContainerKey.Kind.CARD) {
-            DiskBackend backend = PlayerDiskService.resolveLocal(player, DiskId.CARD);
-            if (!RuleContainerKey.matchesBackend(parsed.key(), backend)) {
-                return null;
+            for (DiskBackend backend : PlayerDiskService.cardBackends(player)) {
+                if (!RuleContainerKey.matchesBackend(parsed.key(), backend)) {
+                    continue;
+                }
+                Info info = new Info(parsed.key(), "card", backend.displayName(),
+                        store.containerRevision(parsed.key()), true);
+                return new Authorized(info, backend, null, backend.id());
             }
-            Info info = new Info(parsed.key(), "card", backend.displayName(),
-                    store.containerRevision(parsed.key()), true);
-            return new Authorized(info, backend, null, DiskId.CARD);
+            return null;
         }
         DiskBackend backend = PlayerDiskService.resolveLocal(player, parsed.diskId());
         if (!RuleContainerKey.matchesBackend(parsed.key(), backend)) {
@@ -115,12 +133,14 @@ public final class RuleContainerService {
         if (player == null) {
             return result;
         }
-        DiskBackend card = PlayerDiskService.resolveLocal(player, DiskId.CARD);
-        if (card != null) {
-            result.put(DiskId.CARD.wire(), card.disk());
+        for (DiskBackend card : PlayerDiskService.cardBackends(player)) {
+            result.put(card.id().wire(), card.disk());
+            if (card.id().isCard()) {
+                result.put(DiskId.CARD.wire(), card.disk());
+            }
         }
         for (DiskBackend backend : PlayerDiskService.extraBackends(player)) {
-            result.put(backend.id().wire(), backend.disk());
+            result.putIfAbsent(backend.id().wire(), backend.disk());
         }
         return result;
     }

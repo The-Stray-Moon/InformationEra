@@ -185,6 +185,16 @@
   "informationera.start.card_slot": "Card slot",
   "informationera.start.path_rule_slot": "Orbital Quantization Chip",
   "informationera.start.module_slots": "Function modules",
+  "informationera.start.name_column": "Name",
+  "informationera.start.slot_column": "Slot",
+  "informationera.start.item.storage_card": "Quantum Self-Trapping Memory Card",
+  "informationera.start.item.path_rule_chip": "Orbital Quantization Chip",
+  "informationera.start.item.quantum_locator": "Quantum Entanglement Locator",
+  "informationera.start.reserved": "Reserved",
+  "informationera.start.main_inventory": "Main inventory",
+  "informationera.start.hotbar": "Hotbar",
+  "informationera.start.back": "Back",
+  "informationera.start.slot_hint": "Click a slot on the right to insert or remove an item",
   "informationera.start.pick_inventory": "Click an inventory slot to swap with it",
   "informationera.start.swap_hint": "Swapping with \"%s\"",
   "informationera.start.no_card_hint": "Insert a storage card to use the explorer",
@@ -883,5 +893,7 @@
   "informationera.generator.msg.saved": "Chunk load map saved.",
   "informationera.generator.msg.invalid": "Invalid chunk selection.",
   "informationera.generator.msg.runtime_invalid": "The generator network is unavailable; extra chunks were revoked.",
-  "informationera.generator.msg.denied": "Request denied."
+  "informationera.generator.msg.denied": "Request denied.",
+  "informationera.msg.slot_stale": "The device slot changed; the operation was cancelled",
+  "informationera.msg.slot_duplicate": "That card or chip is already installed"
 }

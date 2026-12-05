@@ -15,30 +15,102 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.IItemHandler;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** 储存卡磁盘：真实物品在布局库存里，没有槽位 handler。 */
+/**
+ * 储存卡磁盘：真实物品在布局库存里，没有槽位 handler。
+ *
+ * <p>第一张卡继续使用 {@link DiskId#CARD}（裸 {@code card} 协议/节点 key 兼容旧存档）；
+ * 第二张及以后按卡自身 UUID 使用唯一 {@link DiskId}。每张卡对应独立的 {@link PlayerDisk}，
+ * 因此多卡时不会只读写第一张，也不会把不同卡的数据混在一起。
+ */
 final class CardDiskBackend implements DiskBackend {
 
     private final ServerPlayer player;
     private final PlayerDiskStore store;
-    private final DeviceSlots device;
+    private final ItemStack card;
     private final PlayerDisk disk;
     private final UUID cardId;
+    private final DiskId id;
 
-    CardDiskBackend(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
-                    PlayerDisk disk, UUID cardId) {
+    CardDiskBackend(ServerPlayer player, PlayerDiskStore store, ItemStack card,
+                    PlayerDisk disk, UUID cardId, DiskId id) {
         this.player = player;
         this.store = store;
-        this.device = device;
+        this.card = card;
         this.disk = disk;
         this.cardId = cardId;
+        this.id = id;
+    }
+
+    /** 一张真实安装的卡：槽位、物品栈、UUID 与稳定磁盘身份。 */
+    record Installed(int index, ItemStack stack, UUID cardId, DiskId diskId) {
+    }
+
+    /**
+     * 当前设备里所有真实卡（按槽位顺序，UUID 去重）。第一张用 {@link DiskId#CARD}，
+     * 其余用 {@code informationera:card/<uuid>}。
+     */
+    static List<Installed> installed(ServerPlayer player, PlayerDiskStore store, DeviceSlots device) {
+        if (player == null || store == null || device == null) {
+            return List.of();
+        }
+        List<Installed> result = new ArrayList<>();
+        Set<UUID> seen = new HashSet<>();
+        for (int i = 0; i < device.cardCount(); i++) {
+            ItemStack stack = device.cardAt(i);
+            if (stack == null || stack.isEmpty()) {
+                continue;
+            }
+            UUID cardId = StorageCardItem.ensureDiskId(stack);
+            if (cardId == null || !seen.add(cardId)) {
+                continue;
+            }
+            DiskId diskId = i == 0 ? DiskId.CARD : DiskId.cardDisk(cardId);
+            result.add(new Installed(i, stack, cardId, diskId));
+        }
+        return List.copyOf(result);
+    }
+
+    /** 按槽位挂载一张卡；卡 UUID 缺失时先分配并写回真实物品栈。 */
+    static CardDiskBackend mountAt(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
+                                   int index, DiskId id) {
+        if (player == null || store == null || device == null || id == null) {
+            return null;
+        }
+        ItemStack card = device.cardAt(index);
+        if (card == null || card.isEmpty()) {
+            return null;
+        }
+        UUID cardId = StorageCardItem.ensureDiskId(card);
+        if (cardId == null) {
+            return null;
+        }
+        if (id.isCard()) {
+            if (index != 0) {
+                return null;
+            }
+        } else if (id.isCardDisk()) {
+            if (!cardId.equals(id.cardUuid())) {
+                return null;
+            }
+        } else {
+            return null;
+        }
+        cc.sighs.informationera.server.share.SharedDiskService.reconcileHolder(player,
+                cc.sighs.informationera.server.share.SharedEntry.KIND_CARD, cardId.toString());
+        store.adoptLegacyDisk(player.getUUID(), cardId);
+        PlayerDisk disk = store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
+        return new CardDiskBackend(player, store, card, disk, cardId, id);
     }
 
     @Override
     public DiskId id() {
-        return DiskId.CARD;
+        return id;
     }
 
     @Override
@@ -53,11 +125,11 @@ final class CardDiskBackend implements DiskBackend {
 
     @Override
     public ItemStack iconStack() {
-        ItemStack card = device.card().copy();
-        if (!card.isEmpty()) {
-            card.setCount(1);
+        ItemStack icon = card.copy();
+        if (!icon.isEmpty()) {
+            icon.setCount(1);
         }
-        return card;
+        return icon;
     }
 
     @Override
@@ -159,15 +231,15 @@ final class CardDiskBackend implements DiskBackend {
 
     @Override
     public String toString() {
-        return "CardDiskBackend{" + cardId + '}';
+        return "CardDiskBackend{" + id + ',' + cardId + '}';
     }
 
-    /** 内置玩家设备磁盘 provider。 */
+    /** 内置玩家设备磁盘 provider：只负责第一张卡；附加卡由 {@link PlayerDiskService} 挂载。 */
     static final class Provider implements DeviceDiskProvider {
 
         @Override
         public DiskId identify(ServerPlayer player, PlayerDiskStore store, DeviceSlots device) {
-            if (player == null || store == null || device == null || device.card().isEmpty()) {
+            if (player == null || store == null || device == null || device.cardCount() == 0) {
                 return null;
             }
             return DiskId.CARD;
@@ -179,9 +251,10 @@ final class CardDiskBackend implements DiskBackend {
                 return null;
             }
             try {
-                UUID cardId = StorageCardItem.ensureDiskId(device.card());
+                ItemStack card = device.cardAt(0);
+                UUID cardId = StorageCardItem.ensureDiskId(card);
                 PlayerDisk disk = store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
-                return new DiskInfo(DiskId.CARD, Component.literal(disk.diskName()), icon(device),
+                return new DiskInfo(DiskId.CARD, Component.literal(disk.diskName()), icon(card),
                         Set.of(DiskCapability.QUANTITY));
             } catch (RuntimeException | LinkageError failure) {
                 return null;
@@ -194,23 +267,18 @@ final class CardDiskBackend implements DiskBackend {
                 return null;
             }
             try {
-                UUID cardId = StorageCardItem.ensureDiskId(device.card());
-                cc.sighs.informationera.server.share.SharedDiskService.reconcileHolder(player,
-                        cc.sighs.informationera.server.share.SharedEntry.KIND_CARD, cardId.toString());
-                store.adoptLegacyDisk(player.getUUID(), cardId);
-                PlayerDisk disk = store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
-                return new CardDiskBackend(player, store, device, disk, cardId);
+                return mountAt(player, store, device, 0, DiskId.CARD);
             } catch (RuntimeException | LinkageError failure) {
                 return null;
             }
         }
 
-        private static ItemStack icon(DeviceSlots device) {
-            ItemStack card = device.card().copy();
-            if (!card.isEmpty()) {
-                card.setCount(1);
+        private static ItemStack icon(ItemStack card) {
+            ItemStack icon = card == null ? ItemStack.EMPTY : card.copy();
+            if (!icon.isEmpty()) {
+                icon.setCount(1);
             }
-            return card;
+            return icon;
         }
     }
 }

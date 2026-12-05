@@ -232,13 +232,18 @@ public final class SharedDiskService {
     }
 
     private static Binding bindingOf(ServerPlayer player, DiskId id, DiskBackend backend) {
+        String cardKey = cc.sighs.informationera.server.RuleContainerKey.card(backend);
+        if (cardKey != null && cardKey.startsWith(cc.sighs.informationera.server.RuleContainerKey.CARD_PREFIX)) {
+            String cardId = cardKey.substring(cc.sighs.informationera.server.RuleContainerKey.CARD_PREFIX.length());
+            return new Binding(SharedEntry.KIND_CARD, cardId, "card:" + cardId);
+        }
         if (id.isCard()) {
             PlayerDiskStore store = PlayerDiskStore.get(player.getServer());
             if (store == null) {
                 return null;
             }
             DeviceSlots device = store.deviceOf(player.getUUID());
-            if (device.card().isEmpty()) {
+            if (device.cardCount() == 0) {
                 return null;
             }
             UUID cardId = StorageCardItem.ensureDiskId(device.card());

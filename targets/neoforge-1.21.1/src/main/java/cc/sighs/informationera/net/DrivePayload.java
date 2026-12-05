@@ -27,7 +27,6 @@ final class DrivePayload {
     private static final String HEADER = "V\t2\n";
     private static final String HEADER_V1 = "V\t1\n";
     private static final char SEP = '\t';
-    private static final int MAX_DRIVES = 64;
     private static final int MAX_LINE_CHARS = 2 * 1024 * 1024;
     private static final int MAX_DISK_BYTES = 2 * 1024 * 1024;
 
@@ -45,9 +44,6 @@ final class DrivePayload {
     static String encode(List<Drive> drives) {
         if (drives == null || drives.isEmpty()) {
             return DiskPayload.encodeOpaque(HEADER);
-        }
-        if (drives.size() > MAX_DRIVES) {
-            return null;
         }
         StringBuilder sb = new StringBuilder(HEADER);
         for (Drive drive : drives) {
@@ -144,9 +140,6 @@ final class DrivePayload {
                 return null;
             }
             drives.add(new Drive(parts[1], icon, parts[4], disk, ownerId, ownerName, shared));
-            if (drives.size() > MAX_DRIVES) {
-                return null;
-            }
         }
         return drives;
     }

@@ -36,6 +36,15 @@ public final class ItemStacks {
     }
 
     /**
+     * 设备槽陈旧请求校验用的稳定令牌：物品 id + 组件序列化结果，不含数量。
+     * 空物品返回空串；客户端与服务端必须用同一格式。
+     */
+    public static String tokenOf(ItemStack stack, HolderLookup.Provider registries) {
+        ItemKey key = keyOf(stack, registries);
+        return key == null ? "" : key.itemId() + '\t' + key.nbt();
+    }
+
+    /**
      * 取物品的本地化显示名（例如 {@code minecraft:iron_ingot} → 「铁锭」）。
      *
      * <p>用 {@link ItemStack#getHoverName()}：它跟随玩家语言，也带上铁砧改名之类的自定义名。

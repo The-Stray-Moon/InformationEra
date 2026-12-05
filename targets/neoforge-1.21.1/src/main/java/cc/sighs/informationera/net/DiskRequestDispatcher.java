@@ -130,12 +130,11 @@ public final class DiskRequestDispatcher {
         PlayerDisk cardDisk = null;
         // 状态/轻量刷新只回设备与磁盘列表，不把整张储存卡正文再推一遍。
         if (result.isOk() && packet.kind() != RequestType.STATUS
-                && packet.kind() != RequestType.DRIVES && !device.card().isEmpty()) {
+                && packet.kind() != RequestType.DRIVES && device.cardCount() > 0) {
             DiskBackend card = resolveRef(player, DriveKey.CARD);
             if (card != null) {
                 cardDisk = card.disk();
-                // 把磁盘当前的名字同步到卡上：tooltip 上显示的名字要跟着磁盘改名走。
-                StorageCardItem.applyDiskName(device.card(), cardDisk.diskName());
+                applyCardNames(device, store);
                 if (!info.noMutation) {
                     cardDisk.purgeExpiredRecycleEntries(System.currentTimeMillis());
                 }
@@ -194,38 +193,92 @@ public final class DiskRequestDispatcher {
         }
         DeviceSlots device = store.deviceOf(player.getUUID());
         ensureChipIdentity(player, store, device);
-        if (!device.card().isEmpty()) {
+        if (device.cardCount() > 0) {
             DiskBackend card = resolveRef(player, DriveKey.CARD);
             if (card != null) {
-                StorageCardItem.applyDiskName(device.card(), card.disk().diskName());
+                applyCardNames(device, store);
             }
         }
         reply(player, store, device, OpResult.ok(""), new ReplyInfo());
     }
 
     /**
-     * 保证当前设备里的芯片有服务端分配的稳定身份，并把旧存档中该玩家的规则迁到它上面。
+     * 保证设备里的每一枚芯片都有服务端分配的稳定身份，并把旧存档中该玩家的规则迁到它上面。
      *
      * <p>身份只在服务端生成：外部装入的新芯片即使客户端同时提交了任意 chip id，也会在这里
-     * 得到自己的 UUID；之后客户端提交的 chip id 必须与它一致才可能读写规则。
+     * 得到自己的 UUID；之后客户端提交的 chip id 必须与真实安装的某一枚一致才可能读写规则。
      */
     private static void ensureChipIdentity(ServerPlayer player, PlayerDiskStore store, DeviceSlots device) {
-        boolean assigned = !PathRuleChipData.hasUuid(device.pathRuleChip());
-        UUID chipId = PathRuleChipData.ensureUuid(device.pathRuleChip());
-        if (chipId == null) {
-            return;
-        }
-        if (assigned) {
-            store.markPlayerDirty(player.getUUID());
-        }
         PathRuleStore rules = PathRuleStore.get(player.getServer());
-        if (rules != null) {
-            rules.migrateLegacy(chipId, player.getUUID());
+        boolean dirty = false;
+        for (int i = 0; i < device.chipCount(); i++) {
+            ItemStack chip = device.chipAt(i);
+            boolean assigned = !PathRuleChipData.hasUuid(chip);
+            UUID chipId = PathRuleChipData.ensureUuid(chip);
+            if (chipId == null) {
+                continue;
+            }
+            dirty |= assigned;
+            if (rules != null) {
+                rules.migrateLegacy(chipId, player.getUUID());
+            }
+        }
+        if (dirty) {
+            store.markPlayerDirty(player.getUUID());
         }
     }
 
+    /** 当前设备里的芯片身份（只包含真实安装、且已有 UUID 的芯片）。 */
+    private static Set<UUID> installedChipIds(DeviceSlots device) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (int i = 0; i < device.chipCount(); i++) {
+            UUID id = PathRuleChipData.uuid(device.chipAt(i));
+            if (id != null) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    /** 兼容旧协议的「当前芯片」：第一枚真实芯片。 */
     private static UUID installedChipId(DeviceSlots device) {
         return PathRuleChipData.uuid(device.pathRuleChip());
+    }
+
+    /**
+     * 状态包里的「当前芯片」：优先第一枚尚未初始化的真实芯片，让多芯片时每一枚
+     * 空白芯片都能触发初始化提示；全部初始化后再回到第一枚芯片。
+     */
+    private static UUID activeChipId(ServerPlayer player, DeviceSlots device) {
+        UUID primary = installedChipId(device);
+        PathRuleStore rules = PathRuleStore.get(player.getServer());
+        if (rules == null) {
+            return primary;
+        }
+        for (int i = 0; i < device.chipCount(); i++) {
+            UUID id = PathRuleChipData.uuid(device.chipAt(i));
+            if (id != null && !rules.containerState(RuleContainerKey.chip(id)).initialized()) {
+                return id;
+            }
+        }
+        return primary;
+    }
+
+    /** 把磁盘名同步到每一张真实卡上；tooltip 上的名字跟着磁盘改名走。 */
+    private static void applyCardNames(DeviceSlots device, PlayerDiskStore store) {
+        if (device == null || store == null) {
+            return;
+        }
+        for (int i = 0; i < device.cardCount(); i++) {
+            ItemStack card = device.cardAt(i);
+            UUID cardId = StorageCardItem.ensureDiskId(card);
+            if (cardId == null) {
+                continue;
+            }
+            PlayerDisk disk = store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
+            StorageCardItem.applyDiskName(card, disk.diskName());
+        }
+        store.setDirty();
     }
 
     private static OpResult dispatch(DiskRequestPacket packet, ServerPlayer player,
@@ -514,8 +567,8 @@ public final class DiskRequestDispatcher {
         if (parsed == null) {
             return OpResult.fail("informationera.msg.rules_rejected");
         }
-        UUID installed = installedChipId(device);
-        if (installed == null || !installed.equals(parsed.chipId())) {
+        UUID installed = parsed.chipId();
+        if (installed == null || !installedChipIds(device).contains(installed)) {
             return OpResult.fail("informationera.msg.rules_chip_mismatch");
         }
         PathRuleStore pathStore = PathRuleStore.get(player.getServer());
@@ -581,8 +634,8 @@ public final class DiskRequestDispatcher {
         } catch (IllegalArgumentException malformed) {
             return OpResult.fail("informationera.msg.rules_chip_mismatch");
         }
-        UUID installed = installedChipId(device);
-        if (installed == null || !installed.equals(requested)) {
+        UUID installed = requested;
+        if (!installedChipIds(device).contains(installed)) {
             return OpResult.fail("informationera.msg.rules_chip_mismatch");
         }
         if (!PathRuleSpecial.isValid(mode)) {
@@ -603,7 +656,7 @@ public final class DiskRequestDispatcher {
         // 勾选自动归类时，初始化阶段就把根节点建好；没有储存卡或自动建目录关闭时跳过，
         // 规则本身仍然初始化成功，之后按同一开关在执行阶段安全解析/创建。
         if (pathStore.specialUseAutoCategorizationFolder(installed)
-                && pathStore.autoCreateFolders(installed) && !device.card().isEmpty()) {
+                && pathStore.autoCreateFolders(installed) && device.cardCount() > 0) {
             PlayerDisk disk = resolveCardDisk(player);
             if (disk != null) {
                 PathRuleRouter.ensurePath(disk, cc.sighs.informationera.disk.DiskFolder.ROOT_ID,
@@ -618,17 +671,22 @@ public final class DiskRequestDispatcher {
     /**
      * 换槽：把设备某个插槽与玩家物品栏的一个槽位整体互换。
      *
-     * <p>参数：{@code slotId}（{@code card} 或 {@code module0} / {@code module1}）、{@code inventoryIndex}。
-     * 索引用的是玩家物品栏自己的容器下标（0–35 是快捷栏与主物品栏），不是当前容器菜单的槽位
-     * 下标——开始菜单是独立 Overlay，拿不到菜单下标，只能按物品栏编号来。
+     * <p>参数：{@code slotId}（{@code card}/{@code cardN}、{@code path}/{@code pathN}、
+     * {@code module0}/{@code module1}）、{@code inventoryIndex}、可选的 {@code expectedToken}。
+     * 下标使用玩家物品栏自己的容器下标（0–35），不是当前容器菜单的槽位下标。
+     *
+     * <p>设备槽列表紧凑：{@code cardN} 的 N == 当前安装数时表示右侧追加空位；点击物品栏里的
+     * 非空物品会追加/替换，空物品会删除该槽并前移后续槽。{@code expectedToken} 是客户端
+     * 打开选择器时看到的槽位物品令牌；若设备已被其它操作改变，服务端拒绝这次陈旧请求，
+     * 不移动任何物品。
      */
     private static OpResult swapSlot(ServerPlayer player, PlayerDiskStore store,
                                      DeviceSlots device, List<String> args) {
         String slotId = arg(args, 0, "");
-        boolean cardSlot = SLOT_CARD.equals(slotId);
-        boolean pathSlot = "path".equals(slotId);
-        int moduleIndex = cardSlot || pathSlot ? -1 : moduleIndexOf(slotId);
-        if (!cardSlot && !pathSlot && moduleIndex < 0) {
+        int cardIndex = cardSlotIndexOf(slotId);
+        int chipIndex = chipSlotIndexOf(slotId);
+        int moduleIndex = cardIndex < 0 && chipIndex < 0 ? moduleIndexOf(slotId) : -1;
+        if (cardIndex < 0 && chipIndex < 0 && moduleIndex < 0) {
             return OpResult.fail("informationera.msg.slot_rejected");
         }
         int inventoryIndex = parseInt(arg(args, 1, "-1"), -1);
@@ -637,24 +695,79 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.slot_rejected");
         }
         ItemStack incoming = inventory.getItem(inventoryIndex);
-        // 插卡区只收储存卡；模块区先不限制，留给你以后放任何东西。
-        if (cardSlot && !incoming.isEmpty() && !(incoming.getItem() instanceof StorageCardItem)) {
+        ItemStack current;
+        if (cardIndex >= 0) {
+            if (cardIndex > device.cardCount()) {
+                return OpResult.fail("informationera.msg.slot_stale");
+            }
+            current = device.cardAt(cardIndex);
+        } else if (chipIndex >= 0) {
+            if (chipIndex > device.chipCount()) {
+                return OpResult.fail("informationera.msg.slot_stale");
+            }
+            current = device.chipAt(chipIndex);
+        } else {
+            current = device.module(moduleIndex);
+        }
+
+        String expected = arg(args, 2, "");
+        if (DeviceSlots.APPEND_TOKEN.equals(expected)) {
+            int size = cardIndex >= 0 ? device.cardCount() : chipIndex >= 0 ? device.chipCount() : -1;
+            if (size < 0 || cardIndex != size && chipIndex != size) {
+                return OpResult.fail("informationera.msg.slot_stale");
+            }
+        } else if (!expected.isEmpty()) {
+            String actualToken = ItemStacks.tokenOf(current, player.registryAccess());
+            if (!expected.equals(actualToken)) {
+                // 陈旧请求：槽位内容已经被别的操作换掉，拒绝而不是错换。
+                return OpResult.fail("informationera.msg.slot_stale");
+            }
+        }
+
+        // 插卡区只收储存卡；芯片槽只收单独一枚规则芯片；模块区不限制。
+        if (cardIndex >= 0 && !incoming.isEmpty() && !(incoming.getItem() instanceof StorageCardItem)) {
             return OpResult.fail("informationera.msg.not_a_card");
         }
-        if (pathSlot && !incoming.isEmpty()
-                && (!incoming.is(cc.sighs.informationera.item.ModItems.PATH_RULE_CHIP.get()) || incoming.getCount() != 1)) {
-            // 芯片槽只接受单独一枚：数量大于 1 的堆（指令/其它模组造出）存进设备后会按上限被夹到 1，
-            // 造成无提示的物品损失，所以在入口直接拒绝。
+        if (chipIndex >= 0 && !incoming.isEmpty()
+                && (!incoming.is(cc.sighs.informationera.item.ModItems.PATH_RULE_CHIP.get())
+                || incoming.getCount() != 1)) {
             return OpResult.fail("informationera.msg.slot_rejected");
         }
-        ItemStack current = cardSlot ? device.card() : pathSlot ? device.pathRuleChip() : device.module(moduleIndex);
-        if (cardSlot) device.setCard(incoming);
-        else if (pathSlot) device.setPathRuleChip(incoming);
-        else device.setModule(moduleIndex, incoming);
+        if (cardIndex >= 0 && !incoming.isEmpty()) {
+            UUID incomingCardId = StorageCardItem.diskId(incoming);
+            if (incomingCardId != null) {
+                for (int i = 0; i < device.cardCount(); i++) {
+                    if (i != cardIndex && incomingCardId.equals(StorageCardItem.diskId(device.cardAt(i)))) {
+                        return OpResult.fail("informationera.msg.slot_duplicate");
+                    }
+                }
+            }
+        }
+        if (chipIndex >= 0 && !incoming.isEmpty()) {
+            UUID incomingChipId = PathRuleChipData.uuid(incoming);
+            if (incomingChipId != null) {
+                for (int i = 0; i < device.chipCount(); i++) {
+                    if (i != chipIndex && incomingChipId.equals(PathRuleChipData.uuid(device.chipAt(i)))) {
+                        return OpResult.fail("informationera.msg.slot_duplicate");
+                    }
+                }
+            }
+        }
+
+        if (incoming.isEmpty() && current.isEmpty()) {
+            return OpResult.ok("informationera.msg.slot_swapped");
+        }
+        if (cardIndex >= 0) {
+            device.setCardAt(cardIndex, incoming);
+        } else if (chipIndex >= 0) {
+            device.setChipAt(chipIndex, incoming);
+        } else {
+            device.setModule(moduleIndex, incoming);
+        }
         inventory.setItem(inventoryIndex, current);
         inventory.setChanged();
-        if (pathSlot) {
-            // 新装入的芯片在服务端生成身份；换下来的芯片保留自己的 UUID。
+        if (chipIndex >= 0) {
+            // 新装入的每一枚芯片都由服务端生成身份；换下来的芯片保留自己的 UUID。
             ensureChipIdentity(player, store, device);
         }
         AbstractContainerMenu menu = player.containerMenu;
@@ -663,6 +776,27 @@ public final class DiskRequestDispatcher {
         }
         store.markPlayerDirty(player.getUUID());
         return OpResult.ok("informationera.msg.slot_swapped");
+    }
+
+    /** {@code card} / {@code cardN} -> 槽位下标；不是卡槽返回 -1。 */
+    private static int cardSlotIndexOf(String slotId) {
+        return deviceSlotIndexOf(slotId, SLOT_CARD);
+    }
+
+    /** {@code path} / {@code pathN} -> 槽位下标；不是芯片槽返回 -1。 */
+    private static int chipSlotIndexOf(String slotId) {
+        return deviceSlotIndexOf(slotId, "path");
+    }
+
+    private static int deviceSlotIndexOf(String slotId, String prefix) {
+        if (slotId == null || !slotId.startsWith(prefix)) {
+            return -1;
+        }
+        if (slotId.length() == prefix.length()) {
+            return 0;
+        }
+        int index = parseInt(slotId.substring(prefix.length()), -1);
+        return index >= 0 ? index : -1;
     }
 
     private static int moduleIndexOf(String slotId) {
@@ -727,7 +861,7 @@ public final class DiskRequestDispatcher {
         }
         long used = disk.totalQuantity();
         if (!ref.isRestricted()) {
-            long capacity = DiskAccess.capacity(player, device.card().getCount());
+            long capacity = DiskAccess.capacity(player, device.cardCount());
             if (used + incoming > capacity) {
                 return OpResult.fail("informationera.msg.disk_full", used + " / " + capacity);
             }
@@ -2180,7 +2314,7 @@ public final class DiskRequestDispatcher {
             return 0L;
         }
         DeviceSlots device = store.deviceOf(player.getUUID());
-        return DiskAccess.capacity(player, device.card().getCount());
+        return DiskAccess.capacity(player, device.cardCount());
     }
 
     private static boolean intersects(java.util.Set<String> first, java.util.Set<String> second) {
@@ -2445,12 +2579,14 @@ public final class DiskRequestDispatcher {
     private static void reply(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
                               OpResult result, ReplyInfo info) {
         PlayerDisk cardDisk = null;
-        if (!info.skipCard && store != null && device != null && !device.card().isEmpty()) {
+        if (!info.skipCard && store != null && device != null && device.cardCount() > 0) {
             DiskBackend card = resolveRef(player, DriveKey.CARD);
             if (card != null) {
                 cardDisk = card.disk();
-                StorageCardItem.applyDiskName(device.card(), cardDisk.diskName());
             }
+        }
+        if (store != null && device != null) {
+            applyCardNames(device, store);
         }
         String payload = cardDisk == null ? "" : DiskPayload.encode(DiskCodec.encode(cardDisk));
         List<DrivePayload.Drive> drives = new ArrayList<>();
@@ -2492,7 +2628,7 @@ public final class DiskRequestDispatcher {
         }
         String extraPayload = DrivePayload.encode(drives);
         PathRuleStore pathStore = PathRuleStore.get(player.getServer());
-        UUID chipId = store == null ? null : installedChipId(store.deviceOf(player.getUUID()));
+        UUID chipId = store == null ? null : activeChipId(player, store.deviceOf(player.getUUID()));
         PathRuleStore.ChipState chipState = pathStore == null || chipId == null
                 ? new PathRuleStore.ChipState(chipId, false, "", false, false, true, 0, List.of())
                 : pathStore.state(chipId);

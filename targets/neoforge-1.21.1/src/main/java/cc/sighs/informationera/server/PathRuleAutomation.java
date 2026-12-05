@@ -115,8 +115,8 @@ public final class PathRuleAutomation {
                 DiskBackend target = match.backend();
                 PlayerDisk disk = target.disk();
                 long amount = want;
-                if (target.id().isCard()) {
-                    long capacity = DiskAccess.capacity(player, context.device().card().getCount());
+                if (target.id().isCard() || target.id().isCardDisk()) {
+                    long capacity = DiskAccess.capacity(player, context.device().cardCount());
                     long room = capacity - disk.totalQuantity();
                     amount = Math.min(want, room);
                     if (amount <= 0L) {
@@ -328,8 +328,9 @@ public final class PathRuleAutomation {
         }
         DeviceSlots device = store.deviceOf(playerId);
         List<DiskRules> containers = new ArrayList<>();
-        DiskBackend card = device.card().isEmpty() ? null : PlayerDiskService.resolveLocal(player, DiskId.CARD);
-        addContainer(containers, ruleStore, card);
+        for (DiskBackend card : PlayerDiskService.cardBackends(player)) {
+            addContainer(containers, ruleStore, card);
+        }
         List<DiskBackend> extras = new ArrayList<>(PlayerDiskService.extraBackends(player));
         extras.sort(java.util.Comparator.comparing(backend -> backend.id().canonical()));
         for (DiskBackend backend : extras) {

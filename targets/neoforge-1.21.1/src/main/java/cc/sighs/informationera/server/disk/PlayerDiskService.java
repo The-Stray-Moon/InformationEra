@@ -52,6 +52,18 @@ public final class PlayerDiskService {
                 }
             }
         }
+        // 附加储存卡、背包/第三方槽位盘等所有非主卡本地盘。
+        for (DiskBackend backend : extraBackends(player)) {
+            if (!seen.add(backend.id())) {
+                continue;
+            }
+            try {
+                result.add(new DiskInfo(backend.id(), Component.literal(backend.displayName()),
+                        backend.iconStack(), backend.capabilities()));
+            } catch (RuntimeException | LinkageError failure) {
+                // 单只坏盘跳过。
+            }
+        }
         for (DiskInfo info : StorageGeneratorDisks.describeAll(player)) {
             if (seen.add(info.id())) {
                 result.add(info);
@@ -163,6 +175,9 @@ public final class PlayerDiskService {
             }
             return null;
         }
+        if (id.isCardDisk()) {
+            return resolveCardDisk(player, store, device, id);
+        }
         for (ItemDiskCandidate candidate : scanItemDisks(player)) {
             if (!id.equals(candidate.id())) {
                 continue;
@@ -175,6 +190,55 @@ public final class PlayerDiskService {
             }
         }
         return null;
+    }
+
+    /**
+     * 按卡 UUID 解析附加储存卡。卡被拔出/换卡后立即返回 null，不清空磁盘数据。
+     */
+    private static DiskBackend resolveCardDisk(ServerPlayer player, PlayerDiskStore store,
+                                               DeviceSlots device, DiskId id) {
+        if (player == null || store == null || device == null || id == null) {
+            return null;
+        }
+        for (CardDiskBackend.Installed installed : CardDiskBackend.installed(player, store, device)) {
+            if (id.equals(installed.diskId()) || id.cardUuid().equals(installed.cardId())) {
+                try {
+                    return CardDiskBackend.mountAt(player, store, device, installed.index(), id);
+                } catch (Throwable failure) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 当前设备里所有真实安装的储存卡磁盘（第一张 + 附加卡），按槽位顺序。
+     * 单张坏卡只跳过自己，不影响其它卡。
+     */
+    public static List<DiskBackend> cardBackends(ServerPlayer player) {
+        if (player == null) {
+            return List.of();
+        }
+        DiskProviderRegistry.ensureInitialized();
+        PlayerDiskStore store = PlayerDiskStore.get(player.getServer());
+        if (store == null) {
+            return List.of();
+        }
+        DeviceSlots device = store.deviceOf(player.getUUID());
+        List<DiskBackend> result = new ArrayList<>();
+        for (CardDiskBackend.Installed installed : CardDiskBackend.installed(player, store, device)) {
+            try {
+                DiskBackend backend = CardDiskBackend.mountAt(player, store, device,
+                        installed.index(), installed.diskId());
+                if (backend != null) {
+                    result.add(backend);
+                }
+            } catch (Throwable failure) {
+                // 单张卡坏数据不影响其它卡。
+            }
+        }
+        return List.copyOf(result);
     }
 
     /** 解析客户端传来的磁盘身份或节点 key；无法识别时返回 null，不回退到别的盘。 */
@@ -207,6 +271,22 @@ public final class PlayerDiskService {
         for (DiskBackend backend : CarriedTerminalDisks.extraBackends(player)) {
             if (seen.add(backend.id())) {
                 result.add(backend);
+            }
+        }
+        // 第二张及以后的储存卡也是独立磁盘；第一张走旧的 card 主镜像，不在 extras 里重复。
+        DeviceSlots device = store.deviceOf(player.getUUID());
+        for (CardDiskBackend.Installed installed : CardDiskBackend.installed(player, store, device)) {
+            if (installed.index() == 0 || !seen.add(installed.diskId())) {
+                continue;
+            }
+            try {
+                DiskBackend backend = CardDiskBackend.mountAt(player, store, device,
+                        installed.index(), installed.diskId());
+                if (backend != null) {
+                    result.add(backend);
+                }
+            } catch (Throwable failure) {
+                // 单张附加卡失败不影响其它盘。
             }
         }
         for (ItemDiskCandidate candidate : scanItemDisks(player)) {
