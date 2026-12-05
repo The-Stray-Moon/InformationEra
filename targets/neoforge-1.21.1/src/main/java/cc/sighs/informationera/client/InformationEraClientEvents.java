@@ -1,7 +1,11 @@
 package cc.sighs.informationera.client;
 
+import cc.sighs.informationera.item.ItemColorVariants;
+import cc.sighs.informationera.item.ModItems;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.client.renderer.item.ItemPropertyFunction;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
@@ -64,9 +68,26 @@ public final class InformationEraClientEvents {
         modEventBus.addListener(InformationEraClientEvents::onClientSetup);
     }
 
-    /** 客户端模组类加载完成后扫描第三方详情列 provider。 */
+    /** 客户端模组类加载完成后扫描第三方详情列 provider，并注册物品颜色 predicate。 */
     private static void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(ExplorerColumnService::discover);
+        event.enqueueWork(() -> {
+            ExplorerColumnService.discover();
+            registerItemVariantProperties();
+        });
+    }
+
+    /**
+     * 让物品模型 JSON 的 {@code informationera:variant} predicate 能读到组件里的颜色序号。
+     *
+     * <p>只影响渲染选择，不参与服务端判断；注册晚于模型加载也没关系，override 是在每次
+     * 解析 ItemStack 时才按名字查这个函数的。
+     */
+    @SuppressWarnings("deprecation")
+    private static void registerItemVariantProperties() {
+        ItemPropertyFunction variant =
+                (stack, level, entity, seed) -> ItemColorVariants.variantOf(stack);
+        ItemProperties.register(ModItems.STORAGE_CARD.get(), ItemColorVariants.VARIANT_PROPERTY, variant);
+        ItemProperties.register(ModItems.PATH_RULE_CHIP.get(), ItemColorVariants.VARIANT_PROPERTY, variant);
     }
 
     private static void registerKeyMappings(RegisterKeyMappingsEvent event) {

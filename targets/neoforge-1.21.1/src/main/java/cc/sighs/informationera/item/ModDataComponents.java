@@ -55,6 +55,19 @@ public final class ModDataComponents {
                     .networkSynchronized(ByteBufCodecs.STRING_UTF8)
                     .build());
 
+    /**
+     * 储存卡/芯片的颜色变体序号，0 表示默认外观。
+     *
+     * <p>只记录外观，不参与身份、规则或磁盘数据的任何判断；右键循环时只改这一个组件，
+     * 卡上的磁盘 uuid/名称、芯片 uuid 都原样保留。0 会直接删掉组件，让默认外观的物品
+     * 与从未切换过的物品完全一致。
+     */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> COLOR_VARIANT =
+            COMPONENTS.register("color_variant", () -> DataComponentType.<Integer>builder()
+                    .persistent(Codec.INT)
+                    .networkSynchronized(ByteBufCodecs.VAR_INT)
+                    .build());
+
     public static void register(IEventBus modEventBus) {
         COMPONENTS.register(modEventBus);
     }

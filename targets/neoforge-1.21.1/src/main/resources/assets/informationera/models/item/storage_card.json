@@ -2,5 +2,103 @@
   "parent": "minecraft:item/generated",
   "textures": {
     "layer0": "informationera:item/storage_card"
-  }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "informationera:variant": 1.0
+      },
+      "model": "informationera:item/storage_card_1"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 2.0
+      },
+      "model": "informationera:item/storage_card_2"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 3.0
+      },
+      "model": "informationera:item/storage_card_3"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 4.0
+      },
+      "model": "informationera:item/storage_card_4"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 5.0
+      },
+      "model": "informationera:item/storage_card_5"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 6.0
+      },
+      "model": "informationera:item/storage_card_6"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 7.0
+      },
+      "model": "informationera:item/storage_card_7"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 8.0
+      },
+      "model": "informationera:item/storage_card_8"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 9.0
+      },
+      "model": "informationera:item/storage_card_9"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 10.0
+      },
+      "model": "informationera:item/storage_card_10"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 11.0
+      },
+      "model": "informationera:item/storage_card_11"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 12.0
+      },
+      "model": "informationera:item/storage_card_12"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 13.0
+      },
+      "model": "informationera:item/storage_card_13"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 14.0
+      },
+      "model": "informationera:item/storage_card_14"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 15.0
+      },
+      "model": "informationera:item/storage_card_15"
+    },
+    {
+      "predicate": {
+        "informationera:variant": 16.0
+      },
+      "model": "informationera:item/storage_card_16"
+    }
+  ]
 }

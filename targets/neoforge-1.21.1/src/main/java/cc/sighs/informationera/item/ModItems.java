@@ -24,9 +24,9 @@ public final class ModItems {
     public static final DeferredRegister.Items ITEMS =
             DeferredRegister.createItems(InformationEraNeoForge121.MOD_ID);
 
-    /** 储存卡：可以叠一叠带着走，每张都给磁盘加一份容量。 */
+    /** 储存卡：一块信息磁盘的载体，单张携带，插进设备后资源管理器才可用。 */
     public static final DeferredItem<StorageCardItem> STORAGE_CARD = ITEMS.registerItem(
-            "storage_card", StorageCardItem::new, new Item.Properties().stacksTo(16));
+            "storage_card", StorageCardItem::new, new Item.Properties().stacksTo(1));
 
     /** 自动分类规则设备芯片。 */
     public static final DeferredItem<PathRuleChipItem> PATH_RULE_CHIP = ITEMS.registerItem(

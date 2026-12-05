@@ -2,9 +2,13 @@ package cc.sighs.informationera.item;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +24,12 @@ public class PathRuleChipItem extends Item {
 
     public PathRuleChipItem(Properties properties) {
         super(properties);
+    }
+
+    /** 手持右键按图集顺序循环颜色；芯片 uuid 与规则数据不变。 */
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        return ItemColorVariants.cycleInHand(level, player, hand);
     }
 
     @Override
