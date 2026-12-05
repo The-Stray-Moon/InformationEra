@@ -6,17 +6,27 @@ import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
+import com.sighs.apricityui.layout.Position;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
+import java.util.EnumMap;
+import java.util.Map;
+
 /**
- * 任务栏：左下角的「开始菜单」按钮与「资源管理器」按钮。
+ * 任务栏：按应用分组的 Windows 式入口。
  *
- * <p>开始菜单按钮要有量子坍缩反应炉才出现——反应炉是模组的核心，没它就没有这台设备；
- * 资源管理器按钮只要有盘就出现——储存卡或身上带着的精妙背包都算，条件现算不缓存。
+ * <p>每个 {@link DesktopWindowKind} 在任务栏上只有一个按钮和一个预览列表。按钮和预览的
+ * 状态完全来自 {@link DesktopWindowManager#taskbarGroups()}；预览只接收当前应用的分组，
+ * 不会把一个资源管理器预览渲染成“所有窗口”。点击行为固定为：
+ * <ul>
+ *   <li>没有窗口：打开该应用的默认实例；</li>
+ *   <li>全部最小化：恢复最近实例并聚焦；</li>
+ *   <li>仍有可见窗口：展开该应用自己的预览，逐项聚焦/恢复/关闭。</li>
+ * </ul>
+ * 悬停任意按钮同样只展开该应用的预览。多实例应用在预览标题栏提供“新建窗口”。
  *
- * <p>原来的「打开资源管理器」入口已经并进这里：左键的开窗/聚焦/缩略图行为挪到了资源管理器
- * 按钮上，开始菜单按钮负责弹出设备面板（{@link StartMenuController}）。
+ * <p>任务栏组的位置、右键拖动整组和资源管理器的 Jump List 保持不变。
  */
 public final class FileExplorerTrigger {
 
@@ -25,15 +35,15 @@ public final class FileExplorerTrigger {
     private static Document document;
     private static Element taskbarGroup;
     private static Element startButton;
-    private static Element explorerButton;
-    private static Element rulesButton;
-    private static Element settingsButton;
     private static Element badge;
     private static Element preview;
     private static Element capture;
     private static Element globalGhost;
+    private static final Map<DesktopWindowKind, Element> appButtons = new EnumMap<>(DesktopWindowKind.class);
     private static boolean created;
     private static boolean previewPinned;
+    /** 当前预览所属的应用；null 表示预览未打开。 */
+    private static DesktopWindowKind previewApp;
     /** 任务栏组位置（UI 像素）；加载后按视口夹取，右键拖动后写回客户端配置。 */
     private static double taskbarLeft = 8;
     private static double taskbarBottom = 8;
@@ -77,15 +87,14 @@ public final class FileExplorerTrigger {
             document.setReloadPersistent(true);
             taskbarGroup = document.getElementById("fe-taskbar-group");
             startButton = document.getElementById("fe-start-btn");
-            explorerButton = document.getElementById("fe-explorer-btn");
-            rulesButton = document.getElementById("fe-rules-btn");
-            settingsButton = document.getElementById("fe-settings-btn");
             badge = document.getElementById("fe-taskbar-badge");
             preview = document.getElementById("fe-taskbar-preview");
             capture = document.getElementById("fe-taskbar-capture");
             globalGhost = document.getElementById("fe-global-drag-ghost");
+            collectAppButtons();
             PathRuleChipInitPrompt.bind(document);
             bind();
+            DesktopWindowManager.setChangeListener(FileExplorerTrigger::onWindowStackChanged);
             created = true;
         }
         requestStatusOnScreenChange();
@@ -95,10 +104,21 @@ public final class FileExplorerTrigger {
         processPreviewHide();
     }
 
+    /** 任务栏按钮由 HTML 声明 `data-app`，新增应用只需加按钮，不在这里按 id 猜类型。 */
+    private static void collectAppButtons() {
+        appButtons.clear();
+        for (Element button : document.querySelectorAll(".fe-taskbar-btn")) {
+            DesktopWindowKind app = DesktopWindowKind.byId(button.getAttribute("data-app"));
+            if (app != null) {
+                appButtons.put(app, button);
+            }
+        }
+    }
+
     /**
      * 进入世界、以及每次切换界面时问一次设备状态。
      *
-     * <p>服务端只在被请求时回推，而两个按钮的显示都依赖设备状态，所以必须主动要一次；
+     * <p>服务端只在被请求时回推，而按钮的显示都依赖设备状态，所以必须主动要一次；
      * 这个请求（STATUS）不带磁盘正文，也不会报错，随手调没有副作用。
      */
     private static boolean wasInWorld;
@@ -121,27 +141,22 @@ public final class FileExplorerTrigger {
     }
 
     private static void bind() {
-        if (startButton != null) {
-            consumeNative(startButton);
-            startButton.addEventListener("click", e -> {
-                StartMenuController.toggle();
-                // 面板打开时铺一层全屏拦截层，点空白就能收起。
-                if (StartMenuController.isOpen() && capture != null) {
-                    capture.setInlineStyleProperty("display", "block");
-                }
+        for (Map.Entry<DesktopWindowKind, Element> entry : appButtons.entrySet()) {
+            DesktopWindowKind app = entry.getKey();
+            Element button = entry.getValue();
+            consumeNative(button);
+            button.addEventListener("click", e -> {
+                e.stopPropagation();
+                onAppButtonClick(app);
+            });
+            button.addEventListener("mouseover", e -> schedulePreviewShow(app));
+            button.addEventListener("mouseout", e -> {
+                cancelPreviewShow();
+                scheduleHidePreview();
             });
         }
-        if (rulesButton != null) {
-            consumeNative(rulesButton);
-            rulesButton.addEventListener("click", e -> {
-                StartMenuController.close();
-                PathRulesController.toggle();
-            });
-        }
-        if (explorerButton != null) {
-            consumeNative(explorerButton);
-            // 左键：无窗口开新窗；单窗口聚焦/最小化；多窗口展开预览。
-            explorerButton.addEventListener("click", e -> onExplorerClick());
+        if (appButtons.containsKey(DesktopWindowKind.EXPLORER)) {
+            Element explorerButton = appButtons.get(DesktopWindowKind.EXPLORER);
             // 右键：Jump List。任务栏拖动进行中或刚结束时由整组拖动逻辑接管，不弹菜单。
             explorerButton.addEventListener("contextmenu", e -> {
                 if (e instanceof MouseEvent me) {
@@ -153,20 +168,6 @@ public final class FileExplorerTrigger {
                     showJumpList(me.clientX, me.clientY);
                 }
             });
-            // 悬停 0.5 秒后才显示缩略图。
-            explorerButton.addEventListener("mouseover", e -> schedulePreviewShow());
-            explorerButton.addEventListener("mouseout", e -> {
-                cancelPreviewShow();
-                scheduleHidePreview();
-            });
-        }
-        if (settingsButton != null) {
-            consumeNative(settingsButton);
-            settingsButton.addEventListener("click", e -> {
-                StartMenuController.close();
-                hidePreview();
-                SettingsWindowController.open();
-            });
         }
         bindTaskbarDrag();
         if (preview != null) {
@@ -174,11 +175,14 @@ public final class FileExplorerTrigger {
             preview.addEventListener("mouseout", e -> scheduleHidePreview());
         }
         if (capture != null) {
-            // 拦截层：点面板以外的任何地方都收起来。
+            // 拦截层：点面板以外的任何地方都收起来；同一次按下继续交给下面的窗口，
+            // 因此“预览打开时点窗口内容”仍然会立即聚焦目标窗口，不需要点两次。
             capture.addEventListener("mousedown", e -> {
                 hidePreview();
                 FileExplorerWindow.hideJumpList(document);
-                StartMenuController.close();
+                if (e instanceof MouseEvent me) {
+                    forwardToWindow(me);
+                }
             });
         }
         // 全局 mousedown：点击非菜单/按钮/预览区域时关闭 Jump List。
@@ -196,6 +200,32 @@ public final class FileExplorerTrigger {
             FileExplorerWindow.hideJumpList(document);
             hidePreview();
         });
+    }
+
+    /**
+     * 任务栏拦截层已吞下这次按下；把它重新派发给下面的真实窗口。
+     *
+     * <p>先按屏幕坐标找最上层窗口并聚焦，再把同一个 mousedown 派发给命中的元素，
+     * 这样窗口内按钮不会因为预览/ Jump List 打开而丢掉第一次点击。
+     */
+    private static void forwardToWindow(MouseEvent source) {
+        Position position = new Position(source.clientX, source.clientY);
+        DesktopWindow window = DesktopWindowManager.windowAt(position);
+        if (window == null) {
+            return;
+        }
+        DesktopWindowManager.focus(window);
+        Document targetDocument = window.document();
+        if (targetDocument == null) {
+            return;
+        }
+        Element hit = targetDocument.hitTest(targetDocument.screenToDocumentPosition(position));
+        if (hit != null) {
+            // 复制事件，避免改变任务栏文档仍在使用的同一次派发上下文。
+            MouseEvent forwarded = source.clone();
+            forwarded.setTrusted(true);
+            MouseEvent.dispatchToTarget(forwarded, targetDocument, hit);
+        }
     }
 
     /** 按钮上的点击不该穿透到游戏界面（只在这一小块区域生效）。 */
@@ -291,7 +321,7 @@ public final class FileExplorerTrigger {
         taskbarGroup.setInlineStyleProperty("bottom", FileExplorerController.px(displayTaskbarBottom));
     }
 
-    /** 菜单/缩略图贴着按钮组上沿显示，并保证整块仍在视口内。 */
+    /** 菜单/预览贴着按钮组上沿显示，并保证整块仍在视口内。 */
     private static void positionAboveTaskbar(Element panel, double gap, double fallbackWidth,
                                              double fallbackHeight) {
         if (panel == null || document == null) {
@@ -314,28 +344,59 @@ public final class FileExplorerTrigger {
         return Math.max(min, Math.min(max, value));
     }
 
-    private static void onExplorerClick() {
-        int count = FileExplorerWindow.windowCount();
-        if (count == 0) {
-            FileExplorerWindow.open();
-        } else if (count == 1) {
-            FileExplorerController controller = FileExplorerWindow.focused();
-            if (controller == null) {
-                return;
+    // ------------------------------------------------------------ 应用按钮
+
+    /**
+     * 点击某个应用的任务栏按钮。语义固定且只作用于该应用自己的窗口集合：
+     * 无窗口 → 默认实例；全部最小化 → 恢复最近实例；仍有可见窗口 → 应用自己的预览。
+     */
+    private static void onAppButtonClick(DesktopWindowKind app) {
+        hidePreview();
+        FileExplorerWindow.hideJumpList(document);
+        DesktopTaskbarModel.Group group = DesktopWindowManager.taskbarGroup(app);
+        switch (DesktopTaskbarModel.activation(group)) {
+            case OPEN_DEFAULT -> openDefault(app);
+            case RESTORE -> {
+                DesktopWindow recent = group.mostRecent();
+                if (recent != null) {
+                    DesktopWindowManager.restore(recent);
+                }
             }
-            if (controller.isMinimized()) {
-                controller.toggleMinimizeForTaskbar();
-                FileExplorerWindow.focus(controller);
-            } else {
-                controller.toggleMinimizeForTaskbar();
+            case SHOW_PREVIEW -> {
+                // 点击直接显示并固定预览，不因 hover 取消而消失。
+                previewPinned = true;
+                cancelPreviewShow();
+                cancelHidePreview();
+                showPreview(app);
             }
+        }
+    }
+
+    /** 每个应用的默认实例入口；新增应用时在这里补一条即可。 */
+    private static void openDefault(DesktopWindowKind app) {
+        switch (app) {
+            case EXPLORER -> FileExplorerWindow.open();
+            case START_MENU -> StartMenuController.open();
+            case PATH_RULES -> PathRulesController.openNew();
+            case SETTINGS -> SettingsWindowController.open();
+            case SHARE -> ShareWindowController.open();
+            case DISK_SETTINGS -> DiskSettingsWindowController.open();
+        }
+    }
+
+    private static void onWindowStackChanged() {
+        if (!created) {
+            return;
+        }
+        updateTaskbar();
+        if (preview == null || previewApp == null
+                || !"block".equals(preview.getInlineStylePropertyValue("display"))) {
+            return;
+        }
+        if (DesktopWindowManager.taskbarGroup(previewApp).isEmpty()) {
+            hidePreview();
         } else {
-            // 点击直接显示并固定预览，不因 hover 取消而消失。
-            previewPinned = true;
-            // 清掉 hover 遗留的 show/hide 定时器，避免点击唤起后被延迟隐藏。
-            cancelPreviewShow();
-            cancelHidePreview();
-            showPreview();
+            renderPreview(previewApp);
         }
     }
 
@@ -346,11 +407,110 @@ public final class FileExplorerTrigger {
         }
     }
 
-    private static void showPreview() {
+    // ------------------------------------------------------------ 应用预览
+
+    /** 只渲染该应用自己的实例；预览标题栏提供多实例应用的新建入口。 */
+    private static void renderPreview(DesktopWindowKind app) {
         if (preview == null) {
             return;
         }
-        FileExplorerWindow.renderTaskbarPreview(preview, document);
+        DesktopTaskbarModel.Group group = DesktopWindowManager.taskbarGroup(app);
+        if (group.isEmpty()) {
+            hidePreview();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("<div class=\"fe-taskbar-preview-header\">");
+        sb.append("<span class=\"fe-taskbar-preview-app\" data-app=\"")
+          .append(FileExplorerController.escape(app.id())).append("\">")
+          .append(FileExplorerController.escape(app.title())).append("</span>");
+        if (!app.singleton()) {
+            sb.append("<button class=\"fe-taskbar-preview-new\" type=\"button\" data-app=\"")
+              .append(FileExplorerController.escape(app.id())).append("\">+ ")
+              .append(FileExplorerController.escape(
+                      FileExplorerText.t("informationera.fe.taskbar_new_window")))
+              .append("</button>");
+        }
+        sb.append("</div>");
+        sb.append("<div class=\"fe-taskbar-preview-list\">");
+        for (DesktopWindow window : group.windows()) {
+            sb.append("<div class=\"fe-taskbar-preview-item list-group-item");
+            if (window.isFocused() && !window.isMinimized()) {
+                sb.append(" fe-taskbar-preview-focused");
+            }
+            if (window.isMinimized()) {
+                sb.append(" fe-taskbar-preview-minimized");
+            }
+            sb.append("\" data-app=\"").append(FileExplorerController.escape(app.id()))
+              .append("\" data-instance=\"").append(FileExplorerController.escape(window.instanceId()))
+              .append("\">");
+            sb.append("<div class=\"fe-taskbar-preview-kind\">")
+              .append(FileExplorerController.escape(app.title())).append("</div>");
+            sb.append("<div class=\"fe-taskbar-preview-title\">")
+              .append(FileExplorerController.escape(window.taskbarTitle())).append("</div>");
+            String subtitle = window.taskbarSubtitle();
+            if (subtitle != null && !subtitle.isBlank()) {
+                sb.append("<div class=\"fe-taskbar-preview-path\">")
+                  .append(FileExplorerController.escape(subtitle)).append("</div>");
+            }
+            sb.append("<span class=\"fe-taskbar-preview-close\" role=\"button\" title=\"")
+              .append(FileExplorerController.escape(FileExplorerText.t("informationera.fe.close")))
+              .append("\">×</span>");
+            sb.append("</div>");
+        }
+        sb.append("</div>");
+        preview.setInnerHTML(sb.toString());
+
+        Element newButton = preview.querySelector(".fe-taskbar-preview-new");
+        if (newButton != null) {
+            newButton.addEventListener("click", e -> {
+                e.stopPropagation();
+                hidePreview();
+                openDefault(app);
+            });
+        }
+        for (Element item : preview.querySelectorAll(".fe-taskbar-preview-item")) {
+            String instanceId = item.getAttribute("data-instance");
+            Element close = item.querySelector(".fe-taskbar-preview-close");
+            if (close != null) {
+                close.addEventListener("click", e -> {
+                    e.stopPropagation();
+                    // 关闭可能被脏草稿确认拦下；状态变化后由 onWindowStackChanged 刷新。
+                    DesktopWindow window = DesktopWindowManager.byInstanceId(instanceId);
+                    if (window != null) {
+                        window.requestClose();
+                    }
+                    if (DesktopWindowManager.taskbarGroup(app).isEmpty()) {
+                        hidePreview();
+                    } else {
+                        renderPreview(app);
+                    }
+                });
+            }
+            item.addEventListener("click", e -> {
+                DesktopWindow window = DesktopWindowManager.byInstanceId(instanceId);
+                if (window != null) {
+                    if (window.isMinimized()) {
+                        DesktopWindowManager.restore(window);
+                    } else {
+                        DesktopWindowManager.focus(window);
+                    }
+                    hidePreview();
+                }
+            });
+        }
+    }
+
+    private static void showPreview(DesktopWindowKind app) {
+        if (preview == null || app == null) {
+            return;
+        }
+        if (DesktopWindowManager.taskbarGroup(app).isEmpty()) {
+            hidePreview();
+            return;
+        }
+        previewApp = app;
+        renderPreview(app);
         preview.setInlineStyleProperty("display", "block");
         positionAboveTaskbar(preview, 4, 200, 80);
         if (capture != null) {
@@ -360,17 +520,20 @@ public final class FileExplorerTrigger {
 
     private static long hidePreviewAt = 0L;
     private static long showPreviewAt = 0L;
+    private static DesktopWindowKind pendingPreviewApp;
 
-    /** hover 后 0.5 秒显示。 */
-    private static void schedulePreviewShow() {
-        if (previewPinned || FileExplorerWindow.windowCount() == 0) {
+    /** hover 后 0.5 秒显示该应用自己的预览。 */
+    private static void schedulePreviewShow(DesktopWindowKind app) {
+        if (previewPinned || app == null || DesktopWindowManager.taskbarGroup(app).isEmpty()) {
             return;
         }
+        pendingPreviewApp = app;
         showPreviewAt = System.currentTimeMillis() + 500L;
     }
 
     private static void cancelPreviewShow() {
         showPreviewAt = 0L;
+        pendingPreviewApp = null;
     }
 
     private static void scheduleHidePreview() {
@@ -392,6 +555,8 @@ public final class FileExplorerTrigger {
         hidePreviewAt = 0L;
         showPreviewAt = 0L;
         previewPinned = false;
+        previewApp = null;
+        pendingPreviewApp = null;
     }
 
     /** 打开任意任务栏面板时铺上全屏拦截层，避免点击穿透到游戏里。 */
@@ -401,9 +566,17 @@ public final class FileExplorerTrigger {
         }
     }
 
-    /** 只剩下没有面板需要拦截层时才收起它；开始菜单与规则面板可能先后打开。 */
+    /** 预览与 Jump List 都收起后才撤掉全屏拦截层；开始菜单已是独立窗口，不再占用拦截层。 */
     static void hideCaptureIfIdle() {
-        if (capture != null && !StartMenuController.isOpen()) {
+        if (capture == null) {
+            return;
+        }
+        boolean previewVisible = preview != null
+                && "block".equals(preview.getInlineStylePropertyValue("display"));
+        Element jumpList = document == null ? null : document.getElementById("fe-jump-list");
+        boolean jumpVisible = jumpList != null
+                && "block".equals(jumpList.getInlineStylePropertyValue("display"));
+        if (!previewVisible && !jumpVisible) {
             capture.setInlineStyleProperty("display", "none");
         }
     }
@@ -412,48 +585,39 @@ public final class FileExplorerTrigger {
     private static void processPreviewHide() {
         if (showPreviewAt != 0L && System.currentTimeMillis() >= showPreviewAt) {
             showPreviewAt = 0L;
-            showPreview();
+            DesktopWindowKind app = pendingPreviewApp;
+            pendingPreviewApp = null;
+            showPreview(app);
         }
         if (hidePreviewAt != 0L && System.currentTimeMillis() >= hidePreviewAt) {
             hidePreview();
         }
     }
 
+    // ------------------------------------------------------------ 按钮状态
+
     private static void updateTaskbar() {
-        if (startButton == null || explorerButton == null) {
+        if (startButton == null) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        boolean inGameScreen = mc.screen != null && mc.level != null && mc.player != null;
+        // 任务栏是世界内的常驻桌面：不要求先打开容器界面，窗口本身仍可压在任意 Screen 上。
+        boolean inWorld = mc.level != null && mc.player != null;
         if (!taskbarPositionLoaded) {
             taskbarLeft = ExplorerPreferences.taskbarX();
             taskbarBottom = ExplorerPreferences.taskbarBottom();
             taskbarPositionLoaded = true;
         }
-        ExplorerTheme.updateSwitcher(document, inGameScreen);
-        boolean hasReactor = inGameScreen && DiskAccess.canConvert(mc.player);
-        boolean hasDrive = inGameScreen && DiskStateHandler.hasAnyDrive();
-        boolean hasChip = inGameScreen && DiskStateHandler.pathRuleChipInserted();
+        ExplorerTheme.updateSwitcher(document, inWorld);
+        boolean hasReactor = inWorld && DiskAccess.canConvert(mc.player);
+        boolean hasDrive = inWorld && DiskStateHandler.hasAnyDrive();
+        boolean hasChip = inWorld && DiskStateHandler.pathRuleChipInserted();
         boolean hasRuleContainer = hasChip || hasDrive;
-        startButton.setInlineStyleProperty("display", hasReactor ? "flex" : "none");
-        explorerButton.setInlineStyleProperty("display", hasDrive ? "flex" : "none");
-        if (rulesButton != null) {
-            rulesButton.setInlineStyleProperty("display", hasRuleContainer ? "flex" : "none");
-            String rulesLabel = FileExplorerText.t("informationera.rules.window_title");
-            rulesButton.setAttribute("aria-label", rulesLabel);
-            rulesButton.setAttribute("title", rulesLabel);
+
+        if (!hasRuleContainer) {
+            PathRulesController.close();
         }
-        if (settingsButton != null) {
-            settingsButton.setInlineStyleProperty("display", inGameScreen ? "flex" : "none");
-            String settingsLabel = FileExplorerText.t("informationera.settings.title");
-            settingsButton.setAttribute("aria-label", settingsLabel);
-            settingsButton.setAttribute("title", settingsLabel);
-        }
-        if (!inGameScreen) {
-            SettingsWindowController.close();
-        }
-        if (!hasRuleContainer && PathRulesController.isOpen()) PathRulesController.close();
-        if (!hasChip || !inGameScreen) {
+        if (!hasChip || !inWorld) {
             PathRuleChipInitPrompt.reset();
         }
         // 反应炉没了这台设备就不存在了，面板要收起来；卡在不在不影响面板本身——
@@ -462,6 +626,24 @@ public final class FileExplorerTrigger {
             StartMenuController.close();
             hidePreview();
         }
+        if (!inWorld) {
+            SettingsWindowController.close();
+        }
+
+        for (Map.Entry<DesktopWindowKind, Element> entry : appButtons.entrySet()) {
+            DesktopWindowKind app = entry.getKey();
+            Element button = entry.getValue();
+            boolean visible = switch (app) {
+                case START_MENU -> hasReactor;
+                case EXPLORER -> hasDrive;
+                case PATH_RULES -> hasRuleContainer;
+                case SETTINGS -> inWorld;
+                // 共享/磁盘设置没有固定入口，只在已经打开过窗口时出现按钮。
+                case SHARE, DISK_SETTINGS -> !DesktopWindowManager.windows(app).isEmpty();
+            };
+            applyWindowButtonState(button, app, visible);
+        }
+        localizeButtons();
 
         // 视口变大/变小时只影响显示位置，配置里的期望位置保留，窗口恢复后按钮会回到原处。
         applyTaskbarPosition();
@@ -470,7 +652,7 @@ public final class FileExplorerTrigger {
         }
 
         if (badge != null) {
-            int count = FileExplorerWindow.windowCount();
+            int count = DesktopWindowManager.count(DesktopWindowKind.EXPLORER);
             if (count > 1) {
                 badge.setTextContent(String.valueOf(count));
                 badge.setInlineStyleProperty("display", "block");
@@ -478,6 +660,47 @@ public final class FileExplorerTrigger {
                 badge.setInlineStyleProperty("display", "none");
             }
         }
+    }
+
+    private static void localizeButtons() {
+        setButtonLabel(DesktopWindowKind.START_MENU, "informationera.start.title");
+        setButtonLabel(DesktopWindowKind.EXPLORER, "informationera.fe.title");
+        setButtonLabel(DesktopWindowKind.PATH_RULES, "informationera.rules.window_title");
+        setButtonLabel(DesktopWindowKind.SETTINGS, "informationera.settings.title");
+        setButtonLabel(DesktopWindowKind.SHARE, "informationera.share.title");
+        setButtonLabel(DesktopWindowKind.DISK_SETTINGS, "informationera.disk_settings.title");
+    }
+
+    private static void setButtonLabel(DesktopWindowKind app, String key) {
+        Element button = appButtons.get(app);
+        if (button != null) {
+            String label = FileExplorerText.t(key);
+            button.setAttribute("aria-label", label);
+            button.setAttribute("title", label);
+        }
+    }
+
+    private static void applyWindowButtonState(Element button, DesktopWindowKind app, boolean visible) {
+        if (button == null) {
+            return;
+        }
+        button.setInlineStyleProperty("display", visible ? "flex" : "none");
+        DesktopTaskbarModel.Group group = DesktopWindowManager.taskbarGroup(app);
+        boolean focused = group.focused() != null;
+        boolean minimized = !group.isEmpty() && group.allMinimized();
+        if (minimized) {
+            button.getClassList().add("fe-taskbar-minimized");
+        } else {
+            button.getClassList().remove("fe-taskbar-minimized");
+        }
+        if (focused) {
+            button.getClassList().add("fe-taskbar-active");
+        } else {
+            button.getClassList().remove("fe-taskbar-active");
+        }
+        button.setAttribute("aria-pressed", focused ? "true" : "false");
+        button.setAttribute("data-count", String.valueOf(group.count()));
+        button.setAttribute("data-app", app.id());
     }
 
     /** 服务端状态刷新后重新渲染任务标与开始菜单（窗口数、插卡状态都可能变化）。 */

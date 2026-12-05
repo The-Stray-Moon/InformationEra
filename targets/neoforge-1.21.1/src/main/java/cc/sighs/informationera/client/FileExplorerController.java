@@ -118,11 +118,7 @@ public final class FileExplorerController {
     final List<Tab> tabs = new ArrayList<>();
     int activeTab = 0;
 
-    private double windowX;
-    private double windowY;
-    private double windowWidth = DEFAULT_WIDTH;
-    private double windowHeight = DEFAULT_HEIGHT;
-    private final ExplorerWindowMode mode = new ExplorerWindowMode();
+    private DesktopWindow windowSession;
 
     private String currentKey = DiskFolder.HOST_ID;
     /**
@@ -248,14 +244,9 @@ public final class FileExplorerController {
 
     private String interaction = "none";
     private String resizeHandle = "";
-    /** 本次按下-松开之间是否真的移动过：单纯点击不应改写窗口持久化。 */
-    private boolean interactionMoved;
     private double startMouseX;
     private double startMouseY;
-    private double startWinX;
-    private double startWinY;
     private double startWinW;
-    private double startWinH;
     private double rubberStartX;
     private double rubberStartY;
     private double rubberLeft;
@@ -328,8 +319,12 @@ public final class FileExplorerController {
         return document;
     }
 
+    DesktopWindow windowSession() {
+        return windowSession;
+    }
+
     boolean isMinimized() {
-        return mode.isMinimized();
+        return windowSession != null && windowSession.isMinimized();
     }
 
     String currentKey() {
@@ -343,8 +338,10 @@ public final class FileExplorerController {
 
     /** 供任务栏逻辑调用：最小化/恢复，返回操作后的最小化状态。 */
     boolean toggleMinimizeForTaskbar() {
-        toggleMinimize();
-        return mode.isMinimized();
+        if (windowSession != null) {
+            DesktopWindowManager.toggleMinimize(windowSession);
+        }
+        return isMinimized();
     }
 
     /** 供任务栏跳转列表等外部入口使用，直接导航到 key。 */
@@ -372,10 +369,16 @@ public final class FileExplorerController {
         if (FileExplorerWindow.isGeometryOwner(this)) {
             rememberWindowFrame();
         }
-        FileExplorerWindow.unregister(this);
-        if (document != null) {
-            document.remove();
-            document = null;
+        DesktopWindow session = windowSession;
+        if (session != null) {
+            windowSession = null;
+            session.closeNow();
+        } else {
+            FileExplorerWindow.unregister(this);
+            if (document != null) {
+                document.remove();
+                document = null;
+            }
         }
         // 窗口已经收掉之后再落盘：即使配置写入失败，也不会留下半关的窗口。
         ExplorerPreferences.flush();
@@ -387,18 +390,13 @@ public final class FileExplorerController {
         rememberWindowFrame();
     }
 
-    /** 当前可见矩形。 */
-    private ExplorerWindowGeometry.Frame visibleFrame() {
-        return new ExplorerWindowGeometry.Frame(windowX, windowY, windowWidth, windowHeight);
-    }
-
     /** 把当前窗口的正常矩形与最大化状态写进窗口持久化（不写标签页/目录等会话状态）。 */
     private void rememberWindowFrame() {
-        if (document == null) {
+        if (document == null || windowSession == null) {
             return;
         }
-        boolean maximized = mode.isMaximized();
-        ExplorerWindowGeometry.Frame normal = mode.normalFrame(visibleFrame());
+        boolean maximized = windowSession.isMaximized();
+        ExplorerWindowGeometry.Frame normal = windowSession.normalFrame();
         ExplorerWindowState.remember(ExplorerWindowGeometry.fit(normal, document.getViewportSize()), maximized);
     }
 
@@ -422,7 +420,56 @@ public final class FileExplorerController {
         applyViewState(ExplorerPreferences.viewState(currentKey), false);
         lastDiskIdentity = ExplorerPreferences.diskIdentity();
 
-        initWindowGeometry();
+        windowSession = new DesktopWindow(DesktopWindowKind.EXPLORER, new DesktopWindow.Delegate() {
+            @Override
+            public String taskbarTitle() {
+                return currentFolderName();
+            }
+
+            @Override
+            public String taskbarSubtitle() {
+                return currentKey;
+            }
+
+            @Override
+            public void onFocusChanged(boolean focused) {
+                if (focused) {
+                    ACTIVE = FileExplorerController.this;
+                    FileExplorerWindow.setFocusedController(FileExplorerController.this);
+                    FileExplorerWindow.setActiveController(FileExplorerController.this);
+                }
+            }
+
+            @Override
+            public void onVisibilityChanged(boolean visible) {
+                if (!visible) {
+                    hideTooltip();
+                    closeContextMenu();
+                    hideDragGhost();
+                }
+            }
+
+            @Override
+            public void onGeometryCommitted() {
+                commitGeometry();
+            }
+
+            @Override
+            public void onCloseRequested(DesktopWindow ignored) {
+                closeWindow();
+            }
+
+            @Override
+            public void onClosed(DesktopWindow ignored) {
+                FileExplorerController.this.document = null;
+                FileExplorerController.this.windowSession = null;
+                FileExplorerWindow.unregister(FileExplorerController.this);
+            }
+        });
+        windowSession.mount(document, window, document.getElementById("fe-titlebar"),
+                document.getElementById("fe-min"), document.getElementById("fe-max"),
+                document.getElementById("fe-close"));
+        DesktopWindowManager.register(windowSession);
         bindStatic();
         bindNativeInterception();
         bindKeyboard();
@@ -444,64 +491,6 @@ public final class FileExplorerController {
         setStatus("");
 
         ACTIVE = this;
-    }
-
-    private void initWindowGeometry() {
-        Size viewport = document.getViewportSize();
-        // 恢复上次关闭时的位置/尺寸；同一会话再开窗口时层叠错开，避免完全重叠。
-        ExplorerWindowGeometry.Frame saved = ExplorerWindowState.frame();
-        ExplorerWindowGeometry.Frame normal = saved == null
-                ? ExplorerWindowGeometry.initialFrame(viewport, FileExplorerWindow.windowCount())
-                : ExplorerWindowGeometry.cascade(ExplorerWindowGeometry.fit(saved, viewport),
-                        viewport, FileExplorerWindow.windowCount());
-        if (ExplorerWindowState.maximized()) {
-            // 上次是最大化关闭：先记住普通还原矩形，再按当前视口铺满。
-            mode.startMaximized(normal);
-            applyFrame(ExplorerWindowGeometry.maximizedFrame(viewport));
-        } else {
-            applyFrame(normal);
-        }
-        applyWindowGeometry();
-        updateMaximizeControl();
-    }
-
-    /** 把矩形写进窗口字段（只改状态，DOM 由 {@link #applyWindowGeometry()} 统一写入）。 */
-    private void applyFrame(ExplorerWindowGeometry.Frame frame) {
-        windowX = frame.x();
-        windowY = frame.y();
-        windowWidth = frame.width();
-        windowHeight = frame.height();
-    }
-
-    private void applyWindowGeometry() {
-        if (window == null) {
-            return;
-        }
-        window.setInlineStyleProperty("left", px(windowX));
-        window.setInlineStyleProperty("top", px(windowY));
-        window.setInlineStyleProperty("width", px(windowWidth));
-        window.setInlineStyleProperty("height", px(windowHeight));
-    }
-
-    /**
-     * 视口变化（游戏窗口尺寸/宽高比、分辨率、GUI 缩放、页面缩放）后重新贴合。
-     *
-     * <p>最大化窗口始终铺满新视口；正常窗口只缩不放，并整体夹回视口内，
-     * 避免右下角和状态栏跑到看不见的地方。
-     */
-    void adaptToViewport() {
-        if (document == null || window == null) {
-            return;
-        }
-        Size viewport = document.getViewportSize();
-        ExplorerWindowGeometry.Frame target = mode.adapt(visibleFrame(), viewport);
-        if (Math.abs(target.x() - windowX) < 0.01 && Math.abs(target.y() - windowY) < 0.01
-                && Math.abs(target.width() - windowWidth) < 0.01
-                && Math.abs(target.height() - windowHeight) < 0.01) {
-            return;
-        }
-        applyFrame(target);
-        applyWindowGeometry();
     }
 
     /** 把 HTML 里静态命令栏文案替换为当前语言。 */
@@ -536,41 +525,11 @@ public final class FileExplorerController {
 
         Element titlebar = document.getElementById("fe-titlebar");
         if (titlebar != null) {
-            titlebar.addEventListener("mousedown", e -> {
-                if (e instanceof MouseEvent me && me.button == 0) {
-                    if (me.clickCount >= 2) {
-                        toggleMaximize();
-                    } else {
-                        beginDrag(me.clientX, me.clientY);
-                    }
-                }
-            });
             titlebar.addEventListener("contextmenu", e -> {
                 if (e instanceof MouseEvent me) {
                     showWindowContextMenu(me.clientX, me.clientY);
                 }
             });
-        }
-
-        for (String id : new String[]{"fe-min", "fe-max", "fe-close"}) {
-            Element button = document.getElementById(id);
-            if (button != null) {
-                button.addEventListener("mousedown", e -> e.stopPropagation());
-                button.addEventListener("contextmenu", e -> e.stopPropagation());
-            }
-        }
-
-        Element min = document.getElementById("fe-min");
-        if (min != null) {
-            min.addEventListener("click", e -> toggleMinimize());
-        }
-        Element max = document.getElementById("fe-max");
-        if (max != null) {
-            max.addEventListener("click", e -> toggleMaximize());
-        }
-        Element close = document.getElementById("fe-close");
-        if (close != null) {
-            close.addEventListener("click", e -> closeWindow());
         }
 
         bindToolButton("fe-back", this::navigateBack);
@@ -618,20 +577,11 @@ public final class FileExplorerController {
             search.addEventListener("keyup", e -> applySearch(search.getValue()));
         }
 
-        for (Element handle : document.querySelectorAll(".fe-resize")) {
-            String direction = handle.getAttribute("data-resize");
-            handle.addEventListener("mousedown", e -> {
-                if (e instanceof MouseEvent me && me.button == 0) {
-                    beginResize(direction, me.clientX, me.clientY);
-                }
-            });
-        }
-
         for (Element resizer : document.querySelectorAll(".fe-pane-resizer")) {
             String handle = resizer.getAttribute("data-resize");
             resizer.addEventListener("mousedown", e -> {
                 if (e instanceof MouseEvent me && me.button == 0) {
-                    beginResize(handle, me.clientX, me.clientY);
+                    beginPaneResize(handle, me.clientX, me.clientY);
                 }
             });
         }
@@ -1020,8 +970,8 @@ public final class FileExplorerController {
 
     /** 配方浏览器打开后隐藏窗口；可从任务栏恢复。 */
     void minimizeForRecipeViewer() {
-        if (!mode.isMinimized()) {
-            toggleMinimize();
+        if (windowSession != null && !windowSession.isMinimized()) {
+            DesktopWindowManager.minimize(windowSession);
         }
     }
 
@@ -1905,33 +1855,13 @@ public final class FileExplorerController {
 
     // ---------- 窗口拖拽 / 缩放 / 框选 ----------
 
-    private void beginDrag(double mouseX, double mouseY) {
-        // 最大化窗口在鼠标真正移动后才还原（见 onInteractionMove）：单纯点击标题栏
-        // 不应该退出最大化。
-        interaction = "drag";
-        interactionMoved = false;
-        startMouseX = mouseX;
-        startMouseY = mouseY;
-        startWinX = windowX;
-        startWinY = windowY;
-        activateCapture();
-    }
-
-    private void beginResize(String handle, double mouseX, double mouseY) {
-        interaction = "resize";
-        interactionMoved = false;
+    /** 窗格分隔条（导航/预览）仍属于窗口内容，窗口本体拖动与缩放由 DesktopWindow 处理。 */
+    private void beginPaneResize(String handle, double mouseX, double mouseY) {
+        interaction = "pane";
         resizeHandle = handle;
         startMouseX = mouseX;
         startMouseY = mouseY;
-        startWinX = windowX;
-        startWinY = windowY;
-        startWinW = windowWidth;
-        startWinH = windowHeight;
-        if ("nav".equals(handle)) {
-            startWinW = navWidth;
-        } else if ("preview".equals(handle)) {
-            startWinW = previewWidth;
-        }
+        startWinW = "nav".equals(handle) ? navWidth : previewWidth;
         activateCapture();
     }
 
@@ -2003,49 +1933,7 @@ public final class FileExplorerController {
 
     private void onInteractionMove(MouseEvent me) {
         switch (interaction) {
-            case "drag" -> {
-                if (mode.isMaximized()) {
-                    // 和 Windows 一样：最大化窗口在指针真正拖动后才还原，
-                    // 单纯点击标题栏保持最大化。还原后把拖拽基准移到当前指针，
-                    // 避免窗口先跳一下再被同一段位移拖走两次。
-                    double movedX = me.clientX - startMouseX;
-                    double movedY = me.clientY - startMouseY;
-                    if (movedX * movedX + movedY * movedY <= 9) {
-                        return;
-                    }
-                    Size viewport = document.getViewportSize();
-                    ExplorerWindowGeometry.Frame normal = mode.unmaximize(visibleFrame(), viewport);
-                    double viewportWidth = Math.max(1, viewport.width());
-                    double anchorX = me.clientX - (me.clientX / viewportWidth) * normal.width();
-                    double anchorY = Math.max(0, me.clientY - TITLEBAR_HEIGHT / 2);
-                    applyFrame(ExplorerWindowGeometry.fit(
-                            new ExplorerWindowGeometry.Frame(anchorX, anchorY, normal.width(), normal.height()),
-                            viewport));
-                    applyWindowGeometry();
-                    updateMaximizeControl();
-                    // 还原本身已经是玩家调整几何：记为所有者并落盘。
-                    interactionMoved = true;
-                    commitGeometry();
-                    startMouseX = me.clientX;
-                    startMouseY = me.clientY;
-                    startWinX = windowX;
-                    startWinY = windowY;
-                    return;
-                }
-                // 拖动时整体夹回视口：窗口不会只露出一个抓不到的边。
-                applyFrame(ExplorerWindowGeometry.fit(
-                        new ExplorerWindowGeometry.Frame(startWinX + (me.clientX - startMouseX),
-                                startWinY + (me.clientY - startMouseY), windowWidth, windowHeight),
-                        document.getViewportSize()));
-                applyWindowGeometry();
-                interactionMoved = true;
-            }
-            case "resize" -> {
-                if (!"nav".equals(resizeHandle) && !"preview".equals(resizeHandle)) {
-                    interactionMoved = true;
-                }
-                applyResize(me.clientX, me.clientY);
-            }
+            case "pane" -> applyPaneResize(me.clientX);
             case "colresize" -> applyColumnResize(me.clientX);
             case "rubber" -> updateRubber(me.clientX, me.clientY);
             default -> {
@@ -2053,9 +1941,8 @@ public final class FileExplorerController {
         }
     }
 
-    private void applyResize(double mouseX, double mouseY) {
+    private void applyPaneResize(double mouseX) {
         double dx = mouseX - startMouseX;
-        double dy = mouseY - startMouseY;
         if ("nav".equals(resizeHandle)) {
             navWidth = Math.max(120, startWinW + dx);
             applyPaneWidths();
@@ -2065,58 +1952,7 @@ public final class FileExplorerController {
             // 预览窗格在右侧，向右拖动分隔条会让预览变窄。
             previewWidth = Math.max(120, startWinW - dx);
             applyPaneWidths();
-            return;
         }
-        double x = startWinX;
-        double y = startWinY;
-        double w = startWinW;
-        double h = startWinH;
-
-        switch (resizeHandle) {
-            case "e" -> w = startWinW + dx;
-            case "s" -> h = startWinH + dy;
-            case "w" -> w = startWinW - dx;
-            case "n" -> h = startWinH - dy;
-            case "ne" -> {
-                h = startWinH - dy;
-                w = startWinW + dx;
-            }
-            case "nw" -> {
-                w = startWinW - dx;
-                h = startWinH - dy;
-            }
-            case "se" -> {
-                w = startWinW + dx;
-                h = startWinH + dy;
-            }
-            case "sw" -> {
-                w = startWinW - dx;
-                h = startWinH + dy;
-            }
-            default -> {
-            }
-        }
-
-        // 尺寸上限：东/南边固定左上角，最多长到视口右边/下边；西/北边固定的是对边，
-        // 最多长回原来的右/下边再往左/上延伸到视口边界。位置由固定边反推，不会因为
-        // 尺寸被夹住而整体滑走。
-        Size viewport = document.getViewportSize();
-        boolean west = hasWest(resizeHandle);
-        boolean north = hasNorth(resizeHandle);
-        double rightEdge = startWinX + startWinW;
-        double bottomEdge = startWinY + startWinH;
-        double maxWidth = west ? rightEdge : viewport.width() - startWinX;
-        double maxHeight = north ? bottomEdge : viewport.height() - startWinY;
-        double minWidth = Math.min(ExplorerWindowGeometry.minWidth(viewport), Math.max(1, maxWidth));
-        double minHeight = Math.min(ExplorerWindowGeometry.minHeight(viewport), Math.max(1, maxHeight));
-        w = Math.max(minWidth, Math.min(w, Math.max(minWidth, maxWidth)));
-        h = Math.max(minHeight, Math.min(h, Math.max(minHeight, maxHeight)));
-        x = west ? rightEdge - w : startWinX;
-        y = north ? bottomEdge - h : startWinY;
-
-        applyFrame(ExplorerWindowGeometry.fit(
-                new ExplorerWindowGeometry.Frame(x, y, w, h), viewport));
-        applyWindowGeometry();
     }
 
     private void updateRubber(double mouseX, double mouseY) {
@@ -2130,38 +1966,6 @@ public final class FileExplorerController {
             selectionRect.setInlineStyleProperty("width", px(rubberWidth));
             selectionRect.setInlineStyleProperty("height", px(rubberHeight));
         }
-    }
-
-    private void endInteraction() {
-        String finishedInteraction = interaction;
-        String finishedHandle = resizeHandle;
-        if ("rubber".equals(interaction)) {
-            finishRubber();
-        }
-        // 列宽/窗格宽度在拖动过程中只改内存，松手时再合并成一次持久化修改。
-        if ("colresize".equals(finishedInteraction)) {
-            notifyOtherWindowsFolder(currentKey);
-        } else if ("resize".equals(finishedInteraction) && "nav".equals(finishedHandle)) {
-            changeDisplay(state -> state.navWidth = navWidth, false);
-        } else if ("resize".equals(finishedInteraction) && "preview".equals(finishedHandle)) {
-            changeDisplay(state -> state.previewWidth = previewWidth, false);
-        }
-        // 窗口本体拖拽/缩放确实移动过：记为几何所有者并落盘，下次开窗或重启后恢复。
-        // 只是点了一下标题栏/缩放边（没有位移）不算调整，不能改写持久化记录。
-        if (interactionMoved
-                && ("drag".equals(finishedInteraction)
-                || ("resize".equals(finishedInteraction) && !"nav".equals(finishedHandle)
-                        && !"preview".equals(finishedHandle)))) {
-            commitGeometry();
-        }
-        interactionMoved = false;
-        interaction = "none";
-        resizeHandle = "";
-        resizeColumnId = null;
-        if (selectionRect != null) {
-            selectionRect.setInlineStyleProperty("display", "none");
-        }
-        deactivateCapture();
     }
 
     private void finishRubber() {
@@ -2211,42 +2015,42 @@ public final class FileExplorerController {
         return r.left < x + w && r.right > x && r.top < y + h && r.bottom > y;
     }
 
-    private static boolean hasWest(String handle) {
-        return "w".equals(handle) || "nw".equals(handle) || "sw".equals(handle);
-    }
-
-    private static boolean hasNorth(String handle) {
-        return "n".equals(handle) || "ne".equals(handle) || "nw".equals(handle);
+    private void endInteraction() {
+        String finishedInteraction = interaction;
+        String finishedHandle = resizeHandle;
+        if ("rubber".equals(interaction)) {
+            finishRubber();
+        }
+        // 列宽/窗格宽度在拖动过程中只改内存，松手时再合并成一次持久化修改。
+        if ("colresize".equals(finishedInteraction)) {
+            notifyOtherWindowsFolder(currentKey);
+        } else if ("pane".equals(finishedInteraction) && "nav".equals(finishedHandle)) {
+            changeDisplay(state -> state.navWidth = navWidth, false);
+        } else if ("pane".equals(finishedInteraction) && "preview".equals(finishedHandle)) {
+            changeDisplay(state -> state.previewWidth = previewWidth, false);
+        }
+        interaction = "none";
+        resizeHandle = "";
+        resizeColumnId = null;
+        if (selectionRect != null) {
+            selectionRect.setInlineStyleProperty("display", "none");
+        }
+        deactivateCapture();
     }
 
     private void toggleMinimize() {
-        if (!mode.isMinimized()) {
-            // 最小化只隐藏窗口：最大化状态和普通还原矩形都保持不动，
-            // 任务栏恢复后最大化窗口仍然最大化。
-            mode.minimize();
-            hideTooltip();
-            window.setInlineStyleProperty("display", "none");
-        } else {
-            // 移除内联 display，恢复 CSS 定义的布局，避免残留 display 导致尺寸错乱。
-            window.removeInlineStyleProperty("display");
-            // 最小化期间视口可能已经变了（窗口被拉宽/分辨率变化），恢复时按当前视口重新贴合。
-            applyFrame(mode.restoreFromMinimize(visibleFrame(), document.getViewportSize()));
-            applyWindowGeometry();
+        if (windowSession != null) {
+            DesktopWindowManager.toggleMinimize(windowSession);
+            if (windowSession.isMinimized()) {
+                hideTooltip();
+            }
         }
     }
 
     private void toggleMaximize() {
-        Size viewport = document.getViewportSize();
-        if (!mode.isMaximized()) {
-            applyFrame(mode.maximize(visibleFrame(), viewport));
-        } else {
-            // 还原矩形也必须落在当前视口里：最大化期间视口可能已经缩小。
-            applyFrame(mode.unmaximize(visibleFrame(), viewport));
+        if (windowSession != null) {
+            windowSession.toggleMaximize();
         }
-        applyWindowGeometry();
-        updateMaximizeControl();
-        // 最大化/还原是玩家主动调整几何：成为几何所有者并落盘。
-        commitGeometry();
     }
 
     // ---------- 跨窗口拖拽原语（由 FileExplorerWindow 全局引擎调用） ----------
@@ -2695,7 +2499,8 @@ public final class FileExplorerController {
     private void showWindowContextMenu(double x, double y) {
         List<CtxEntry> entries = new ArrayList<>();
         entries.add(CtxEntry.action(t("informationera.fe.new_tab"), "Ctrl+T", this::newTab));
-        entries.add(CtxEntry.action(t(mode.isMaximized() ? "informationera.fe.restore" : "informationera.fe.maximize"),
+        entries.add(CtxEntry.action(t(windowSession != null && windowSession.isMaximized()
+                        ? "informationera.fe.restore" : "informationera.fe.maximize"),
                 this::toggleMaximize));
         entries.add(CtxEntry.separator());
         entries.add(CtxEntry.actionDanger(t("informationera.fe.close_window"), this::closeWindow));
@@ -7151,22 +6956,8 @@ public final class FileExplorerController {
     }
 
     private String maximizeHint() {
-        return t(mode.isMaximized() ? "informationera.fe.restore" : "informationera.fe.max");
-    }
-
-    /** 同步标题栏最大化按钮的图标、无障碍标签与提示：最大化后显示“还原”。 */
-    private void updateMaximizeControl() {
-        Element max = document == null ? null : document.getElementById("fe-max");
-        if (max == null) {
-            return;
-        }
-        max.setAttribute("aria-label", maximizeHint());
-        max.setInnerHTML(mode.isMaximized()
-                ? "<svg viewBox=\"0 0 24 24\"><rect x=\"5\" y=\"8\" width=\"11\" height=\"11\" fill=\"none\""
-                + " stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"9,8 9,5 19,5 19,15 16,15\""
-                + " fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>"
-                : "<svg viewBox=\"0 0 24 24\"><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" fill=\"none\""
-                + " stroke=\"currentColor\" stroke-width=\"2\"/></svg>");
+        return t(windowSession != null && windowSession.isMaximized()
+                ? "informationera.fe.restore" : "informationera.fe.max");
     }
 
     private void showButtonHint(Element button, String text) {

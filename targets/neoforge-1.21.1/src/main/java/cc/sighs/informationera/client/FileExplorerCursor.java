@@ -32,7 +32,7 @@ public final class FileExplorerCursor {
 
     @SubscribeEvent
     public static void onRenderFrame(RenderFrameEvent.Post event) {
-        if (FileExplorerWindow.windowCount() == 0) {
+        if (!DesktopWindowManager.hasWindows()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -42,6 +42,9 @@ public final class FileExplorerCursor {
         ensureCursors();
         Position mouse = Operation.getMousePositionDirectly();
         String kind = FileExplorerWindow.getDragCursorKind();
+        if (kind == null) {
+            kind = mouse == null ? null : DesktopWindowManager.resolveCursorKind(mouse);
+        }
         if (kind == null) {
             kind = mouse == null ? null : FileExplorerWindow.resolveCursorKind(mouse);
         }

@@ -80,4 +80,22 @@ public class ExplorerWindowGeometryTest {
         assertTrue(frame.width() > 0 && frame.height() > 0);
         assertTrue(inside(frame, new Size(1280, 720)));
     }
+
+    @Test
+    public void customMinimumSizeClampsWindowButNeverExceedsViewport() {
+        ExplorerWindowGeometry.Frame frame = new ExplorerWindowGeometry.Frame(20, 30, 200, 120);
+        assertFrame(ExplorerWindowGeometry.fit(frame, DESKTOP, 420, 360), 20, 30, 420, 360);
+        Size tiny = new Size(300, 240);
+        assertFrame(ExplorerWindowGeometry.fit(frame, tiny, 420, 360), 0, 0, 300, 240);
+        assertEquals(300, ExplorerWindowGeometry.minWidth(tiny, 420), 0.001);
+        assertEquals(240, ExplorerWindowGeometry.minHeight(tiny, 360), 0.001);
+    }
+
+    @Test
+    public void customPreferredSizeIsCenteredAndSmallViewportShrinksIt() {
+        assertFrame(ExplorerWindowGeometry.initialFrame(DESKTOP, 0, 680, 600), 391.5, 111, 680, 600);
+        ExplorerWindowGeometry.Frame small = ExplorerWindowGeometry.initialFrame(
+                new Size(700, 500), 0, 680, 600);
+        assertFrame(small, 10, 0, 680, 500);
+    }
 }

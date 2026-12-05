@@ -1566,7 +1566,8 @@
     position: fixed;
     left: 8px;
     bottom: 8px;
-    z-index: 40;
+    /* 高于预览拦截层（55）与预览（60），保证预览打开时任务栏按钮仍可直接点击。 */
+    z-index: 70;
     display: flex;
     align-items: flex-end;
     gap: 4px;
@@ -1590,6 +1591,20 @@
     min-height: 44px;
     box-sizing: border-box;
     z-index: 40;
+    /* 任务栏图标与底色保持完全不透明；状态只改颜色/边框/底色，不用 opacity。 */
+    opacity: 1;
+    background: var(--surface-deep);
+    background-image: none;
+    border: 2px solid var(--edge);
+    color: var(--ink);
+}
+
+.fe-trigger-body .fe-taskbar-btn.icon-button:hover,
+.fe-trigger-body .fe-taskbar-btn.icon-button:focus-visible {
+    opacity: 1;
+    background: var(--surface);
+    border-color: var(--edge-light);
+    color: var(--gold);
 }
 
 /* 皮肤按钮由 AUI 的 theme-switcher 动态创建；统一成与另外四个按钮相同的尺寸。 */
@@ -1606,6 +1621,77 @@
 .fe-taskbar-btn svg {
     width: 22px;
     height: 22px;
+}
+
+/* 任务栏按钮的运行/聚焦/最小化状态：全部不透明，状态用颜色、边框和底纹表达。 */
+.fe-trigger-body .fe-taskbar-btn.fe-taskbar-active {
+    opacity: 1;
+    background: var(--surface);
+    border-color: var(--gold);
+    color: var(--gold);
+    box-shadow: inset 0 -3px 0 var(--gold);
+}
+
+.fe-trigger-body .fe-taskbar-btn.fe-taskbar-minimized {
+    opacity: 1;
+    background: var(--canvas);
+    border-color: var(--edge-light);
+    color: var(--ink-muted);
+    box-shadow: inset 0 0 0 2px var(--edge);
+}
+
+.fe-taskbar-preview-kind {
+    color: var(--ink-muted);
+    font-size: 10px;
+    line-height: 1.2;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.fe-taskbar-preview-item.fe-taskbar-preview-focused {
+    border-color: var(--gold);
+    background: var(--surface);
+}
+
+.fe-taskbar-preview-item.fe-taskbar-preview-minimized {
+    background: var(--canvas);
+    border-color: var(--edge-light);
+    color: var(--ink-muted);
+}
+
+/* ---------- 开始菜单：独立受管窗口（标题栏 + 内容区 + 顶部/底部工具条） ---------- */
+.sm-body {
+    margin: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+    user-select: none;
+    /* 窗口服务会按焦点写入 translateZ；这里的静态值只作为文档创建瞬间的兜底。 */
+    transform: translateZ(650px);
+}
+
+.sm-window {
+    pointer-events: auto;
+}
+
+.sm-content-host {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.sm-content-host > .fe-start-content {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.sm-content-host > .fe-start-content-compact {
+    padding: 0;
+    overflow: hidden;
 }
 
 /* ---------- 开始菜单：设置页式大窗口（封面 + 插槽表 + 自绘背包） ---------- */
@@ -1900,10 +1986,46 @@
     pointer-events: auto;
 }
 
+.fe-taskbar-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 8px;
+    border-bottom: 2px solid var(--edge);
+    background: var(--surface-deep);
+}
+
+.fe-taskbar-preview-app {
+    color: var(--ink);
+    font-size: var(--font-sm);
+    font-weight: bold;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.fe-taskbar-preview-new {
+    padding: 2px 8px;
+    border: 2px solid var(--edge);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--font-sm);
+    cursor: pointer;
+}
+
+.fe-taskbar-preview-new:hover {
+    background: var(--surface-deep);
+    border-color: var(--gold);
+    color: var(--gold);
+}
+
 .fe-taskbar-preview-list {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 8px;
+    max-width: calc(100vw - 32px);
 }
 
 .fe-taskbar-preview-item {

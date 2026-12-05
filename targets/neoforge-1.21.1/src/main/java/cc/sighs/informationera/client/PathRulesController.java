@@ -10,7 +10,6 @@ import cc.sighs.informationera.server.PathRuleStore;
 import cc.sighs.informationera.server.PathRuleTemplate;
 import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.init.Document;
-import com.sighs.apricityui.init.Window;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,9 +18,10 @@ import java.util.UUID;
 /**
  * 路径规则窗口的生命周期与权威状态入口。
  *
- * <p>窗口和资源管理器同级：独立 Document、可拖动/缩放/最大化，不是覆盖在任务栏上的小面板。
- * 服务端每次状态包都会把当前芯片的规则快照送到这里；窗口打开时转交
- * {@link PathRulesWindowController}，未打开时也保留最后一份快照，重新开窗立即可用。
+ * <p>路径规则和应用内的资源管理器一样允许多开：每次 {@link #openNew()} 创建独立 Document、
+ * 独立草稿模型、独立几何与最小化状态；任务栏按 {@link DesktopWindowKind#PATH_RULES} 分组，
+ * 预览只列这些实例。服务端同一时刻只有一个“当前选中规则容器”，因此容器状态只回送给
+ * 发起加载/保存的那个实例，其它实例保留自己的草稿，不会被静默覆盖。
  *
  * <p>状态以芯片身份为核心：换芯片时 chip id 变化，窗口必须丢掉上一枚芯片的草稿和选择，
  * 重新载入新芯片的规则；空白芯片则先显示初始化方式选择，不自动写入任何规则。
@@ -30,8 +30,8 @@ public final class PathRulesController {
 
     private static final String TEMPLATE = "screens/path-rules.html";
 
-    private static PathRulesWindowController window;
-    private static boolean viewportHookInstalled;
+    private static final List<PathRulesWindowController> windows = new ArrayList<>();
+    private static PathRulesWindowController pendingWindow;
     private static List<PathRule> lastRules = List.of(defaultRoot());
     private static UUID lastChipId;
     private static boolean lastInitialized;
@@ -59,17 +59,17 @@ public final class PathRulesController {
     private PathRulesController() {
     }
 
-    /** 打开（或从最小化恢复）规则窗口。 */
+    /** 兼容入口：明确打开总是创建新的空白规则实例，不抢已有实例的草稿。 */
     public static void open() {
+        openNew();
+    }
+
+    /** 创建一个新的路径规则窗口实例；每个实例有自己的草稿、焦点、几何与最小化状态。 */
+    public static void openNew() {
         if (!DiskStateHandler.pathRuleChipInserted() && !DiskStateHandler.hasAnyDrive()) {
             DiskClient.showMessage("informationera.rules.chip_required", null);
             return;
         }
-        if (window != null) {
-            window.restore();
-            return;
-        }
-        installViewportHook();
         Document document = ApricityUI.createDocument(TEMPLATE);
         if (document == null) {
             return;
@@ -78,35 +78,29 @@ public final class PathRulesController {
         ExplorerTheme.apply(document);
         PathRulesWindowController controller = new PathRulesWindowController();
         controller.mount(document);
-        window = controller;
-        // VS Code 式空白工作区：打开窗口不激活上一轮缓存或服务端当前选中容器。
-        pendingContainerKey = "";
+        windows.add(controller);
+        // VS Code 式空白工作区：新窗口不激活上一轮缓存或服务端当前选中容器。
         controller.resetBlankDocument();
         controller.onContainers(containers, selectedKey, selectedName);
         DiskClient.requestStatus();
     }
 
-    /** 任务栏按钮：无窗口时打开；最小化时恢复；已显示时最小化（关闭走标题栏 ×）。 */
-    public static void toggle() {
-        if (window == null) {
-            open();
-        } else if (window.isMinimized()) {
-            window.restore();
-        } else {
-            window.minimize();
-        }
-    }
-
-    /** 芯片被拔掉、离开世界等场景：直接收掉窗口。 */
+    /** 芯片被拔掉、离开世界等场景：直接收掉全部规则窗口。 */
     public static void close() {
+        pendingWindow = null;
         pendingContainerKey = "";
-        if (window != null) {
-            window.closeWindow();
+        for (PathRulesWindowController controller : new ArrayList<>(windows)) {
+            controller.closeWindow();
         }
+        windows.clear();
     }
 
     public static boolean isOpen() {
-        return window != null;
+        return !windows.isEmpty();
+    }
+
+    static List<PathRulesWindowController> windows() {
+        return List.copyOf(windows);
     }
 
     /** 服务端状态到达：当前芯片身份、初始化状态、规则快照、两个开关与 revision。 */
@@ -126,37 +120,39 @@ public final class PathRulesController {
         // 否则旧芯片规则会把磁盘容器草稿覆盖掉。
     }
 
-    /** 磁盘视图被替换（服务端状态刷新/换卡）：规则窗口里的目录树与候选需要重建。 */
+    /** 磁盘视图被替换（服务端状态刷新/换卡）：所有规则窗口里的目录树与候选需要重建。 */
     static void onViewReplaced() {
-        if (window != null) {
-            window.onViewReplaced();
+        for (PathRulesWindowController controller : windows()) {
+            controller.onViewReplaced();
         }
     }
 
     /** 任务栏切换主题后同步规则窗口：标题栏/弹窗也要跟着变色。 */
     static void applyTheme() {
-        if (window != null) {
-            window.applyTheme();
+        for (PathRulesWindowController controller : windows()) {
+            controller.applyTheme();
         }
     }
 
     /** 标签/创造标签页数据变化：筛选候选项需要重新读取。 */
     static void onFilterDataChanged() {
-        if (window != null) {
-            window.onFilterDataChanged();
+        for (PathRulesWindowController controller : windows()) {
+            controller.onFilterDataChanged();
         }
     }
 
     static void forgetWindow(PathRulesWindowController controller) {
-        if (window == controller) {
-            window = null;
+        windows.remove(controller);
+        if (pendingWindow == controller) {
+            pendingWindow = null;
+            pendingContainerKey = "";
         }
     }
 
     /** 每客户端 tick：语言切换/配置延迟写盘等低频刷新。 */
     public static void tick() {
-        if (window != null) {
-            window.tick();
+        for (PathRulesWindowController controller : windows()) {
+            controller.tick();
         }
     }
 
@@ -192,19 +188,6 @@ public final class PathRulesController {
         return hasSnapshot;
     }
 
-    /** 视口变化时让规则窗口重新贴合；AUI 的 resize 监听只挂一次。 */
-    private static void installViewportHook() {
-        if (viewportHookInstalled) {
-            return;
-        }
-        viewportHookInstalled = true;
-        Window.window.addEventListener("resize", event -> {
-            if (window != null) {
-                window.adaptToViewport();
-            }
-        });
-    }
-
     /** 服务端下发容器列表与当前选中容器状态。 */
     public static void applyContainers(String encodedInfos, String encodedState) {
         List<Container> next = new ArrayList<>();
@@ -224,8 +207,8 @@ public final class PathRulesController {
         containers = List.copyOf(next);
         if (encodedState == null || encodedState.isEmpty()) {
             selectedPresent = false;
-            if (window != null) {
-                window.onContainers(containers, selectedKey, selectedName);
+            for (PathRulesWindowController controller : windows()) {
+                controller.onContainers(containers, selectedKey, selectedName);
             }
             return;
         }
@@ -254,14 +237,19 @@ public final class PathRulesController {
         } catch (NumberFormatException ignored) {
             return;
         }
-        if (window != null) {
-            window.onContainers(containers, selectedKey, selectedName);
-            if (!pendingContainerKey.isEmpty() && pendingContainerKey.equals(selectedKey)) {
-                pendingContainerKey = "";
-                window.onContainerState(selectedKey, selectedKind, selectedName, lastChipId,
-                        selectedInitialized, selectedInitMode, lastRules, selectedAutomatic,
-                        selectedAutoCreate, selectedRevision, containers, true, "", "");
-            }
+        for (PathRulesWindowController controller : windows()) {
+            controller.onContainers(containers, selectedKey, selectedName);
+        }
+        // 服务端每个玩家只有一个“当前选中容器”。只把状态交给发起请求的实例；
+        // 其它规则窗口保留自己的草稿，不因别人的加载/保存被覆盖。
+        PathRulesWindowController target = pendingWindow;
+        if (target != null && !pendingContainerKey.isEmpty()
+                && pendingContainerKey.equals(selectedKey) && windows.contains(target)) {
+            pendingContainerKey = "";
+            pendingWindow = null;
+            target.onContainerState(selectedKey, selectedKind, selectedName, lastChipId,
+                    selectedInitialized, selectedInitMode, lastRules, selectedAutomatic,
+                    selectedAutoCreate, selectedRevision, containers, true, "", "");
         }
     }
 
@@ -281,15 +269,21 @@ public final class PathRulesController {
         return selectedPresent;
     }
 
-    public static void requestContainer(String key) {
-        if (key != null && !key.isBlank()) {
-            pendingContainerKey = key;
-            DiskClient.requestRuleContainer(key);
+    /**
+     * 从指定窗口实例加载容器。请求身份与窗口实例绑定，服务端回包只会落到这个实例。
+     */
+    static void requestContainer(PathRulesWindowController source, String key) {
+        if (source == null || key == null || key.isBlank()) {
+            return;
         }
+        pendingWindow = source;
+        pendingContainerKey = key;
+        DiskClient.requestRuleContainer(key);
     }
 
-    /** 保存/初始化后服务端会把该容器设为选中；只有显式预期才允许更新草稿。 */
-    public static void expectContainer(String key) {
+    /** 保存/初始化后服务端会把该容器设为选中；只有发起实例可以接收这份权威快照。 */
+    static void expectContainer(PathRulesWindowController source, String key) {
+        pendingWindow = source;
         pendingContainerKey = key == null ? "" : key;
     }
 

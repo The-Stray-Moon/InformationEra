@@ -118,6 +118,18 @@ public class ExplorerWindowModeTest {
     }
 
     @Test
+    public void customMinimumSizeAppliesToRestoreAndUnmaximize() {
+        ExplorerWindowMode mode = new ExplorerWindowMode(420, 360);
+        ExplorerWindowGeometry.Frame maximized = mode.maximize(
+                new ExplorerWindowGeometry.Frame(100, 100, 420, 360), VIEWPORT);
+        ExplorerWindowGeometry.Frame restored = mode.unmaximize(maximized, VIEWPORT);
+        assertFrame(restored, 100, 100, 420, 360);
+        ExplorerWindowGeometry.Frame clamped = new ExplorerWindowMode(420, 360).adapt(
+                new ExplorerWindowGeometry.Frame(10, 10, 200, 120), VIEWPORT);
+        assertFrame(clamped, 10, 10, 420, 360);
+    }
+
+    @Test
     public void repeatedMinimizeAndMaximizeDoNotForgetNormalRect() {
         ExplorerWindowMode mode = new ExplorerWindowMode();
         ExplorerWindowGeometry.Frame visible = mode.maximize(NORMAL, VIEWPORT);

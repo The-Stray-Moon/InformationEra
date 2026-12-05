@@ -38,10 +38,16 @@ final class ExplorerWindowGeometry {
 
     /** 没有保存过位置时的默认窗口：居中。 */
     static Frame initialFrame(Size viewport, int windowIndex) {
+        return initialFrame(viewport, windowIndex, PREFERRED_WIDTH, PREFERRED_HEIGHT);
+    }
+
+    /** 指定首选尺寸的默认窗口：供不同种类的窗口复用同一套居中/裁剪/层叠规则。 */
+    static Frame initialFrame(Size viewport, int windowIndex,
+                              double preferredWidth, double preferredHeight) {
         Size usable = usable(viewport);
-        Frame base = new Frame((usable.width() - PREFERRED_WIDTH) / 2,
-                (usable.height() - PREFERRED_HEIGHT) / 2,
-                PREFERRED_WIDTH, PREFERRED_HEIGHT);
+        Frame base = new Frame((usable.width() - preferredWidth) / 2,
+                (usable.height() - preferredHeight) / 2,
+                preferredWidth, preferredHeight);
         return cascade(fit(base, usable), usable, windowIndex);
     }
 
@@ -58,9 +64,18 @@ final class ExplorerWindowGeometry {
      * 视口放大时不会替玩家把窗口撑大，只保证它仍然在视口内。
      */
     static Frame fit(Frame frame, Size viewport) {
+        return fit(frame, viewport, MIN_WIDTH, MIN_HEIGHT);
+    }
+
+    /**
+     * 按窗口种类的最小尺寸裁剪。
+     *
+     * <p>视口比最小尺寸还小时以视口为准，保证窗口不会溢出到点不到的位置。
+     */
+    static Frame fit(Frame frame, Size viewport, double preferredMinWidth, double preferredMinHeight) {
         Size usable = usable(viewport);
-        double width = clamp(frame.width(), minWidth(usable), usable.width());
-        double height = clamp(frame.height(), minHeight(usable), usable.height());
+        double width = clamp(frame.width(), minWidth(usable, preferredMinWidth), usable.width());
+        double height = clamp(frame.height(), minHeight(usable, preferredMinHeight), usable.height());
         double x = clamp(frame.x(), 0, Math.max(0, usable.width() - width));
         double y = clamp(frame.y(), 0, Math.max(0, usable.height() - height));
         return new Frame(x, y, width, height);
@@ -80,12 +95,20 @@ final class ExplorerWindowGeometry {
 
     /** 当前视口允许的最小宽度（视口极小时降到视口宽度，避免永远溢出）。 */
     static double minWidth(Size viewport) {
-        return Math.min(MIN_WIDTH, usable(viewport).width());
+        return minWidth(viewport, MIN_WIDTH);
+    }
+
+    static double minWidth(Size viewport, double preferredMinWidth) {
+        return Math.min(preferredMinWidth, usable(viewport).width());
     }
 
     /** 当前视口允许的最小高度。 */
     static double minHeight(Size viewport) {
-        return Math.min(MIN_HEIGHT, usable(viewport).height());
+        return minHeight(viewport, MIN_HEIGHT);
+    }
+
+    static double minHeight(Size viewport, double preferredMinHeight) {
+        return Math.min(preferredMinHeight, usable(viewport).height());
     }
 
     /** 视口尺寸不可用（0 或负数）时退回一个安全的默认值。 */

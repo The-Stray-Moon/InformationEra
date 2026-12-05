@@ -28,10 +28,13 @@ public final class InformationEraClientTick {
                 FileExplorerWindow.closeAll();
             }
             PathRulesController.close();
+            StartMenuController.close();
             SettingsWindowController.close();
             DiskSettingsWindowController.close();
             ShareWindowController.close();
             GeneratorPanelClient.close();
+            // 兜底：任何未来接入窗口服务的窗口也不会悬在标题界面上。
+            DesktopWindowManager.closeAllNow();
             // 丢弃标题界面上积压的按键，避免进世界后突然触发。
             drainKeyQueues(InformationEraClientEvents.OPEN_FILE_EXPLORER,
                     InformationEraClientEvents.VIEW_RECIPES,

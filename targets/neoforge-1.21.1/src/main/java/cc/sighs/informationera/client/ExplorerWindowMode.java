@@ -17,10 +17,23 @@ import com.sighs.apricityui.layout.Size;
  */
 final class ExplorerWindowMode {
 
+    private final double minWidth;
+    private final double minHeight;
+
     /** 最大化之前（或上次取消最大化后）的普通矩形；只在最大化期间有意义。 */
     private ExplorerWindowGeometry.Frame normalFrame;
     private boolean maximized;
     private boolean minimized;
+
+    ExplorerWindowMode() {
+        this(ExplorerWindowGeometry.MIN_WIDTH, ExplorerWindowGeometry.MIN_HEIGHT);
+    }
+
+    /** 按窗口种类的最小尺寸创建；所有裁剪都使用这两个值。 */
+    ExplorerWindowMode(double minWidth, double minHeight) {
+        this.minWidth = minWidth;
+        this.minHeight = minHeight;
+    }
 
     boolean isMaximized() {
         return maximized;
@@ -57,19 +70,19 @@ final class ExplorerWindowMode {
      */
     ExplorerWindowGeometry.Frame unmaximize(ExplorerWindowGeometry.Frame visible, Size viewport) {
         if (!maximized) {
-            return ExplorerWindowGeometry.fit(visible, viewport);
+            return ExplorerWindowGeometry.fit(visible, viewport, minWidth, minHeight);
         }
         ExplorerWindowGeometry.Frame frame = normalFrame == null ? visible : normalFrame;
         maximized = false;
         normalFrame = null;
-        return ExplorerWindowGeometry.fit(frame, viewport);
+        return ExplorerWindowGeometry.fit(frame, viewport, minWidth, minHeight);
     }
 
     /** 视口变化后的可见矩形：最大化铺满，普通窗口只做裁剪（只缩不放）。 */
     ExplorerWindowGeometry.Frame adapt(ExplorerWindowGeometry.Frame visible, Size viewport) {
         return maximized
                 ? ExplorerWindowGeometry.maximizedFrame(viewport)
-                : ExplorerWindowGeometry.fit(visible, viewport);
+                : ExplorerWindowGeometry.fit(visible, viewport, minWidth, minHeight);
     }
 
     /** 最小化：只改标志，不动最大化状态，也不动普通矩形。 */

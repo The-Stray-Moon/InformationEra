@@ -32,6 +32,14 @@ final class ExplorerWindowState {
     static final String EXPLORER = "explorer";
     /** 路径规则窗口的持久化槽位。 */
     static final String RULES = "rules";
+    /** 开始菜单窗口的持久化槽位。 */
+    static final String START_MENU = "start-menu";
+    /** 全局设置窗口的持久化槽位。 */
+    static final String SETTINGS = "settings";
+    /** 磁盘设置窗口的持久化槽位。 */
+    static final String DISK_SETTINGS = "disk-settings";
+    /** 共享窗口的持久化槽位。 */
+    static final String SHARE = "share";
 
     private static final Logger LOGGER = LoggerFactory.getLogger("informationera/window");
     private static final String FILE_NAME = "informationera-window.json";

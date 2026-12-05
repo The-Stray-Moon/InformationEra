@@ -4,7 +4,9 @@ import cc.sighs.informationera.item.ModItems;
 import cc.sighs.informationera.item.StorageCardItem;
 import cc.sighs.informationera.net.DiskStateHandler;
 import cc.sighs.informationera.util.DeviceSlots;
+import cc.sighs.informationera.util.DiskAccess;
 import cc.sighs.informationera.util.ItemStacks;
+import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.element.Item;
 import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
@@ -44,18 +46,14 @@ public final class StartMenuController {
     private static final String KIND_CHIP = "path";
     private static final String KIND_ANCHOR = "anchor";
 
-    private static final double MAX_WIDTH = 760.0;
-    private static final double MAIN_HEIGHT = 560.0;
-    private static final double MIN_MARGIN = 12.0;
-    private static final double TASKBAR_SPACE = 56.0;
-    /** 紧凑互换页：左右各 3px 面板边框 + 9×32 + 8×4 的格子宽度。 */
-    private static final double COMPACT_WIDTH = SLOT_GAP * (COLUMNS - 1) + SLOT_SIZE * COLUMNS + 6.0;
-    /** 标题栏 40 + 主背包 3 行 + 行间 gap + 额外 5px + 快捷栏 1 行 + 面板边框 6。 */
-    private static final double COMPACT_HEIGHT = 40.0
-            + SLOT_SIZE * MAIN_ROWS + SLOT_GAP * (MAIN_ROWS - 1)
-            + INVENTORY_EXTRA_GAP + SLOT_SIZE + 6.0;
+    private static final String TEMPLATE = "screens/start-menu.html";
 
-    private static boolean open;
+    private static Document document;
+    private static Element contentHost;
+    private static Element windowTitle;
+    private static Element windowDisk;
+    private static DesktopWindow windowSession;
+
     /** 是否处于物品栏视图。 */
     private static boolean inventoryMode;
     /** 物品栏视图里被选中的设备槽标识，例如 {@code card0} / {@code path2}。 */
@@ -64,62 +62,108 @@ public final class StartMenuController {
     private static String selectedSlotToken = "";
 
     private static int languageVersion = -1;
-    private static double viewportWidth;
-    private static double viewportHeight;
 
     private StartMenuController() {
     }
 
     static boolean isOpen() {
-        return open;
+        return windowSession != null;
     }
 
-    /** 打开 / 收起面板。 */
-    static void toggle() {
-        if (open) {
-            close();
+    /** 打开单实例开始菜单窗口；已存在时恢复并聚焦。 */
+    static void open() {
+        if (windowSession != null) {
+            DesktopWindowManager.restore(windowSession);
             return;
         }
-        open = true;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || !DiskAccess.canConvert(mc.player)) {
+            return;
+        }
+        document = ApricityUI.createDocument(TEMPLATE);
+        if (document == null) {
+            return;
+        }
+        document.setReloadPersistent(true);
+        ExplorerTheme.apply(document);
+        contentHost = document.getElementById("sm-content");
+        windowTitle = document.getElementById("sm-title");
+        windowDisk = document.getElementById("sm-disk");
         inventoryMode = false;
         selectedSlot = "";
         selectedSlotToken = "";
         languageVersion = ExplorerKeywordIndex.languageVersion();
+        windowSession = new DesktopWindow(DesktopWindowKind.START_MENU, new DesktopWindow.Delegate() {
+            @Override
+            public String taskbarTitle() {
+                return FileExplorerText.t("informationera.start.title");
+            }
+
+            @Override
+            public String taskbarSubtitle() {
+                return diskLabel(DiskStateHandler.device());
+            }
+
+            @Override
+            public void onVisibilityChanged(boolean visible) {
+                if (!visible) {
+                    StartMenuItemTooltip.hide(null);
+                }
+            }
+
+            @Override
+            public void onCloseRequested(DesktopWindow ignored) {
+                close();
+            }
+
+            @Override
+            public void onClosed(DesktopWindow ignored) {
+                resetFields();
+            }
+        });
+        windowSession.mount(document, document.getElementById("sm-window"),
+                document.getElementById("sm-titlebar"), document.getElementById("sm-min"),
+                document.getElementById("sm-max"), document.getElementById("sm-close"));
+        DesktopWindowManager.register(windowSession);
         render();
     }
 
     static void close() {
-        if (!open) {
+        DesktopWindow session = windowSession;
+        if (session != null) {
+            session.closeNow();
             return;
         }
-        open = false;
+        if (document != null) {
+            document.remove();
+        }
+        resetFields();
+        StartMenuItemTooltip.hide(null);
+    }
+
+    private static void resetFields() {
+        document = null;
+        contentHost = null;
+        windowTitle = null;
+        windowDisk = null;
+        windowSession = null;
         inventoryMode = false;
         selectedSlot = "";
         selectedSlotToken = "";
         StartMenuItemTooltip.hide(null);
-        Element panel = panel();
-        if (panel != null) {
-            panel.setInlineStyleProperty("display", "none");
-        }
-        FileExplorerTrigger.hideCaptureIfIdle();
     }
 
     /** 服务端状态更新后重画：插卡、换槽的结果都在这里体现。 */
     static void refresh() {
-        if (open) {
+        if (windowSession != null) {
             render();
         }
     }
 
-    /** 每客户端 tick：语言切换、视口变化时更新窗口几何，并刷新原生物品提示。 */
+    /** 每客户端 tick：语言切换时重画，并刷新原生物品提示。 */
     static void tick() {
-        if (!open) {
+        if (windowSession == null) {
             StartMenuItemTooltip.hide(null);
-            return;
-        }
-        Document document = document();
-        if (document == null) {
-            close();
             return;
         }
         int version = ExplorerKeywordIndex.languageVersion();
@@ -128,16 +172,12 @@ public final class StartMenuController {
             render();
             return;
         }
-        var viewport = document.getViewportSize();
-        if (viewport.width() != viewportWidth || viewport.height() != viewportHeight) {
-            layout();
-        }
         updateTooltip();
     }
 
     private static void render() {
-        Element panel = panel();
-        if (panel == null) {
+        Element host = contentHost;
+        if (host == null) {
             return;
         }
         DeviceSlots device = DiskStateHandler.device();
@@ -147,46 +187,34 @@ public final class StartMenuController {
             appendPickerTitlebar(sb);
             appendInventoryView(sb);
         } else {
-            appendTitlebar(sb, device);
             sb.append("<div class=\"fe-start-content\">");
             appendDeviceView(sb, device);
             sb.append("</div>");
         }
-        panel.setInnerHTML(sb.toString());
-        panel.setInlineStyleProperty("display", "flex");
+        host.setInnerHTML(sb.toString());
         if (compact) {
-            panel.getClassList().add("fe-start-compact");
+            host.getClassList().add("fe-start-content-compact-host");
         } else {
-            panel.getClassList().remove("fe-start-compact");
+            host.getClassList().remove("fe-start-content-compact-host");
         }
-        layout();
+        String title = FileExplorerText.t("informationera.start.title");
+        String disk = diskLabel(device);
+        if (windowTitle != null) {
+            windowTitle.setTextContent(title);
+        }
+        if (windowDisk != null) {
+            windowDisk.setTextContent(disk);
+        }
+        if (windowSession != null) {
+            windowSession.setTaskbarTitle(title);
+            windowSession.setTaskbarSubtitle(disk);
+        }
         bindSlots();
         driveIcons();
         StartMenuItemTooltip.hide(null);
     }
 
     // ------------------------------------------------------------ 主视图
-
-    private static void appendTitlebar(StringBuilder sb, DeviceSlots device) {
-        sb.append("<div class=\"fe-titlebar fe-start-titlebar\">")
-          .append("<div class=\"fe-titlebar-icon\">")
-          .append("<svg viewBox=\"0 0 24 24\"><path d=\"M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z\" fill=\"currentColor\"/></svg>")
-          .append("</div>")
-          .append("<div class=\"fe-start-title\">")
-          .append(escape(FileExplorerText.t("informationera.start.title"))).append("</div>")
-          .append("<span class=\"fe-start-disk\">").append(escape(diskLabel(device))).append("</span>")
-          .append(closeButtonHtml())
-          .append("</div>");
-    }
-
-    private static String closeButtonHtml() {
-        return "<div class=\"fe-window-controls\">"
-                + "<button class=\"fe-window-btn fe-window-close icon-button fe-start-close\" type=\"button\" aria-label=\""
-                + escape(FileExplorerText.t("informationera.fe.close")) + "\">"
-                + "<svg viewBox=\"0 0 24 24\"><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\" stroke=\"currentColor\" stroke-width=\"2\"/>"
-                + "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>"
-                + "</button></div>";
-    }
 
     private static void appendDeviceView(StringBuilder sb, DeviceSlots device) {
         sb.append("<div class=\"fe-start-cover\">")
@@ -279,7 +307,7 @@ public final class StartMenuController {
     // ------------------------------------------------------------ 紧凑互换页
 
     /**
-     * 互换页标题栏没有任何文字：左侧仅返回图标，右侧仅关闭图标。
+     * 互换页只保留返回入口；关闭由统一窗口标题栏负责。
      */
     private static void appendPickerTitlebar(StringBuilder sb) {
         sb.append("<div class=\"fe-titlebar fe-start-titlebar fe-start-pickerbar\">")
@@ -288,7 +316,6 @@ public final class StartMenuController {
           .append("<svg viewBox=\"0 0 24 24\"><path d=\"M15 5L8 12l7 7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>")
           .append("</button>")
           .append("<span class=\"fe-start-picker-spacer\"></span>")
-          .append(closeButtonHtml())
           .append("</div>");
     }
 
@@ -337,13 +364,6 @@ public final class StartMenuController {
         Element panel = panel();
         if (panel == null) {
             return;
-        }
-        Element closeButton = panel.querySelector(".fe-start-close");
-        if (closeButton != null) {
-            closeButton.addEventListener("click", e -> {
-                consume(e);
-                close();
-            });
         }
         Element backButton = panel.querySelector(".fe-start-back");
         if (backButton != null) {
@@ -545,7 +565,7 @@ public final class StartMenuController {
     /** 悬停到可交互物品上时显示原版 tooltip；被隐藏的物品没有 fe-start-tip，不会触发。 */
     private static void updateTooltip() {
         Document document = document();
-        if (document == null || !open) {
+        if (document == null || windowSession == null) {
             StartMenuItemTooltip.hide(null);
             return;
         }
@@ -576,40 +596,6 @@ public final class StartMenuController {
         }
         Element item = cell.querySelector("item");
         return item != null && item.isHover;
-    }
-
-    // ------------------------------------------------------------ 几何
-
-    private static void layout() {
-        Element panel = panel();
-        Document document = document();
-        if (panel == null || document == null) {
-            return;
-        }
-        var viewport = document.getViewportSize();
-        viewportWidth = viewport.width();
-        viewportHeight = viewport.height();
-        boolean compact = inventoryMode && !selectedSlot.isEmpty();
-        double width;
-        double height;
-        double left;
-        double top;
-        if (compact) {
-            width = COMPACT_WIDTH;
-            height = COMPACT_HEIGHT;
-            left = Math.max(0.0, (viewportWidth - width) / 2.0);
-            top = Math.max(0.0, (viewportHeight - height) / 2.0);
-        } else {
-            width = Math.min(MAX_WIDTH, Math.max(320.0, viewportWidth - MIN_MARGIN * 2.0));
-            height = Math.min(MAIN_HEIGHT, Math.max(200.0, viewportHeight - TASKBAR_SPACE - MIN_MARGIN));
-            left = Math.max(0.0, (viewportWidth - width) / 2.0);
-            top = Math.max(0.0, viewportHeight - TASKBAR_SPACE - height);
-        }
-        panel.setInlineStyleProperty("left", FileExplorerController.px(left));
-        panel.setInlineStyleProperty("top", FileExplorerController.px(top));
-        panel.setInlineStyleProperty("width", FileExplorerController.px(width));
-        panel.setInlineStyleProperty("height", FileExplorerController.px(height));
-        panel.setInlineStyleProperty("display", "flex");
     }
 
     // ------------------------------------------------------------ 文案与工具
@@ -650,12 +636,11 @@ public final class StartMenuController {
     }
 
     private static Element panel() {
-        Document document = document();
-        return document == null ? null : document.getElementById("fe-start-panel");
+        return contentHost;
     }
 
     private static Document document() {
-        return FileExplorerTrigger.getDocument();
+        return document;
     }
 
     private static String escape(String text) {

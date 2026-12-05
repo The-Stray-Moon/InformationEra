@@ -31,9 +31,6 @@ import java.util.UUID;
 public final class ShareWindowController {
 
     private static final String TEMPLATE = "screens/share.html";
-    private static final double WIDTH = 900;
-    private static final double HEIGHT = 620;
-    private static final double MARGIN = 16;
 
     private static final class Draft {
         List<ShareSubject> subjects;
@@ -73,16 +70,8 @@ public final class ShareWindowController {
     private static final Set<String> pickerSelection = new LinkedHashSet<>();
     private static Runnable confirmAction;
     private static boolean confirmOpen;
-    private static double x;
-    private static double y;
-    private static double width = WIDTH;
-    private static double height = HEIGHT;
-    private static boolean dragging;
-    private static double dragX;
-    private static double dragY;
+    private static DesktopWindow windowSession;
     private static int languageVersion = -1;
-    private static double startX;
-    private static double startY;
 
     private ShareWindowController() {
     }
@@ -91,6 +80,7 @@ public final class ShareWindowController {
 
     public static void open() {
         if (document != null) {
+            DesktopWindowManager.restore(windowSession);
             return;
         }
         document = ApricityUI.createDocument(TEMPLATE);
@@ -102,18 +92,66 @@ public final class ShareWindowController {
         window = document.getElementById("sh-window");
         content = document.getElementById("sh-content");
         status = document.getElementById("sh-status");
-        initGeometry();
+        windowSession = new DesktopWindow(DesktopWindowKind.SHARE, new DesktopWindow.Delegate() {
+            @Override
+            public String taskbarTitle() {
+                return t("informationera.share.title");
+            }
+
+            @Override
+            public String taskbarSubtitle() {
+                if (state == null) {
+                    return "";
+                }
+                String owner = state.ownerName == null ? "" : state.ownerName;
+                String disk = state.diskName == null ? "" : state.diskName;
+                return owner.isBlank() ? disk : owner + " · " + disk;
+            }
+
+            @Override
+            public void onVisibilityChanged(boolean visible) {
+                if (!visible) {
+                    closeSubjectPicker();
+                    closeConfirm();
+                }
+            }
+
+            @Override
+            public void onCloseRequested(DesktopWindow ignored) {
+                requestClose();
+            }
+
+            @Override
+            public void onClosed(DesktopWindow ignored) {
+                resetFields();
+            }
+        });
+        windowSession.mount(document, window, document.getElementById("sh-titlebar"),
+                document.getElementById("sh-min"), document.getElementById("sh-max"),
+                document.getElementById("sh-close"));
+        DesktopWindowManager.register(windowSession);
         bindStatic();
         languageVersion = ExplorerKeywordIndex.languageVersion();
         localizeStatic();
         render();
+        if (window != null) {
+            window.setInlineStyleProperty("display", "flex");
+        }
     }
 
     public static void close() {
-        if (document == null) {
+        DesktopWindow session = windowSession;
+        if (session != null) {
+            session.closeNow();
             return;
         }
-        document.remove();
+        if (document != null) {
+            document.remove();
+        }
+        resetFields();
+    }
+
+    private static void resetFields() {
         document = null;
         window = null;
         content = null;
@@ -129,6 +167,7 @@ public final class ShareWindowController {
         confirmAction = null;
         pickerIndex = -1;
         pickerSelection.clear();
+        windowSession = null;
         ShareClient.cancelPendingClose();
     }
 
@@ -152,7 +191,6 @@ public final class ShareWindowController {
             localizeStatic();
             render();
         }
-        applyGeometry();
     }
 
     /** 如果当前有未保存草稿，先让用户确认，再执行切换/打开。 */
@@ -247,33 +285,6 @@ public final class ShareWindowController {
 
     // ------------------------------------------------------------ 静态绑定
 
-    private static void initGeometry() {
-        var viewport = document.getViewportSize();
-        width = Math.max(640, Math.min(WIDTH, viewport.width() - MARGIN * 2));
-        height = Math.max(420, Math.min(HEIGHT, viewport.height() - MARGIN * 2));
-        x = Math.max(MARGIN, (viewport.width() - width) / 2);
-        y = Math.max(MARGIN, (viewport.height() - height) / 2);
-        applyGeometry();
-        if (window != null) {
-            window.setInlineStyleProperty("display", "flex");
-        }
-    }
-
-    private static void applyGeometry() {
-        if (window == null || document == null) {
-            return;
-        }
-        var viewport = document.getViewportSize();
-        width = Math.min(width, Math.max(320, viewport.width() - 8));
-        height = Math.min(height, Math.max(240, viewport.height() - 8));
-        x = Math.max(0, Math.min(x, viewport.width() - width));
-        y = Math.max(0, Math.min(y, viewport.height() - height));
-        window.setInlineStyleProperty("left", FileExplorerController.px(x));
-        window.setInlineStyleProperty("top", FileExplorerController.px(y));
-        window.setInlineStyleProperty("width", FileExplorerController.px(width));
-        window.setInlineStyleProperty("height", FileExplorerController.px(height));
-    }
-
     private static void localizeStatic() {
         setText("sh-title", t("informationera.share.title"));
         setText("sh-stop", t("informationera.share.stop"));
@@ -301,36 +312,6 @@ public final class ShareWindowController {
     }
 
     private static void bindStatic() {
-        Element titlebar = document.getElementById("sh-titlebar");
-        if (titlebar != null) {
-            titlebar.addEventListener("mousedown", e -> {
-                if (e instanceof MouseEvent me && me.button == 0) {
-                    Element target = me.target instanceof Element element ? element : null;
-                    if (target != null && target.closest(".fe-window-btn") != null) {
-                        return;
-                    }
-                    dragging = true;
-                    startX = me.clientX;
-                    startY = me.clientY;
-                    dragX = x;
-                    dragY = y;
-                }
-            });
-        }
-        document.addEventListener("mousemove", e -> {
-            if (!(e instanceof MouseEvent me) || !dragging) {
-                return;
-            }
-            x = dragX + me.clientX - startX;
-            y = dragY + me.clientY - startY;
-            applyGeometry();
-        });
-        document.addEventListener("mouseup", e -> {
-            if (e instanceof MouseEvent) {
-                dragging = false;
-            }
-        });
-        bindClick("sh-close", ShareWindowController::requestClose);
         bindClick("sh-cancel", ShareWindowController::requestClose);
         bindClick("sh-stop", ShareWindowController::stopSharing);
         bindClick("sh-apply", () -> submit(false));
@@ -764,6 +745,9 @@ public final class ShareWindowController {
     }
 
     private static void requestClose() {
+        if (windowSession != null && windowSession.isMinimized()) {
+            DesktopWindowManager.restore(windowSession);
+        }
         if (dirty && state != null && state.editable) {
             askConfirm(t("informationera.share.discard_title"),
                     t("informationera.share.discard_message"), ShareWindowController::close);

@@ -106,7 +106,6 @@ final class PathRulesWindowController {
     private long savingSince;
     private boolean conflict;
     private boolean closeArmed;
-    private boolean minimized;
     private boolean pendingTextUndo = true;
     private boolean pendingPriorityUndo = true;
     private boolean initDialogOpen;
@@ -132,21 +131,10 @@ final class PathRulesWindowController {
     private Status statusKind = Status.NORMAL;
     private List<VirtualFileSystem.Entry> previewEntries = List.of();
 
-    private double windowX;
-    private double windowY;
-    private double windowWidth = DEFAULT_WIDTH;
-    private double windowHeight = DEFAULT_HEIGHT;
-    private final ExplorerWindowMode mode = new ExplorerWindowMode();
+    private DesktopWindow windowSession;
 
     private String interaction = "none";
-    private String resizeHandle = "";
-    private boolean interactionMoved;
     private double startMouseX;
-    private double startMouseY;
-    private double startWinX;
-    private double startWinY;
-    private double startWinW;
-    private double startWinH;
     private double listWidth = 340;
     private double listStartWidth;
 
@@ -158,7 +146,7 @@ final class PathRulesWindowController {
     }
 
     boolean isMinimized() {
-        return minimized;
+        return windowSession != null && windowSession.isMinimized();
     }
 
     // ------------------------------------------------------------ 生命周期
@@ -167,7 +155,46 @@ final class PathRulesWindowController {
         this.document = document;
         this.window = document.getElementById("pr-window");
         this.folderPicker = new ExplorerFolderPicker(document);
-        initGeometry();
+        windowSession = new DesktopWindow(DesktopWindowKind.PATH_RULES, new DesktopWindow.Delegate() {
+            @Override
+            public String taskbarTitle() {
+                return t("informationera.rules.window_title");
+            }
+
+            @Override
+            public String taskbarSubtitle() {
+                return currentSourceName;
+            }
+
+            @Override
+            public void onVisibilityChanged(boolean visible) {
+                if (!visible) {
+                    // 顶层弹窗不属于 pr-window，最小化时必须一起收起，不能浮在其它窗口上。
+                    filterPanel.closeDialogs();
+                    folderPicker.close();
+                    hideContainerDialog();
+                    hideConfirmDialog();
+                }
+                setInitDialogDisplay(visible && initDialogOpen);
+            }
+
+            @Override
+            public void onCloseRequested(DesktopWindow ignored) {
+                requestClose();
+            }
+
+            @Override
+            public void onClosed(DesktopWindow ignored) {
+                PathRulesWindowController.this.document = null;
+                PathRulesWindowController.this.window = null;
+                PathRulesWindowController.this.windowSession = null;
+                PathRulesController.forgetWindow(PathRulesWindowController.this);
+            }
+        });
+        windowSession.mount(document, window, document.getElementById("pr-titlebar"),
+                document.getElementById("pr-min"), document.getElementById("pr-max"),
+                document.getElementById("pr-close"));
+        DesktopWindowManager.register(windowSession);
         localizeStatic();
         bindStatic();
         bindKeyboard();
@@ -205,31 +232,35 @@ final class PathRulesWindowController {
     }
 
     void closeWindow() {
-        if (document == null) {
+        if (windowSession != null) {
+            filterPanel.closeDialogs();
+            folderPicker.close();
+            DesktopWindow session = windowSession;
+            windowSession = null;
+            session.closeNow();
             return;
         }
-        filterPanel.closeDialogs();
-        folderPicker.close();
-        // 关闭时总是记录几何：规则窗口是单实例，不存在多窗口互相覆盖的问题。
-        ExplorerWindowState.remember(ExplorerWindowState.RULES,
-                mode.normalFrame(visibleFrame()), mode.isMaximized());
-        document.remove();
+        if (document != null) {
+            filterPanel.closeDialogs();
+            folderPicker.close();
+            document.remove();
+        }
         document = null;
         window = null;
         PathRulesController.forgetWindow(this);
     }
 
     void restore() {
-        if (minimized) {
-            minimized = false;
-            mode.restoreFromMinimize(visibleFrame(), document.getViewportSize());
-            applyWindowGeometry();
-            if (window != null) {
-                window.setInlineStyleProperty("display", "flex");
-            }
-            setInitDialogDisplay(initDialogOpen);
+        if (windowSession != null) {
+            DesktopWindowManager.restore(windowSession);
         }
         renderAll();
+    }
+
+    void minimize() {
+        if (windowSession != null) {
+            DesktopWindowManager.minimize(windowSession);
+        }
     }
 
     void applyTheme() {
@@ -287,7 +318,8 @@ final class PathRulesWindowController {
             return;
         }
         containers = list == null ? List.of() : List.copyOf(list);
-        if (selectedKey != null && !selectedKey.isEmpty()) {
+        // 只刷新本实例正在编辑的容器名；服务端的“当前选中容器”可能属于另一个规则窗口。
+        if (selectedKey != null && !selectedKey.isEmpty() && selectedKey.equals(currentSourceKey)) {
             for (PathRulesController.Container container : containers) {
                 if (container.key().equals(selectedKey)) {
                     currentSourceName = container.name();
@@ -451,24 +483,6 @@ final class PathRulesWindowController {
 
     // ------------------------------------------------------------ 静态区域
 
-    private void initGeometry() {
-        Size viewport = document.getViewportSize();
-        ExplorerWindowGeometry.Frame saved = ExplorerWindowState.frame(ExplorerWindowState.RULES);
-        ExplorerWindowGeometry.Frame normal = saved == null
-                ? ExplorerWindowGeometry.fit(new ExplorerWindowGeometry.Frame(
-                        (viewport.width() - DEFAULT_WIDTH) / 2, (viewport.height() - DEFAULT_HEIGHT) / 2,
-                        DEFAULT_WIDTH, DEFAULT_HEIGHT), viewport)
-                : ExplorerWindowGeometry.fit(saved, viewport);
-        if (ExplorerWindowState.maximized(ExplorerWindowState.RULES)) {
-            mode.startMaximized(normal);
-            applyFrame(ExplorerWindowGeometry.maximizedFrame(viewport));
-        } else {
-            applyFrame(normal);
-        }
-        applyWindowGeometry();
-        updateMaximizeControl();
-    }
-
     private void localizeStatic() {
         setText("pr-title", t("informationera.rules.window_title"));
         setText("pr-add-label", t("informationera.rules.new"));
@@ -510,11 +524,6 @@ final class PathRulesWindowController {
             min.setAttribute("aria-label", t("informationera.fe.min"));
             min.setAttribute("title", t("informationera.fe.min"));
         }
-        Element max = document.getElementById("pr-max");
-        if (max != null) {
-            max.setAttribute("aria-label", t("informationera.fe.max"));
-            max.setAttribute("title", t("informationera.fe.max"));
-        }
         Element close = document.getElementById("pr-close");
         if (close != null) {
             close.setAttribute("aria-label", t("informationera.fe.close"));
@@ -534,21 +543,6 @@ final class PathRulesWindowController {
         if (window != null) {
             window.setInlineStyleProperty("display", "flex");
         }
-        Element titlebar = document.getElementById("pr-titlebar");
-        if (titlebar != null) {
-            titlebar.addEventListener("mousedown", e -> {
-                if (e instanceof MouseEvent me && me.button == 0) {
-                    if (me.clickCount >= 2) {
-                        toggleMaximize();
-                    } else {
-                        beginDrag(me.clientX, me.clientY);
-                    }
-                }
-            });
-        }
-        bindClick("pr-min", this::toggleMinimize);
-        bindClick("pr-max", this::toggleMaximize);
-        bindClick("pr-close", this::requestClose);
         bindClick("pr-automatic", () -> {
             model.setAutomatic(!model.automatic());
             renderAll();
@@ -568,30 +562,22 @@ final class PathRulesWindowController {
         bindContainerDialog();
         bindConfirmDialog();
 
-        for (Element handle : document.querySelectorAll(".fe-resize")) {
-            String handleName = handle.getAttribute("data-resize");
-            handle.addEventListener("mousedown", e -> {
-                if (e instanceof MouseEvent me && me.button == 0) {
-                    beginResize(handleName, me.clientX, me.clientY);
-                }
-            });
-        }
         Element listResizer = document.getElementById("pr-list-resizer");
         if (listResizer != null) {
             listResizer.addEventListener("mousedown", e -> {
                 if (e instanceof MouseEvent me && me.button == 0) {
-                    beginResize("list", me.clientX, me.clientY);
+                    beginListResize(me.clientX);
                 }
             });
         }
         document.addEventListener("mousemove", e -> {
-            if (e instanceof MouseEvent me && !"none".equals(interaction)) {
-                onInteractionMove(me);
+            if (e instanceof MouseEvent me && "list".equals(interaction)) {
+                applyListResize(me.clientX);
             }
         });
         document.addEventListener("mouseup", e -> {
-            if (e instanceof MouseEvent && !"none".equals(interaction)) {
-                endInteraction();
+            if (e instanceof MouseEvent && "list".equals(interaction)) {
+                interaction = "none";
             }
         });
     }
@@ -659,7 +645,8 @@ final class PathRulesWindowController {
                 confirm.setAttribute("aria-disabled", "true");
                 confirm.getClassList().add("disabled");
                 setStatus(t("informationera.rules.init_saving"), Status.NORMAL);
-                PathRulesController.expectContainer(RuleContainerKey.chip(chip));
+                PathRulesController.expectContainer(PathRulesWindowController.this,
+                        RuleContainerKey.chip(chip));
                 DiskClient.initializePathRuleChip(chip, mode, initUseAutoCategorizationFolder);
             });
         }
@@ -736,7 +723,7 @@ final class PathRulesWindowController {
         boolean first = !initDialogOpen;
         initDialogOpen = true;
         initSaving = false;
-        setInitDialogDisplay(!minimized);
+        setInitDialogDisplay(windowSession == null || !windowSession.isMinimized());
         if (first) {
             selectInitMode(PathRuleSpecial.TAG);
             setInitUseAutoCategorizationFolder(true);
@@ -2336,7 +2323,7 @@ final class PathRulesWindowController {
 
     private void loadContainer(String key) {
         forceNextState = true;
-        PathRulesController.requestContainer(key);
+        PathRulesController.requestContainer(this, key);
         setStatus(t("informationera.rules.container_loading"), Status.NORMAL);
     }
 
@@ -2384,7 +2371,7 @@ final class PathRulesWindowController {
         closeArmed = false;
         setStatus(t("informationera.rules.saving"), Status.NORMAL);
         renderToolbar();
-        PathRulesController.expectContainer(target);
+        PathRulesController.expectContainer(this, target);
         DiskClient.savePathRules(currentSourceKey, target, model.automatic(),
                 model.autoCreateFolders(), targetRevision(target), model.revision(),
                 model.rootDestinationPath(), model.specialEnabled(), model.initMode(),
@@ -2417,7 +2404,7 @@ final class PathRulesWindowController {
             resetBlankDocument();
             return;
         }
-        PathRulesController.requestContainer(currentSourceKey);
+        PathRulesController.requestContainer(this, currentSourceKey);
         setStatus(t("informationera.rules.container_loading"), Status.NORMAL);
     }
 
@@ -2459,6 +2446,9 @@ final class PathRulesWindowController {
     }
 
     private void requestClose() {
+        if (windowSession != null && windowSession.isMinimized()) {
+            DesktopWindowManager.restore(windowSession);
+        }
         if (model.hasDocument() && (model.isDirty() || conflict)) {
             showConfirm(t("informationera.rules.close_confirm_title"),
                     t("informationera.rules.close_confirm_message"),
@@ -2483,212 +2473,24 @@ final class PathRulesWindowController {
 
     // ------------------------------------------------------------ 窗口几何
 
-    private ExplorerWindowGeometry.Frame visibleFrame() {
-        return new ExplorerWindowGeometry.Frame(windowX, windowY, windowWidth, windowHeight);
-    }
-
-    private void applyFrame(ExplorerWindowGeometry.Frame frame) {
-        windowX = frame.x();
-        windowY = frame.y();
-        windowWidth = frame.width();
-        windowHeight = frame.height();
-    }
-
-    private void applyWindowGeometry() {
-        if (window == null) {
-            return;
-        }
-        window.setInlineStyleProperty("left", px(windowX));
-        window.setInlineStyleProperty("top", px(windowY));
-        window.setInlineStyleProperty("width", px(windowWidth));
-        window.setInlineStyleProperty("height", px(windowHeight));
-    }
-
-    private void applyPaneWidths() {
-        Element list = document.getElementById("pr-list-pane");
-        if (list != null) {
-            list.setInlineStyleProperty("width", px(listWidth));
-        }
-    }
-
-    void adaptToViewport() {
-        if (document == null || window == null) {
-            return;
-        }
-        if (minimized) {
-            return;
-        }
-        applyFrame(mode.adapt(visibleFrame(), document.getViewportSize()));
-        applyWindowGeometry();
-    }
-
-    void minimize() {
-        minimized = true;
-        if (window != null) {
-            window.setInlineStyleProperty("display", "none");
-        }
-        // 初始化弹窗是 top layer 的独立元素，不属于 pr-window；窗口最小化时也要一起收起。
-        setInitDialogDisplay(false);
-    }
-
-    private void toggleMinimize() {
-        minimize();
-    }
-
-    private void toggleMaximize() {
-        Size viewport = document.getViewportSize();
-        if (mode.isMaximized()) {
-            applyFrame(mode.unmaximize(visibleFrame(), viewport));
-        } else {
-            applyFrame(mode.maximize(visibleFrame(), viewport));
-        }
-        applyWindowGeometry();
-        updateMaximizeControl();
-        ExplorerWindowState.remember(ExplorerWindowState.RULES,
-                mode.normalFrame(visibleFrame()), mode.isMaximized());
-    }
-
-    private void updateMaximizeControl() {
-        Element max = document.getElementById("pr-max");
-        if (max == null) {
-            return;
-        }
-        String label = mode.isMaximized() ? t("informationera.fe.restore") : t("informationera.fe.max");
-        max.setAttribute("aria-label", label);
-        max.setAttribute("title", label);
-    }
-
-    private void beginDrag(double mouseX, double mouseY) {
-        interaction = "drag";
-        interactionMoved = false;
+    /** 规则列表与右侧编辑区之间的分隔条；窗口本体拖动/缩放由 DesktopWindow 统一处理。 */
+    private void beginListResize(double mouseX) {
+        interaction = "list";
         startMouseX = mouseX;
-        startMouseY = mouseY;
-        startWinX = windowX;
-        startWinY = windowY;
-    }
-
-    private void beginResize(String handle, double mouseX, double mouseY) {
-        interaction = "resize";
-        interactionMoved = false;
-        resizeHandle = handle == null ? "" : handle;
-        startMouseX = mouseX;
-        startMouseY = mouseY;
-        startWinX = windowX;
-        startWinY = windowY;
-        startWinW = windowWidth;
-        startWinH = windowHeight;
         listStartWidth = listWidth;
     }
 
-    private void onInteractionMove(MouseEvent me) {
-        switch (interaction) {
-            case "drag" -> {
-                if (mode.isMaximized()) {
-                    double movedX = me.clientX - startMouseX;
-                    double movedY = me.clientY - startMouseY;
-                    if (movedX * movedX + movedY * movedY <= 9) {
-                        return;
-                    }
-                    Size viewport = document.getViewportSize();
-                    ExplorerWindowGeometry.Frame normal = mode.unmaximize(visibleFrame(), viewport);
-                    double viewportWidth = Math.max(1, viewport.width());
-                    double anchorX = me.clientX - (me.clientX / viewportWidth) * normal.width();
-                    double anchorY = Math.max(0, me.clientY - TITLEBAR_HEIGHT / 2);
-                    applyFrame(ExplorerWindowGeometry.fit(new ExplorerWindowGeometry.Frame(
-                            anchorX, anchorY, normal.width(), normal.height()), viewport));
-                    applyWindowGeometry();
-                    updateMaximizeControl();
-                    interactionMoved = true;
-                    startMouseX = me.clientX;
-                    startMouseY = me.clientY;
-                    startWinX = windowX;
-                    startWinY = windowY;
-                    return;
-                }
-                applyFrame(ExplorerWindowGeometry.fit(new ExplorerWindowGeometry.Frame(
-                        startWinX + (me.clientX - startMouseX), startWinY + (me.clientY - startMouseY),
-                        windowWidth, windowHeight), document.getViewportSize()));
-                applyWindowGeometry();
-                interactionMoved = true;
-            }
-            case "resize" -> applyResize(me.clientX, me.clientY);
-            default -> {
-            }
-        }
+    private void applyListResize(double mouseX) {
+        double max = document == null ? 560 : Math.max(260, document.getViewportSize().width() - 320);
+        listWidth = Math.max(260, Math.min(560, Math.min(max, listStartWidth + mouseX - startMouseX)));
+        applyPaneWidths();
     }
 
-    private void applyResize(double mouseX, double mouseY) {
-        double dx = mouseX - startMouseX;
-        double dy = mouseY - startMouseY;
-        if ("list".equals(resizeHandle)) {
-            listWidth = Math.max(260, Math.min(560, listStartWidth + dx));
-            applyPaneWidths();
-            return;
+    private void applyPaneWidths() {
+        Element list = document == null ? null : document.getElementById("pr-list-pane");
+        if (list != null) {
+            list.setInlineStyleProperty("width", px(listWidth));
         }
-        double x = startWinX;
-        double y = startWinY;
-        double w = startWinW;
-        double h = startWinH;
-        switch (resizeHandle) {
-            case "e" -> w = startWinW + dx;
-            case "s" -> h = startWinH + dy;
-            case "w" -> w = startWinW - dx;
-            case "n" -> h = startWinH - dy;
-            case "ne" -> {
-                h = startWinH - dy;
-                w = startWinW + dx;
-            }
-            case "nw" -> {
-                w = startWinW - dx;
-                h = startWinH - dy;
-            }
-            case "se" -> {
-                w = startWinW + dx;
-                h = startWinH + dy;
-            }
-            case "sw" -> {
-                w = startWinW - dx;
-                h = startWinH + dy;
-            }
-            default -> {
-            }
-        }
-        Size viewport = document.getViewportSize();
-        boolean west = hasWest(resizeHandle);
-        boolean north = hasNorth(resizeHandle);
-        double rightEdge = startWinX + startWinW;
-        double bottomEdge = startWinY + startWinH;
-        double maxWidth = west ? rightEdge : viewport.width() - startWinX;
-        double maxHeight = north ? bottomEdge : viewport.height() - startWinY;
-        double minWidth = Math.min(ExplorerWindowGeometry.minWidth(viewport), Math.max(1, maxWidth));
-        double minHeight = Math.min(ExplorerWindowGeometry.minHeight(viewport), Math.max(1, maxHeight));
-        w = Math.max(minWidth, Math.min(w, Math.max(minWidth, maxWidth)));
-        h = Math.max(minHeight, Math.min(h, Math.max(minHeight, maxHeight)));
-        x = west ? rightEdge - w : startWinX;
-        y = north ? bottomEdge - h : startWinY;
-        applyFrame(ExplorerWindowGeometry.fit(new ExplorerWindowGeometry.Frame(x, y, w, h), viewport));
-        applyWindowGeometry();
-        interactionMoved = true;
-    }
-
-    private void endInteraction() {
-        if (interactionMoved) {
-            if ("drag".equals(interaction) || "resize".equals(interaction)) {
-                ExplorerWindowState.remember(ExplorerWindowState.RULES,
-                        mode.normalFrame(visibleFrame()), mode.isMaximized());
-            }
-        }
-        interaction = "none";
-        resizeHandle = "";
-        interactionMoved = false;
-    }
-
-    private static boolean hasWest(String handle) {
-        return handle != null && ("w".equals(handle) || "nw".equals(handle) || "sw".equals(handle));
-    }
-
-    private static boolean hasNorth(String handle) {
-        return handle != null && ("n".equals(handle) || "ne".equals(handle) || "nw".equals(handle));
     }
 
     // ------------------------------------------------------------ 工具

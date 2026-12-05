@@ -1,5 +1,11 @@
 .sh-body {
+    margin: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
     pointer-events: none;
+    user-select: none;
+    transform: translateZ(650px);
 }
 
 .sh-window {
@@ -23,6 +29,7 @@
     height: 40px;
     flex: 0 0 40px;
     padding: 0 8px 0 10px;
+    cursor: move;
 }
 
 .sh-titleblock {

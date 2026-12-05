@@ -5,7 +5,6 @@ import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.element.Select;
 import com.sighs.apricityui.event.Event;
 import com.sighs.apricityui.event.KeyEvent;
-import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
 import net.minecraft.client.Minecraft;
@@ -26,9 +25,6 @@ import java.util.Locale;
 public final class SettingsWindowController {
 
     private static final String TEMPLATE = "screens/settings.html";
-    private static final double MAX_WIDTH = 680.0;
-    private static final double MAX_HEIGHT = 600.0;
-    private static final double MIN_MARGIN = 12.0;
     /** 低于该窗口宽度时把控件移到说明下方，避免固定宽度控件和换行文字互相挤压。 */
     private static final double NARROW_WIDTH = 560.0;
 
@@ -46,24 +42,15 @@ public final class SettingsWindowController {
     private static Element content;
     private static Element status;
     private static SettingsDraft draft;
+    private static DesktopWindow windowSession;
     private static int languageVersion = -1;
-    private static double viewportWidth;
-    private static double viewportHeight;
-    private static double windowX;
-    private static double windowY;
-    private static double windowWidth;
-    private static double windowHeight;
-    private static boolean dragging;
-    private static double dragStartX;
-    private static double dragStartY;
-    private static double dragWindowX;
-    private static double dragWindowY;
 
     private SettingsWindowController() {
     }
 
     public static void open() {
         if (document != null) {
+            DesktopWindowManager.restore(windowSession);
             return;
         }
         document = ApricityUI.createDocument(TEMPLATE);
@@ -77,23 +64,55 @@ public final class SettingsWindowController {
         status = document.getElementById("st-status");
         draft = SettingsDraft.from(ExplorerPreferences.clientSettings());
         languageVersion = ExplorerKeywordIndex.languageVersion();
-        initGeometry();
+        windowSession = new DesktopWindow(DesktopWindowKind.SETTINGS, new DesktopWindow.Delegate() {
+            @Override
+            public String taskbarTitle() {
+                return t("informationera.settings.title");
+            }
+
+            @Override
+            public void onGeometryChanged() {
+                applyNarrowLayout();
+            }
+
+            @Override
+            public void onCloseRequested(DesktopWindow ignored) {
+                close();
+            }
+
+            @Override
+            public void onClosed(DesktopWindow ignored) {
+                resetFields();
+            }
+        });
+        windowSession.mount(document, window, document.getElementById("st-titlebar"),
+                document.getElementById("st-min"), document.getElementById("st-max"),
+                document.getElementById("st-close"));
+        DesktopWindowManager.register(windowSession);
         bind();
         renderStatic();
         renderContent();
     }
 
     public static void close() {
-        if (document == null) {
+        DesktopWindow session = windowSession;
+        if (session != null) {
+            session.closeNow();
             return;
         }
-        document.remove();
+        if (document != null) {
+            document.remove();
+        }
+        resetFields();
+    }
+
+    private static void resetFields() {
         document = null;
         window = null;
         content = null;
         status = null;
         draft = null;
-        dragging = false;
+        windowSession = null;
     }
 
     public static boolean isOpen() {
@@ -117,10 +136,6 @@ public final class SettingsWindowController {
             languageVersion = version;
             renderStatic();
             renderContent();
-        }
-        var viewport = document.getViewportSize();
-        if (viewport.width() != viewportWidth || viewport.height() != viewportHeight) {
-            fitToViewport();
         }
     }
 
@@ -279,39 +294,6 @@ public final class SettingsWindowController {
     // ------------------------------------------------------------ 交互
 
     private static void bind() {
-        Element titlebar = document.getElementById("st-titlebar");
-        if (titlebar != null) {
-            titlebar.addEventListener("mousedown", e -> {
-                if (!(e instanceof MouseEvent me) || me.button != 0) {
-                    return;
-                }
-                Element target = me.target instanceof Element element ? element : null;
-                if (target != null && target.closest(".fe-window-btn") != null) {
-                    return;
-                }
-                dragging = true;
-                dragStartX = me.clientX;
-                dragStartY = me.clientY;
-                dragWindowX = windowX;
-                dragWindowY = windowY;
-            });
-        }
-        document.addEventListener("mousemove", e -> {
-            if (!(e instanceof MouseEvent me) || !dragging) {
-                return;
-            }
-            windowX = clamp(dragWindowX + me.clientX - dragStartX, 0,
-                    Math.max(0, viewportWidth - windowWidth));
-            windowY = clamp(dragWindowY + me.clientY - dragStartY, 0,
-                    Math.max(0, viewportHeight - windowHeight));
-            applyGeometry();
-        });
-        document.addEventListener("mouseup", e -> {
-            if (e instanceof MouseEvent) {
-                dragging = false;
-            }
-        });
-        bindClick("st-close", SettingsWindowController::close);
         bindClick("st-cancel", SettingsWindowController::close);
         bindClick("st-save", SettingsWindowController::save);
         bindClick("st-reset", SettingsWindowController::restoreDefaults);
@@ -463,45 +445,11 @@ public final class SettingsWindowController {
 
     // ------------------------------------------------------------ 几何
 
-    private static void initGeometry() {
-        var viewport = document.getViewportSize();
-        viewportWidth = viewport.width();
-        viewportHeight = viewport.height();
-        windowWidth = fitWindowWidth(viewportWidth);
-        windowHeight = fitWindowHeight(viewportHeight);
-        windowX = Math.max(0, (viewportWidth - windowWidth) / 2);
-        windowY = Math.max(0, (viewportHeight - windowHeight) / 2);
-        applyGeometry();
-    }
-
-    private static void fitToViewport() {
-        var viewport = document.getViewportSize();
-        viewportWidth = viewport.width();
-        viewportHeight = viewport.height();
-        windowWidth = fitWindowWidth(viewportWidth);
-        windowHeight = fitWindowHeight(viewportHeight);
-        windowX = clamp(windowX, 0, Math.max(0, viewportWidth - windowWidth));
-        windowY = clamp(windowY, 0, Math.max(0, viewportHeight - windowHeight));
-        applyGeometry();
-    }
-
-    private static double fitWindowWidth(double viewportWidth) {
-        return Math.max(1, Math.min(MAX_WIDTH, viewportWidth - MIN_MARGIN * 2));
-    }
-
-    private static double fitWindowHeight(double viewportHeight) {
-        return Math.max(1, Math.min(MAX_HEIGHT, viewportHeight - MIN_MARGIN * 2));
-    }
-
-    private static void applyGeometry() {
-        if (window == null) {
+    private static void applyNarrowLayout() {
+        if (window == null || windowSession == null) {
             return;
         }
-        window.setInlineStyleProperty("left", FileExplorerController.px(windowX));
-        window.setInlineStyleProperty("top", FileExplorerController.px(windowY));
-        window.setInlineStyleProperty("width", FileExplorerController.px(windowWidth));
-        window.setInlineStyleProperty("height", FileExplorerController.px(windowHeight));
-        if (windowWidth < NARROW_WIDTH) {
+        if (windowSession.frame().width() < NARROW_WIDTH) {
             window.getClassList().add("st-narrow");
         } else {
             window.getClassList().remove("st-narrow");
@@ -533,9 +481,5 @@ public final class SettingsWindowController {
         }
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\"", "&quot;");
-    }
-
-    private static double clamp(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
     }
 }

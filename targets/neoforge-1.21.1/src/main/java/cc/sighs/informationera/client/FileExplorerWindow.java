@@ -5,7 +5,6 @@ import cc.sighs.informationera.net.DiskStateHandler;
 import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
-import com.sighs.apricityui.init.Window;
 import com.sighs.apricityui.layout.Position;
 import com.sighs.apricityui.render.DocumentLayerOrder;
 import com.sighs.apricityui.render.Operation;
@@ -33,19 +32,7 @@ public final class FileExplorerWindow {
     private static final List<FileExplorerController> windows = new ArrayList<>();
     private static final Set<String> cutIds = new HashSet<>();
     private static VirtualFileSystem fs;
-    /**
-     * 每个资源管理器窗口对应的 Document 层叠下限。
-     *
-     * <p>AUI 用 body 的 {@code translateZ} 决定 Document 之间的前后顺序（z-index 跨不了
-     * Document），资源管理器窗口必须浮在普通 HUD/Overlay 之上，本体样式里也写了同样的值。
-     * 这里从一个 ≥50 的基数开始自增，避免聚焦时反而把窗口降下去。
-     */
-    private static final int BASE_Z = 50;
-    private static int zCounter = BASE_Z;
     private static FileExplorerController focusedController;
-
-    /** AUI 的 resize 监听只挂一次；视口变化后统一让所有窗口重新贴合。 */
-    private static boolean viewportHookInstalled;
 
     /**
      * 最近一次被玩家主动调整几何（拖动/缩放/最大化/从最大化拖出）的窗口。
@@ -89,7 +76,6 @@ public final class FileExplorerWindow {
         if (fs == null) {
             fs = VirtualFileSystem.create();
         }
-        installViewportHook();
         Document document = ApricityUI.createDocument(TEMPLATE);
         if (document == null) {
             return;
@@ -156,51 +142,42 @@ public final class FileExplorerWindow {
         }
     }
 
-    /**
-     * 视口变化钩子：AUI 在游戏窗口尺寸/宽高比、分辨率、GUI 缩放或页面缩放变化后，
-     * 会给全局 {@code Window} 派发 resize 事件。只挂一次，之后统一让所有窗口重新贴合。
-     */
-    private static void installViewportHook() {
-        if (viewportHookInstalled) {
-            return;
-        }
-        viewportHookInstalled = true;
-        Window.window.addEventListener("resize", event -> {
-            for (FileExplorerController controller : new ArrayList<>(windows)) {
-                controller.adaptToViewport();
-            }
-        });
-    }
-
-    /** 聚焦窗口：置前（提高 body translateZ）并设为活跃，不改变窗口列表顺序。 */
+    /** 聚焦窗口：交给统一窗口服务处理 z 顺序与焦点回调。 */
     public static void focus(FileExplorerController controller) {
         if (controller == null || !windows.contains(controller)) {
             return;
         }
-        setZ(controller, ++zCounter);
+        DesktopWindowManager.focus(controller.windowSession());
         focusedController = controller;
+        FileExplorerController.setActive(controller);
+        DiskClient.setFocusedFolder(controller.currentKey());
+    }
+
+    static void setFocusedController(FileExplorerController controller) {
+        focusedController = controller;
+    }
+
+    static void setActiveController(FileExplorerController controller) {
         FileExplorerController.setActive(controller);
     }
 
-    /**
-     * 设置窗口的 Document 层叠值。
-     *
-     * <p>传入值会被夹到 {@link #BASE_Z} 以上：资源管理器窗口不允许掉到 50 以下，
-     * 否则会被其它 Overlay 盖住。
-     */
-    private static void setZ(FileExplorerController controller, int z) {
-        Document document = controller.document();
-        if (document == null || document.body == null) {
-            return;
-        }
-        int value = Math.max(BASE_Z, z) + 500;
-        document.body.setInlineStyleProperty("transform", "translateZ(" + value + "px)");
-    }
-
-    /** 当前聚焦的窗口，无窗口返回 null。 */
+    /** 当前聚焦的资源管理器窗口；焦点在其它窗口时退回最近一个可见窗口。 */
     public static FileExplorerController focused() {
+        DesktopWindow focusedWindow = DesktopWindowManager.focused(DesktopWindowKind.EXPLORER);
+        if (focusedWindow != null) {
+            for (FileExplorerController controller : windows) {
+                if (controller.windowSession() == focusedWindow) {
+                    return controller;
+                }
+            }
+        }
         if (focusedController != null && windows.contains(focusedController)) {
             return focusedController;
+        }
+        for (int i = windows.size() - 1; i >= 0; i--) {
+            if (!windows.get(i).isMinimized()) {
+                return windows.get(i);
+            }
         }
         return windows.isEmpty() ? null : windows.get(windows.size() - 1);
     }
@@ -269,57 +246,6 @@ public final class FileExplorerWindow {
         }
     }
 
-    /** 渲染任务栏缩略图预览到 trigger document 的预览容器。 */
-    public static void renderTaskbarPreview(Element container, Document triggerDoc) {
-        if (container == null) {
-            return;
-        }
-        StringBuilder sb = new StringBuilder();
-        if (windows.isEmpty()) {
-            container.setInnerHTML("");
-            return;
-        }
-        sb.append("<div class=\"fe-taskbar-preview-list\">");
-        // 最近使用在前。
-        for (int i = windows.size() - 1; i >= 0; i--) {
-            FileExplorerController controller = windows.get(i);
-            sb.append("<div class=\"fe-taskbar-preview-item list-group-item\" data-window=\"").append(i).append("\">");
-            sb.append("<div class=\"fe-taskbar-preview-title\">")
-              .append(FileExplorerController.escape(controller.currentFolderName())).append("</div>");
-            sb.append("<div class=\"fe-taskbar-preview-path\">")
-              .append(FileExplorerController.escape(controller.currentKey())).append("</div>");
-            sb.append("<span class=\"fe-taskbar-preview-close\">×</span>");
-            sb.append("</div>");
-        }
-        sb.append("</div>");
-        container.setInnerHTML(sb.toString());
-
-        for (Element item : container.querySelectorAll(".fe-taskbar-preview-item")) {
-            String idxStr = item.getAttribute("data-window");
-            int idx = idxStr == null ? -1 : Integer.parseInt(idxStr);
-            Element close = item.querySelector(".fe-taskbar-preview-close");
-            if (close != null) {
-                close.addEventListener("click", e -> {
-                    e.stopPropagation();
-                    if (idx >= 0 && idx < windows.size()) {
-                        windows.get(idx).closeWindow();
-                    }
-                    renderTaskbarPreview(container, triggerDoc);
-                });
-            }
-            item.addEventListener("click", e -> {
-                if (idx >= 0 && idx < windows.size()) {
-                    FileExplorerController controller = windows.get(idx);
-                    if (controller.isMinimized()) {
-                        controller.toggleMinimizeForTaskbar();
-                    }
-                    focus(controller);
-                    FileExplorerTrigger.hidePreview();
-                }
-            });
-        }
-    }
-
     /** 登记“最后被玩家调整几何”的窗口；之后只有它能改写窗口持久化。 */
     static void markGeometryOwner(FileExplorerController controller) {
         geometryOwner.mark(controller);
@@ -337,9 +263,6 @@ public final class FileExplorerWindow {
             cancelDrag();
         }
         DiskClient.setAnyWindowOpen(!windows.isEmpty());
-        if (!windows.isEmpty()) {
-            focus(windows.get(windows.size() - 1));
-        }
     }
 
     /**
@@ -644,7 +567,6 @@ public final class FileExplorerWindow {
         if (fs == null) {
             fs = VirtualFileSystem.create();
         }
-        installViewportHook();
         Document document = ApricityUI.createDocument(TEMPLATE);
         if (document == null) {
             return;
