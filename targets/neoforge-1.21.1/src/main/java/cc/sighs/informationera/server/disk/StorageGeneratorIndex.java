@@ -42,11 +42,16 @@ public final class StorageGeneratorIndex extends SavedData {
     private static final String TAG_TOPOLOGIES = "Topologies";
     private static final String TAG_NODES = "Nodes";
     private static final String TAG_INVENTORIES = "Inventories";
+    private static final String TAG_CHUNK_LOADS = "ChunkLoads";
+    private static final String TAG_REVISION = "Revision";
+    private static final String TAG_SELECTION = "Selection";
 
     private final Map<UUID, Entry> byGenerator = new LinkedHashMap<>();
     private final Map<String, UUID> byController = new LinkedHashMap<>();
     private final Map<String, UUID> byPosition = new LinkedHashMap<>();
     private final Map<UUID, GeneratorTopology.Baseline> baselines = new LinkedHashMap<>();
+    private final Map<UUID, Set<Long>> chunkSelections = new LinkedHashMap<>();
+    private final Map<UUID, Integer> chunkRevisions = new LinkedHashMap<>();
 
     public static StorageGeneratorIndex get(MinecraftServer server) {
         if (server == null) {
@@ -167,6 +172,60 @@ public final class StorageGeneratorIndex extends SavedData {
         setDirty();
     }
 
+    /** 已保存的附加强加载区块；没有记录时返回空集合。 */
+    public Set<Long> chunkSelection(UUID generatorId) {
+        if (generatorId == null) {
+            return Set.of();
+        }
+        Set<Long> selection = chunkSelections.get(generatorId);
+        return selection == null ? Set.of() : Set.copyOf(selection);
+    }
+
+    /** 附加区块配置的 revision；没有记录时为 0。 */
+    public int chunkRevision(UUID generatorId) {
+        if (generatorId == null) {
+            return 0;
+        }
+        Integer revision = chunkRevisions.get(generatorId);
+        return revision == null ? 0 : revision;
+    }
+
+    /**
+     * 原子写入一台发生器的附加区块选择与 revision。
+     *
+     * <p>只接受索引中已登记的发生器；不会为未知 UUID 创建记录。调用方必须先完成
+     * 所有者、运行态、revision 与连通性校验。
+     */
+    public boolean setChunkState(UUID generatorId, int revision, Set<Long> selection) {
+        if (generatorId == null || !byGenerator.containsKey(generatorId)) {
+            return false;
+        }
+        int safeRevision = Math.max(0, revision);
+        Set<Long> safeSelection = selection == null ? Set.of() : Set.copyOf(selection);
+        Set<Long> existing = chunkSelections.get(generatorId);
+        Integer existingRevision = chunkRevisions.get(generatorId);
+        if ((existingRevision == null ? 0 : existingRevision) == safeRevision
+                && (existing == null ? Set.of() : existing).equals(safeSelection)) {
+            return false;
+        }
+        chunkRevisions.put(generatorId, safeRevision);
+        chunkSelections.put(generatorId, safeSelection);
+        setDirty();
+        return true;
+    }
+
+    /** 删除附加区块记录；方块拆除或记录损坏时调用。 */
+    public void clearChunkState(UUID generatorId) {
+        if (generatorId == null) {
+            return;
+        }
+        boolean changed = chunkSelections.remove(generatorId) != null;
+        changed |= chunkRevisions.remove(generatorId) != null;
+        if (changed) {
+            setDirty();
+        }
+    }
+
     /** 该位置是否已被另一台发生器的已证明拓扑覆盖。 */
     public boolean anchorCoveredByOther(String dimension, BlockPos anchor, UUID self) {
         if (dimension == null || anchor == null) {
@@ -258,6 +317,8 @@ public final class StorageGeneratorIndex extends SavedData {
         byController.remove(entry.controllerKey(), generatorId);
         byPosition.remove(entry.positionKey(), generatorId);
         baselines.remove(generatorId);
+        chunkSelections.remove(generatorId);
+        chunkRevisions.remove(generatorId);
         setDirty();
         return true;
     }
@@ -302,6 +363,30 @@ public final class StorageGeneratorIndex extends SavedData {
             topologies.add(encoded);
         }
         tag.put(TAG_TOPOLOGIES, topologies);
+        ListTag chunkLoads = new ListTag();
+        for (Map.Entry<UUID, Integer> entry : chunkRevisions.entrySet()) {
+            UUID generatorId = entry.getKey();
+            if (generatorId == null || !byGenerator.containsKey(generatorId)) {
+                continue;
+            }
+            CompoundTag encoded = new CompoundTag();
+            encoded.putUUID(TAG_GENERATOR, generatorId);
+            encoded.putInt(TAG_REVISION, Math.max(0, entry.getValue() == null ? 0 : entry.getValue()));
+            encoded.putLongArray(TAG_SELECTION,
+                    toArray(chunkSelections.getOrDefault(generatorId, Set.of())));
+            chunkLoads.add(encoded);
+        }
+        for (Map.Entry<UUID, Set<Long>> entry : chunkSelections.entrySet()) {
+            if (chunkRevisions.containsKey(entry.getKey()) || !byGenerator.containsKey(entry.getKey())) {
+                continue;
+            }
+            CompoundTag encoded = new CompoundTag();
+            encoded.putUUID(TAG_GENERATOR, entry.getKey());
+            encoded.putInt(TAG_REVISION, 0);
+            encoded.putLongArray(TAG_SELECTION, toArray(entry.getValue()));
+            chunkLoads.add(encoded);
+        }
+        tag.put(TAG_CHUNK_LOADS, chunkLoads);
     }
 
     private static long[] toArray(Set<Long> values) {
@@ -368,6 +453,21 @@ public final class StorageGeneratorIndex extends SavedData {
             index.baselines.put(encoded.getUUID(TAG_GENERATOR),
                     new GeneratorTopology.Baseline(longSet(encoded.getLongArray(TAG_NODES)),
                             longSet(encoded.getLongArray(TAG_INVENTORIES))));
+        }
+        ListTag chunkLoads = tag.getList(TAG_CHUNK_LOADS, Tag.TAG_COMPOUND);
+        for (int i = 0; i < chunkLoads.size(); i++) {
+            CompoundTag encoded = chunkLoads.getCompound(i);
+            if (!encoded.hasUUID(TAG_GENERATOR)) {
+                continue;
+            }
+            UUID generatorId = encoded.getUUID(TAG_GENERATOR);
+            if (!index.byGenerator.containsKey(generatorId)) {
+                continue;
+            }
+            int revision = Math.max(0, encoded.getInt(TAG_REVISION));
+            Set<Long> selection = longSet(encoded.getLongArray(TAG_SELECTION));
+            index.chunkRevisions.put(generatorId, revision);
+            index.chunkSelections.put(generatorId, selection);
         }
         return index;
     }

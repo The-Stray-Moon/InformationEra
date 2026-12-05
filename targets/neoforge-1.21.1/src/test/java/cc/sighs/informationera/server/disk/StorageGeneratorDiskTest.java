@@ -158,6 +158,35 @@ class StorageGeneratorDiskTest {
     }
 
     @Test
+    void chunkSelectionAndRevisionSurviveNbtRoundTrip() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        assertTrue(index.claim(entry(GENERATOR_A, GENERATOR_POS), entry -> true));
+        Set<Long> selection = Set.of(GeneratorChunkPlan.chunkKey(1, 0),
+                GeneratorChunkPlan.chunkKey(2, 0));
+        assertTrue(index.setChunkState(GENERATOR_A, 4, selection));
+        assertEquals(4, index.chunkRevision(GENERATOR_A));
+        assertEquals(selection, index.chunkSelection(GENERATOR_A));
+
+        StorageGeneratorIndex loaded = StorageGeneratorIndex.read(index.writeTag());
+        assertEquals(4, loaded.chunkRevision(GENERATOR_A));
+        assertEquals(selection, loaded.chunkSelection(GENERATOR_A));
+        assertEquals(Set.of(), loaded.chunkSelection(GENERATOR_B));
+        assertEquals(0, loaded.chunkRevision(GENERATOR_B));
+
+        assertTrue(loaded.release(GENERATOR_A));
+        assertEquals(Set.of(), loaded.chunkSelection(GENERATOR_A));
+        assertEquals(0, loaded.chunkRevision(GENERATOR_A));
+    }
+
+    @Test
+    void chunkStateRequiresAKnownGenerator() {
+        StorageGeneratorIndex index = new StorageGeneratorIndex();
+        assertFalse(index.setChunkState(GENERATOR_A, 1, Set.of()));
+        assertEquals(0, index.chunkRevision(GENERATOR_A));
+        assertEquals(Set.of(), index.chunkSelection(GENERATOR_A));
+    }
+
+    @Test
     void generatorOrderIsStableForDuplicateNetworkResolution() {
         StorageGeneratorIndex index = new StorageGeneratorIndex();
         assertTrue(index.claim(entry(GENERATOR_A, GENERATOR_POS), entry -> true));

@@ -168,13 +168,22 @@ public final class StorageGeneratorDisks {
         return true;
     }
 
-    /** 方块被拆除或替换时释放票据与索引，不触碰任何真实库存或布局。 */
+    /** 方块被拆除或替换时释放自身/附加票据与索引，不触碰任何真实库存或布局。 */
     public static void release(ServerLevel level, BlockPos pos) {
         if (level == null || pos == null) {
             return;
         }
-        StorageGeneratorTickets.release(level, pos);
         StorageGeneratorIndex index = StorageGeneratorIndex.get(level.getServer());
+        StorageGeneratorIndex.Entry entry = index == null ? null
+                : index.findByPosition(level.dimension().location().toString(), pos);
+        LinkedHashSet<Long> merged = new LinkedHashSet<>();
+        if (entry != null) {
+            merged.addAll(index.chunkSelection(entry.generatorId()));
+        }
+        if (level.getBlockEntity(pos) instanceof StorageGeneratorBlockEntity generator) {
+            merged.addAll(generator.chunkSelection());
+        }
+        StorageGeneratorTickets.releaseAll(level, pos, merged);
         if (index != null) {
             index.releaseAt(level.dimension().location().toString(), pos);
         }
@@ -204,22 +213,27 @@ public final class StorageGeneratorDisks {
                     continue;
                 }
                 if (!level.isLoaded(entry.pos())) {
+                    // 强制区块不保证在当前 tick 立即加载；保留索引，等方块实体 onLoad
+                    // 安排下一次服务端 tick 恢复票据，不能因为异步加载而误删记录。
                     StorageGeneratorTickets.force(level, entry.pos());
+                    continue;
                 }
-                if (!level.isLoaded(entry.pos())
-                        || !level.getBlockState(entry.pos()).is(ModBlocks.STORAGE_GENERATOR.get())) {
-                    StorageGeneratorTickets.release(level, entry.pos());
+                if (!level.getBlockState(entry.pos()).is(ModBlocks.STORAGE_GENERATOR.get())) {
+                    StorageGeneratorTickets.releaseAll(level, entry.pos(),
+                            index.chunkSelection(entry.generatorId()));
                     index.release(entry.generatorId());
                     continue;
                 }
                 BlockEntity blockEntity = level.getBlockEntity(entry.pos());
                 if (!(blockEntity instanceof StorageGeneratorBlockEntity generator)) {
-                    StorageGeneratorTickets.release(level, entry.pos());
+                    StorageGeneratorTickets.releaseAll(level, entry.pos(),
+                            index.chunkSelection(entry.generatorId()));
                     index.release(entry.generatorId());
                     continue;
                 }
                 if (generator.generatorId() == null || generator.ownerId() == null) {
-                    StorageGeneratorTickets.release(level, entry.pos());
+                    StorageGeneratorTickets.releaseAll(level, entry.pos(),
+                            index.chunkSelection(entry.generatorId()));
                     index.release(entry.generatorId());
                     continue;
                 }
@@ -229,10 +243,14 @@ public final class StorageGeneratorDisks {
                 boolean rsAnchor = QuantityControllers.isControllerBlock(anchorState);
                 if (!ssAnchor && !tomAnchor && !rsAnchor) {
                     if (!allModsAvailable) {
-                        // 缺失模组的锚点方块不可见，保守保留索引与票据。
+                        // 缺失模组的锚点方块不可见：保留索引与布局，但撤销附加强加载，
+                        // 只留下发生器自身区块。
+                        StorageGeneratorTickets.revokeExtras(level, entry.pos(),
+                                index.chunkSelection(entry.generatorId()));
                         continue;
                     }
-                    StorageGeneratorTickets.release(level, entry.pos());
+                    StorageGeneratorTickets.releaseAll(level, entry.pos(),
+                            index.chunkSelection(entry.generatorId()));
                     index.release(entry.generatorId());
                     generator.setReady(false);
                     continue;
@@ -246,15 +264,41 @@ public final class StorageGeneratorDisks {
                         level.dimension().location().toString(),
                         generator.getBlockPos(), generator.controllerPos());
                 if (!entry.sameMachine(actual)) {
+                    StorageGeneratorTickets.releaseAll(level, entry.pos(),
+                            index.chunkSelection(entry.generatorId()));
                     index.release(entry.generatorId());
                     generator.reconcile();
                     continue;
                 }
                 generator.reconcile();
+                StorageGeneratorPanel.restore(level, entry, index);
             } catch (RuntimeException | LinkageError failure) {
                 // 单条损坏记录只跳过自己；下一次启动或方块实体加载会继续校对。
             }
         }
+    }
+
+    /**
+     * 方块实体加载后的延迟恢复：此时强制区块票据已有至少一个 tick 生效，
+     * 再同步索引/方块实体状态并校验网络，避免在区块尚未加载时误撤销附加票据。
+     */
+    public static void restorePanel(ServerLevel level, BlockPos pos) {
+        if (level == null || pos == null || !level.isLoaded(pos)) {
+            return;
+        }
+        StorageGeneratorIndex index = StorageGeneratorIndex.get(level.getServer());
+        if (index == null) {
+            return;
+        }
+        StorageGeneratorIndex.Entry entry =
+                index.findByPosition(level.dimension().location().toString(), pos);
+        if (entry == null) {
+            return;
+        }
+        if (level.getBlockEntity(pos) instanceof StorageGeneratorBlockEntity generator) {
+            generator.reconcile();
+        }
+        StorageGeneratorPanel.restore(level, entry, index);
     }
 
     // ---------------------------------------------------------------- 磁盘列表
@@ -357,10 +401,10 @@ public final class StorageGeneratorDisks {
 
     // ---------------------------------------------------------------- 内部
 
-    private record Live(ServerLevel level, StorageGeneratorBlockEntity generator) {
+    record Live(ServerLevel level, StorageGeneratorBlockEntity generator) {
     }
 
-    private record Network(IItemHandler handler, GeneratorTopology.Scan scan, boolean tom,
+    record Network(IItemHandler handler, GeneratorTopology.Scan scan, boolean tom,
                            boolean quantity) {
     }
 
@@ -382,7 +426,7 @@ public final class StorageGeneratorDisks {
     /**
      * 重新解析并以基线/边界/重复挂载规则证明网络；成功时可能更新基线。
      */
-    private static Network provenNetwork(ServerPlayer player, StorageGeneratorIndex.Entry entry,
+    static Network provenNetwork(ServerPlayer player, StorageGeneratorIndex.Entry entry,
                                          StorageGeneratorIndex index) {
         Live live = liveGenerator(player, entry);
         if (live == null) {
@@ -418,7 +462,7 @@ public final class StorageGeneratorDisks {
      * 所以比较另一台早期发生器的当前网络身份即可判定“同一网络”；无法解析的另一台只会在
      * 它自己解析时被更早的记录拒绝，不会让当前盘凭空占用同网第二份视图。
      */
-    private static Network provenQuantityNetwork(ServerPlayer player, ServerLevel level,
+    static Network provenQuantityNetwork(ServerPlayer player, ServerLevel level,
                                            StorageGeneratorIndex.Entry entry,
                                            StorageGeneratorIndex index) {
         BlockPos anchorPos = entry.controllerPos();
@@ -451,7 +495,7 @@ public final class StorageGeneratorDisks {
      * <p>精妙存储的控制器自己会报告全部储存块位置，任一未加载即失败；Tom 的网络扫描
      * 会跳过未加载节点，因此额外携带“边界是否完整”，由调用方与基线比较。
      */
-    private static Network readNetwork(ServerLevel level, StorageGeneratorIndex.Entry entry) {
+    static Network readNetwork(ServerLevel level, StorageGeneratorIndex.Entry entry) {
         BlockPos anchorPos = entry.controllerPos();
         BlockState state = level.getBlockState(anchorPos);
         if (QuantityControllers.isControllerBlock(state)) {
@@ -506,7 +550,7 @@ public final class StorageGeneratorDisks {
      * <p>先登记的发生器优先；后来者一旦与更早记录的基线相交就不可见。另一个发生器还没有
      * 基线时，用当前拓扑是否包含它的锚点位置做保守判断，避免两个新发生器同时挂载。
      */
-    private static boolean conflictsWithEarlier(StorageGeneratorIndex index,
+    static boolean conflictsWithEarlier(StorageGeneratorIndex index,
                                                 StorageGeneratorIndex.Entry self,
                                                 GeneratorTopology.Scan scan,
                                                 ServerLevel level) {
@@ -545,17 +589,37 @@ public final class StorageGeneratorDisks {
         return false;
     }
 
-    private static Live liveGenerator(ServerPlayer player, StorageGeneratorIndex.Entry entry) {
+    static Live liveGenerator(ServerPlayer player, StorageGeneratorIndex.Entry entry) {
         if (player == null || entry == null || !entry.owner().equals(player.getUUID())) {
             return null;
         }
         ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
-        if (level == null || !level.isLoaded(entry.pos())) {
+        return liveGenerator(level, entry, player);
+    }
+
+    /**
+     * 按索引位置重新读取真实方块实体。{@code viewer} 为 null 时只做身份/方块校验，
+     * 供服务端启动恢复票据使用；有 viewer 时必须是所有者。
+     */
+    static Live liveGenerator(ServerLevel level, StorageGeneratorIndex.Entry entry,
+                              ServerPlayer viewer) {
+        if (level == null || entry == null) {
+            return null;
+        }
+        if (viewer != null && !entry.owner().equals(viewer.getUUID())) {
+            return null;
+        }
+        if (!level.isLoaded(entry.pos())) {
             return null;
         }
         BlockEntity blockEntity = level.getBlockEntity(entry.pos());
-        if (!(blockEntity instanceof StorageGeneratorBlockEntity generator)
-                || !generator.isReady()
+        if (!(blockEntity instanceof StorageGeneratorBlockEntity generator)) {
+            return null;
+        }
+        if (!generator.isReady()) {
+            generator.reconcile();
+        }
+        if (!generator.isReady()
                 || !generator.getBlockPos().equals(entry.pos())
                 || !entry.generatorId().equals(generator.generatorId())
                 || !entry.owner().equals(generator.ownerId())
@@ -581,7 +645,7 @@ public final class StorageGeneratorDisks {
         }
     }
 
-    private static boolean entryLive(MinecraftServer server, StorageGeneratorIndex.Entry entry) {
+    static boolean entryLive(MinecraftServer server, StorageGeneratorIndex.Entry entry) {
         if (server == null || entry == null) {
             return false;
         }
@@ -599,7 +663,7 @@ public final class StorageGeneratorDisks {
                 && generator.getBlockPos().equals(entry.pos());
     }
 
-    private static boolean anchorRuntimeAvailable(BlockState state) {
+    static boolean anchorRuntimeAvailable(BlockState state) {
         if (ControllerNetworkAccess.isControllerBlock(state)) {
             return ControllerNetworkAccess.available();
         }
@@ -613,7 +677,7 @@ public final class StorageGeneratorDisks {
     }
 
     /** 当前锚点方块无法识别时，是否可能属于一个暂时缺失的可选模组。 */
-    private static boolean missingOptionalMod(BlockState state, ServerLevel level) {
+    static boolean missingOptionalMod(BlockState state, ServerLevel level) {
         if (state == null || state.isAir()) {
             return !ControllerNetworkAccess.available()
                     || !TomNetworkAccess.available()

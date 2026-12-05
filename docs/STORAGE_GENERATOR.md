@@ -46,12 +46,92 @@ network into one disk owned by the player who placed it. Four optional anchors a
   entry can only be replaced when the old generator and its block entity can be
   proven absent.
 
+## Management panel and additional chunk loading
+
+Right-clicking the generator itself (not the anchor) opens an owner-only panel.
+The block uses `useWithoutItem`, so holding an item still gets the normal item
+path and sneaking can still place blocks against it; the client sends an open
+request and the server resolves the real generator UUID from the dimension and
+block position. Other players receive a denial and no panel state.
+
+The panel is a real Minecraft `Screen` (`GeneratorPanelScreen`, an
+`ApricityScreen` subclass) opened with `Minecraft.setScreen`, so ESC, the close
+button, screen replacement and world exit all follow vanilla `Screen`
+lifecycle. AUI renders its template document and provides the t01-ore
+window/card/button/badge components; the document is owned by the Screen and is
+destroyed with it. The Screen does not pause the game (`isPauseScreen` is
+false), because pausing a singleplayer integrated server would stop the state
+packets the panel needs; server-side validation and persistence run
+independently of whether the Screen is alive.
+
+While the panel is open, its document has a full-screen hit-testable backdrop,
+so clicks outside the panel neither reach the world/container nor the AUI
+overlays underneath. Persistent AUI overlays that AUI would otherwise draw on
+top of any Screen (explorer windows, the taskbar, settings/path-rule windows)
+are temporarily suspended and restored on close; their own state, tabs and
+folders are not modified.
+
+It shows the owner, anchor kind, dimension,
+live network status (anchor or optional mod missing, incomplete network, duplicate
+network, RS/AE power loss or missing permission), the number of forced chunks and
+a 17×17 chunk map centred on the generator. Panning and zooming are document-local
+AUI pointer/wheel operations; no system mouse, keyboard or window input is used.
+Each open/refresh uses a fresh request id; only the reply matching the current
+panel is applied, and late replies after close are dropped.
+
+The map is a real top-down terrain layer, not a synthetic 17×17 grid:
+
+- On open/refresh the server reads only chunks that are already loaded
+  (`getChunkNow`; it never loads or generates a chunk) and samples 8×8 surface
+  columns per chunk with the world-surface heightmap. The sampling is read-only and
+  still revalidates the owner, generator identity, dimension, distance and current
+  network first.
+- Each sample is classified as water, grass, foliage, sand, dirt, stone, deepslate,
+  wood, snow, ice, plant, lava, metal, built or void, with slope shading. Palette
+  colours come from Minecraft's own `MapColor`, so the client stores no block or map
+  data. Unloaded chunks carry no samples and are rendered as dark hatching, never as
+  fake terrain.
+- Samples are packed as one URL-safe Base64 character each (6 bits: material and
+  brightness), so all 289 chunks still fit in a small state packet. Chunk-edit saves
+  reuse the terrain already on screen instead of rescanning the world; only open and
+  refresh requests send new terrain.
+- The client draws the terrain on an AUI canvas below the transparent chunk hit
+  grid, then overlays 1px 16-block chunk boundaries, the union outline of the forced
+  area, a marker for the generator chunk and chunk coordinates. Click, hover, pan and
+  zoom keep the same face-connectivity semantics because the hit cells are still the
+  authoritative interaction layer.
+
+- Additional chunks are mirrored in the generator block entity and the world index
+  together with a revision. The block entity copy survives chunk saves even when the
+  index is read before all data is available; the higher revision wins and is written
+  back to the other copy. They are never inferred from the client and never replace another
+  mod's tickets.
+- Every save request carries the expected revision and the full desired chunk
+  set. The server re-checks the owner, generator UUID/position/dimension, current
+  distance, persisted revision, map radius (`8` chunks), total cap (`25` forced
+  chunks including the generator chunk) and 4-face connectivity to the generator
+  chunk. Diagonal, detached or out-of-range chunks are rejected; they are not
+  silently dropped or clamped.
+- Chunk edits are allowed only while the current network validation passes. A
+  failed runtime check revokes every extra ticket and leaves only the generator
+  chunk loaded; the saved selection is kept but marked inactive. Power/network
+  recovery re-applies the saved selection after a fresh validation.
+- Validity checks are atomic: the desired set is validated before any ticket is
+  removed or added, then only the diff is applied through this mod's
+  `TicketController`. The generator chunk is always forced.
+- Breaking the generator releases the generator chunk and every extra chunk tied
+  to that block position. Server startup restores the persisted selection only
+  after validating its shape, then re-validates the live network; damaged
+  selections are cleared.
+- The generator still does not force-load arbitrary storage-network members by
+  itself. Extra chunks are an explicit owner choice, bounded by the connected map
+  and the total cap; unloaded out-of-range network chunks keep the existing
+  fail-closed disk behaviour.
+
 The generator's own chunk is force-loaded through NeoForge's `TicketController`
-API. The ticket is released when the block is removed and is validated on world
-load; no vanilla `setChunkForced` call is used, so other mods' tickets are
+API. No vanilla `setChunkForced` call is used, so other mods' tickets are
 untouched. NeoForge region tickets load the current chunk plus the API's minimal
-surrounding radius; the generator does not request any additional storage chunks.
-Other network chunks are never force-loaded.
+surrounding radius.
 
 ## Disk behavior
 

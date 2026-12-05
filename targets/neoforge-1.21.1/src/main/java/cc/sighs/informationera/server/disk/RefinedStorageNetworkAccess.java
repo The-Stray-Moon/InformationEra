@@ -185,6 +185,23 @@ public final class RefinedStorageNetworkAccess {
     }
 
     /**
+     * 网络是否已组建且有运行能量；不检查玩家权限。
+     *
+     * <p>只用于服务端启动时恢复发生器区块票据；真正的库存访问仍然走
+     * {@link #usable(ServerLevel, BlockPos, ServerPlayer)} 与带权限的读写路径。
+     */
+    public static boolean powered(ServerLevel level, BlockPos controllerPos) {
+        if (!available()) {
+            return false;
+        }
+        try {
+            return RuntimeAccess.powered(level, controllerPos);
+        } catch (RuntimeException | LinkageError failure) {
+            return false;
+        }
+    }
+
+    /**
      * 只读取网络里实际储存的物品资源；流体、合成图样等非物品资源不会出现。
      *
      * @return null 表示网络不可用、失权或读取失败；调用方不得当成空库存
@@ -559,6 +576,11 @@ public final class RefinedStorageNetworkAccess {
                     : source.getServer().getLevel(position.dimension());
         }
 
+
+        static boolean powered(ServerLevel level, BlockPos pos) {
+            Session session = open(level, pos);
+            return session != null && powered(session);
+        }
 
         private static Session browse(ServerLevel level, BlockPos pos, ServerPlayer player) {
             Session session = open(level, pos);

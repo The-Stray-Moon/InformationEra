@@ -1,0 +1,350 @@
+/* 储存发生器管理面板：窗口骨架与标题栏复用 file-explorer.css，
+ * 卡片/按钮/徽章使用 t01-ore 主题；这里只补 Screen 遮罩、状态行、图例与地形/区块地图。 */
+
+/* 外层是真实 Minecraft Screen，文档铺满视口并提供一层可命中的暗色遮罩：
+ * 点击落在面板外也不会穿透到底下的 Overlay/容器，同时给面板一个稳定的背景。 */
+.sg-backdrop {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 0;
+    pointer-events: auto;
+    background-color: rgba(5, 7, 9, 0.72);
+}
+
+.sg-window {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    pointer-events: auto;
+}
+
+.sg-titleblock {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 0 14px;
+}
+
+.sg-title {
+    font-family: OreDisplay, "Microsoft YaHei";
+    font-size: 18px;
+    color: var(--ink);
+    white-space: nowrap;
+}
+
+.sg-subtitle {
+    font-size: 12px;
+    color: var(--ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sg-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+}
+
+.sg-side {
+    flex: 0 0 286px;
+    width: 286px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+}
+
+.sg-card {
+    flex: 0 0 auto;
+}
+
+.sg-card-header {
+    min-height: 36px;
+    padding: 8px 12px;
+    font-size: 15px;
+}
+
+.sg-rows {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sg-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 20px;
+}
+
+.sg-label {
+    flex: 0 0 92px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    line-height: 1.35;
+}
+
+.sg-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--ink);
+    line-height: 1.35;
+    word-break: break-all;
+}
+
+.sg-mono {
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.sg-legend {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.sg-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ink);
+}
+
+.sg-swatch {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    box-sizing: border-box;
+    border: 2px solid var(--edge);
+}
+
+.sg-swatch-base { background: rgba(96, 176, 104, .82); }
+.sg-swatch-selected { background: rgba(146, 108, 232, .82); }
+.sg-swatch-inactive { background: rgba(150, 62, 78, .82); }
+.sg-swatch-available {
+    background:
+        linear-gradient(135deg, #6d9930 0 25%, #d5c98c 25% 50%, #3737b8 50% 75%, #606060 75% 100%);
+}
+.sg-swatch-unloaded {
+    background:
+        repeating-linear-gradient(135deg,
+            rgba(255, 255, 255, .10) 0 2px,
+            rgba(14, 17, 20, .92) 2px 6px);
+}
+
+.sg-hint {
+    margin: 6px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ink-muted);
+}
+
+.sg-map-pane {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.sg-map-head {
+    flex: 0 0 auto;
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    border-bottom: 3px solid var(--edge);
+    background: var(--surface-deep);
+}
+
+.sg-map-title {
+    font-family: OreDisplay, "Microsoft YaHei";
+    font-size: 15px;
+    color: var(--ink);
+    white-space: nowrap;
+}
+
+.sg-map-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.sg-zoom {
+    min-width: 34px;
+    padding: 3px 8px;
+}
+
+.sg-zoom-value {
+    min-width: 46px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--ink-muted);
+}
+
+.sg-map-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 8px;
+    overflow: hidden;
+    border: 2px solid var(--edge);
+    background: #17191b;
+    cursor: grab;
+    touch-action: none;
+}
+
+.sg-map-viewport.is-dragging {
+    cursor: grabbing;
+}
+
+.sg-map {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+}
+
+.sg-canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.sg-cell {
+    position: absolute;
+    box-sizing: border-box;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+    user-select: none;
+    z-index: 1;
+}
+
+.sg-cell:hover {
+    z-index: 2;
+}
+
+.sg-cell.is-base {
+    cursor: pointer;
+}
+
+.sg-cell.is-disabled {
+    cursor: default;
+}
+
+.sg-cell.is-hover {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+    background: rgba(232, 194, 104, .09);
+}
+
+.sg-cell.is-unloaded.is-hover {
+    background: rgba(232, 194, 104, .16);
+}
+
+.sg-map-foot {
+    flex: 0 0 auto;
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 10px;
+    border-top: 2px solid var(--edge);
+    background: var(--surface-deep);
+    font-size: 12px;
+    color: var(--ink-muted);
+}
+
+.sg-hover {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sg-map-count {
+    flex: 0 0 auto;
+    color: var(--gold);
+}
+
+.sg-footer {
+    flex: 0 0 42px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border-top: 3px solid var(--edge);
+    background: var(--surface-deep);
+}
+
+.sg-status-dot {
+    flex: 0 0 10px;
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    border: 2px solid var(--edge);
+    background: var(--ink-muted);
+}
+
+.sg-status-dot.is-ok { background: var(--green); }
+.sg-status-dot.is-warn { background: var(--gold); }
+.sg-status-dot.is-error { background: var(--red); }
+
+.sg-status {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 58%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--ink-muted);
+}
+
+.sg-status.is-ok { color: var(--green); }
+.sg-status.is-warn { color: var(--gold); }
+.sg-status.is-error { color: var(--red); }
+
+.sg-body .button[disabled] {
+    pointer-events: none;
+}
+
+@media (max-width: 720px) {
+    .sg-main {
+        flex-direction: column;
+        overflow-y: auto;
+    }
+
+    .sg-side {
+        flex: 0 0 auto;
+        width: auto;
+        overflow: visible;
+    }
+
+    .sg-map-pane {
+        flex: 1 1 320px;
+        min-height: 320px;
+    }
+}

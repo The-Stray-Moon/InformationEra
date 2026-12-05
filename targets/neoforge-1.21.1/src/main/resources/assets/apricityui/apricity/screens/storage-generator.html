@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="aui-viewport" content="mode=browser">
+    <meta name="aui-mouse-events" content="intercept">
+    <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
+    <link rel="stylesheet" href="/styles/file-explorer.css">
+    <link rel="stylesheet" href="/styles/storage-generator.css">
+</head>
+<body class="t01-ore-theme fe-ui fe-body sg-body" style="background-color:transparent;background-image:none;">
+
+<div class="sg-backdrop" id="sg-backdrop"></div>
+
+<div class="fe sg-window" id="sg-window">
+    <div class="fe-titlebar sg-titlebar" id="sg-titlebar">
+        <div class="fe-titlebar-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="4" y="4" width="16" height="16" rx="2"/>
+                <path d="M8 8h8v8H8z"/>
+                <path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>
+            </svg>
+        </div>
+        <div class="sg-titleblock">
+            <span class="sg-title" id="sg-title"></span>
+            <span class="sg-subtitle" id="sg-subtitle"></span>
+        </div>
+        <div class="fe-window-controls">
+            <button class="fe-window-btn fe-window-close icon-button" id="sg-window-close" type="button">
+                <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2"/><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <div class="sg-main" id="sg-main">
+        <aside class="sg-side">
+            <section class="card sg-card">
+                <div class="card-header sg-card-header" id="sg-status-title"></div>
+                <div class="card-body sg-rows">
+                    <div class="sg-row">
+                        <span class="sg-label" id="sg-owner-label"></span>
+                        <span class="sg-value" id="sg-owner"></span>
+                    </div>
+                    <div class="sg-row">
+                        <span class="sg-label" id="sg-anchor-label"></span>
+                        <span class="sg-value" id="sg-anchor"></span>
+                    </div>
+                    <div class="sg-row">
+                        <span class="sg-label" id="sg-dimension-label"></span>
+                        <span class="sg-value sg-mono" id="sg-dimension"></span>
+                    </div>
+                    <div class="sg-row">
+                        <span class="sg-label" id="sg-network-label"></span>
+                        <span class="badge" id="sg-network"></span>
+                    </div>
+                    <div class="sg-row">
+                        <span class="sg-label" id="sg-forced-label"></span>
+                        <span class="sg-value" id="sg-forced"></span>
+                    </div>
+                    <div class="sg-row">
+                        <span class="sg-label" id="sg-limit-label"></span>
+                        <span class="sg-value" id="sg-limit"></span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card sg-card">
+                <div class="card-header sg-card-header" id="sg-legend-title"></div>
+                <div class="card-body sg-legend">
+                    <div class="sg-legend-item"><span class="sg-swatch sg-swatch-base"></span><span id="sg-legend-base"></span></div>
+                    <div class="sg-legend-item"><span class="sg-swatch sg-swatch-selected"></span><span id="sg-legend-selected"></span></div>
+                    <div class="sg-legend-item"><span class="sg-swatch sg-swatch-inactive"></span><span id="sg-legend-inactive"></span></div>
+                    <div class="sg-legend-item"><span class="sg-swatch sg-swatch-available"></span><span id="sg-legend-available"></span></div>
+                    <div class="sg-legend-item"><span class="sg-swatch sg-swatch-unloaded"></span><span id="sg-legend-unloaded"></span></div>
+                    <p class="sg-hint" id="sg-hint"></p>
+                </div>
+            </section>
+        </aside>
+
+        <section class="card sg-map-pane">
+            <div class="sg-map-head">
+                <span class="sg-map-title" id="sg-map-title"></span>
+                <span class="sg-map-actions">
+                    <button class="button button-normal button-small sg-zoom" id="sg-zoom-out" type="button">−</button>
+                    <span class="sg-zoom-value" id="sg-zoom-value"></span>
+                    <button class="button button-normal button-small sg-zoom" id="sg-zoom-in" type="button">+</button>
+                    <button class="button button-normal button-small" id="sg-zoom-reset" type="button"></button>
+                </span>
+            </div>
+            <div class="sg-map-viewport" id="sg-map-viewport">
+                <div class="sg-map" id="sg-map">
+                    <canvas class="sg-canvas" id="sg-canvas" width="374" height="374"></canvas>
+                </div>
+            </div>
+            <div class="sg-map-foot">
+                <span class="sg-hover" id="sg-hover"></span>
+                <span class="sg-map-count" id="sg-map-count"></span>
+            </div>
+        </section>
+    </div>
+
+    <div class="sg-footer">
+        <span class="sg-status-dot" id="sg-status-dot"></span>
+        <span class="sg-status" id="sg-status" role="status" aria-live="polite"></span>
+        <span class="fe-status-spacer"></span>
+        <button class="button button-normal button-small" id="sg-refresh" type="button"></button>
+        <button class="button button-primary button-small" id="sg-footer-close" type="button"></button>
+    </div>
+</div>
+
+</body>
+</html>

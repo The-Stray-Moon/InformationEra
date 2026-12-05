@@ -39,6 +39,24 @@ public class StorageGeneratorBlock extends BaseEntityBlock {
         return RenderShape.MODEL;
     }
 
+    /**
+     * 右键发生器打开管理面板。
+     *
+     * <p>只走 {@code useWithoutItem}：手持物品时原版仍会先给物品/方块机会，潜行放置等
+     * 普通互动不受影响。客户端发包请求状态，服务端在 {@code GeneratorRequestDispatcher}
+     * 里重新核所有者、方块实体与网络运行态。
+     */
+    @Override
+    protected net.minecraft.world.InteractionResult useWithoutItem(BlockState state, Level level,
+                                                                   BlockPos pos,
+                                                                   net.minecraft.world.entity.player.Player player,
+                                                                   net.minecraft.world.phys.BlockHitResult hitResult) {
+        if (level.isClientSide) {
+            cc.sighs.informationera.client.GeneratorPanelClient.requestOpen(pos);
+        }
+        return net.minecraft.world.InteractionResult.SUCCESS;
+    }
+
     @Override
     public void appendHoverText(ItemStack stack, net.minecraft.world.item.Item.TooltipContext context,
                                 java.util.List<net.minecraft.network.chat.Component> lines,

@@ -32,6 +32,13 @@ enum QuantityNetwork {
         return this == AE2 ? Ae2NetworkAccess.gridIdentity(level, pos) != null : RefinedStorageNetworkAccess.usable(level, pos, player);
     }
 
+    /** 网络是否已组建且供电正常；不检查玩家权限，供服务端启动校验收货。 */
+    boolean networkOnline(ServerLevel level, BlockPos pos) {
+        return this == AE2
+                ? Ae2NetworkAccess.gridIdentity(level, pos) != null
+                : RefinedStorageNetworkAccess.powered(level, pos);
+    }
+
     boolean sameNetwork(ServerLevel level, BlockPos first, BlockPos second) {
         if (this == RS) return RefinedStorageNetworkAccess.sameNetwork(level, first, second);
         Object a = Ae2NetworkAccess.gridIdentity(level, first);
