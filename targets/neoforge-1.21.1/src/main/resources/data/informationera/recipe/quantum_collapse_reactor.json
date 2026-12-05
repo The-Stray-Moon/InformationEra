@@ -6,9 +6,15 @@
     "ODO"
   ],
   "key": {
-    "O": "minecraft:obsidian",
-    "D": "minecraft:diamond",
-    "N": "minecraft:nether_star"
+    "O": {
+      "item": "minecraft:obsidian"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    },
+    "N": {
+      "item": "minecraft:nether_star"
+    }
   },
   "result": {
     "id": "informationera:quantum_collapse_reactor",

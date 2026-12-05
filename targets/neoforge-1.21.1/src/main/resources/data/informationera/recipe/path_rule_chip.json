@@ -6,9 +6,15 @@
     "RPR"
   ],
   "key": {
-    "R": "minecraft:redstone",
-    "P": "minecraft:paper",
-    "Q": "minecraft:quartz"
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "P": {
+      "item": "minecraft:paper"
+    },
+    "Q": {
+      "item": "minecraft:quartz"
+    }
   },
   "result": {
     "id": "informationera:path_rule_chip",

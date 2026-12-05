@@ -895,5 +895,9 @@
   "informationera.generator.msg.runtime_invalid": "发生器网络不可用，已撤销附加强加载。",
   "informationera.generator.msg.denied": "请求被拒绝。",
   "informationera.msg.slot_stale": "设备插槽已变化，本次操作已取消",
-  "informationera.msg.slot_duplicate": "这张卡或芯片已经安装，不能重复安装"
+  "informationera.msg.slot_duplicate": "这张卡或芯片已经安装，不能重复安装",
+  "item.informationera.locator_anchor": "量子纠缠定位锚",
+  "item.informationera.locator_anchor.tooltip": "装入开始菜单设备槽后，可访问共享磁盘与发生器网络磁盘",
+  "informationera.msg.locator_required": "需要在设备槽装入定位锚",
+  "informationera.generator.msg.locator_required": "需要在设备槽装入定位锚"
 }

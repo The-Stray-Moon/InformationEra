@@ -895,5 +895,9 @@
   "informationera.generator.msg.runtime_invalid": "The generator network is unavailable; extra chunks were revoked.",
   "informationera.generator.msg.denied": "Request denied.",
   "informationera.msg.slot_stale": "The device slot changed; the operation was cancelled",
-  "informationera.msg.slot_duplicate": "That card or chip is already installed"
+  "informationera.msg.slot_duplicate": "That card or chip is already installed",
+  "item.informationera.locator_anchor": "Quantum Entanglement Locator Anchor",
+  "item.informationera.locator_anchor.tooltip": "Insert into the Start menu device slot to access shared disks and generator network disks",
+  "informationera.msg.locator_required": "A locator anchor is required in the device slot",
+  "informationera.generator.msg.locator_required": "A locator anchor is required in the device slot"
 }

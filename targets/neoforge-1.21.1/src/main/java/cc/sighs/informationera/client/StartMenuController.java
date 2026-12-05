@@ -42,6 +42,7 @@ public final class StartMenuController {
 
     private static final String KIND_CARD = "card";
     private static final String KIND_CHIP = "path";
+    private static final String KIND_ANCHOR = "anchor";
 
     private static final double MAX_WIDTH = 760.0;
     private static final double MAIN_HEIGHT = 560.0;
@@ -202,7 +203,7 @@ public final class StartMenuController {
           .append("</div>");
         appendInstallRow(sb, KIND_CARD, "informationera.start.item.storage_card", device.cards());
         appendInstallRow(sb, KIND_CHIP, "informationera.start.item.path_rule_chip", device.chips());
-        appendReservedRow(sb);
+        appendAnchorRow(sb, device.locatorAnchor());
         sb.append("</div>");
 
         if (device.cardCount() == 0) {
@@ -255,17 +256,24 @@ public final class StartMenuController {
           .append("<span class=\"fe-start-append-mark\">+</span></div>");
     }
 
-    private static void appendReservedRow(StringBuilder sb) {
-        sb.append("<div class=\"fe-start-table-row fe-start-table-row-reserved\" role=\"row\">")
+    /** 定位锚只有唯一一个真实槽位：没有追加位，也不允许第二个。 */
+    private static void appendAnchorRow(StringBuilder sb, ItemStack current) {
+        boolean valid = slotAccepts(KIND_ANCHOR, current);
+        sb.append("<div class=\"fe-start-table-row\" role=\"row\">")
           .append("<div class=\"fe-start-table-name\" role=\"cell\">")
-          .append(escape(FileExplorerText.t("informationera.start.item.quantum_locator")))
-          .append("<span class=\"fe-start-badge\">")
-          .append(escape(FileExplorerText.t("informationera.start.reserved"))).append("</span>")
-          .append("</div><div class=\"fe-start-table-slot\" role=\"cell\">")
-          .append("<div class=\"fe-start-reserved\" role=\"button\" tabindex=\"-1\" aria-disabled=\"true\" aria-label=\"")
-          .append(escape(FileExplorerText.t("informationera.start.reserved"))).append("\">")
-          .append("<span class=\"fe-start-reserved-mark\">—</span>")
-          .append("</div></div></div>");
+          .append(escape(FileExplorerText.t("item.informationera.locator_anchor"))).append("</div>")
+          .append("<div class=\"fe-start-table-slot\" role=\"cell\">")
+          .append("<div class=\"fe-start-slot slot fe-start-device-slot");
+        if (valid && !current.isEmpty()) {
+            sb.append(" fe-start-tip");
+        }
+        sb.append("\" data-slot=\"").append(KIND_ANCHOR)
+          .append("\" role=\"button\" tabindex=\"0\" aria-label=\"")
+          .append(escape(FileExplorerText.t("item.informationera.locator_anchor"))).append("\">");
+        if (valid && !current.isEmpty()) {
+            sb.append(iconHtml());
+        }
+        sb.append("</div></div></div>");
     }
 
     // ------------------------------------------------------------ 紧凑互换页
@@ -385,9 +393,10 @@ public final class StartMenuController {
         String kind = slotKind(slotId);
         int index = slotIndex(slotId, kind);
         int count = KIND_CARD.equals(kind) ? DiskStateHandler.device().cardCount()
-                : DiskStateHandler.device().chipCount();
+                : KIND_CHIP.equals(kind) ? DiskStateHandler.device().chipCount() : 1;
         selectedSlot = slotId;
-        selectedSlotToken = index == count ? DeviceSlots.APPEND_TOKEN : tokenOf(current);
+        selectedSlotToken = KIND_ANCHOR.equals(kind) || index != count
+                ? tokenOf(current) : DeviceSlots.APPEND_TOKEN;
         inventoryMode = true;
         render();
     }
@@ -427,6 +436,9 @@ public final class StartMenuController {
         if (slotKind(slotId) == KIND_CHIP) {
             return stack.is(ModItems.PATH_RULE_CHIP.get()) && stack.getCount() == 1;
         }
+        if (slotKind(slotId) == KIND_ANCHOR) {
+            return stack.is(ModItems.LOCATOR_ANCHOR.get()) && stack.getCount() == 1;
+        }
         return false;
     }
 
@@ -440,6 +452,9 @@ public final class StartMenuController {
         }
         if (slotId.equals(KIND_CHIP) || slotId.startsWith(KIND_CHIP)) {
             return KIND_CHIP;
+        }
+        if (slotId.equals(KIND_ANCHOR)) {
+            return KIND_ANCHOR;
         }
         return null;
     }
@@ -466,6 +481,9 @@ public final class StartMenuController {
         DeviceSlots device = DiskStateHandler.device();
         if (KIND_CARD.equals(kind)) {
             return device.cardAt(index);
+        }
+        if (KIND_ANCHOR.equals(kind)) {
+            return device.locatorAnchor();
         }
         return device.chipAt(index);
     }

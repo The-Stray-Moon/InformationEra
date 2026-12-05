@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 开始菜单设备里的插槽内容：多张储存卡、多枚规则芯片，以及原有的功能模块槽。
+ * 开始菜单设备里的插槽内容：多张储存卡、多枚规则芯片、唯一的定位锚，以及原有的功能模块槽。
  *
  * <p>服务端按玩家 uuid 保存一份，客户端拿到的是同一格式的只读镜像，所以编解码只写在这里
  * 一处、两边共用。行格式（字段用制表符分隔，组件 SNBT 放最后一段）：
@@ -19,6 +19,7 @@ import java.util.List;
  * c&lt;n&gt;&lt;TAB&gt;...      第 n 张卡（n ≥ 1）
  * p&lt;TAB&gt;...         第一枚芯片（旧存档兼容）
  * p&lt;n&gt;&lt;TAB&gt;...      第 n 枚芯片（n ≥ 1）
+ * a&lt;TAB&gt;...         定位锚（唯一）
  * m&lt;n&gt;&lt;TAB&gt;...      功能模块 n
  * </pre>
  *
@@ -35,11 +36,13 @@ public final class DeviceSlots {
     private static final String CARD_KIND = "c";
     private static final String CHIP_KIND = "p";
     private static final String MODULE_KIND = "m";
+    private static final String ANCHOR_KIND = "a";
     private static final char FIELD_SEP = '\t';
 
     private final List<ItemStack> cards = new ArrayList<>();
     private final List<ItemStack> chips = new ArrayList<>();
     private final List<ItemStack> modules = new ArrayList<>(MODULE_SLOTS);
+    private ItemStack locatorAnchor = ItemStack.EMPTY;
 
     public DeviceSlots() {
         for (int i = 0; i < MODULE_SLOTS; i++) {
@@ -113,6 +116,17 @@ public final class DeviceSlots {
         return chips.size() - 1;
     }
 
+    // ------------------------------------------------------------ 定位锚
+
+    /** 第三行唯一的定位锚安装项；空表示未安装。 */
+    public ItemStack locatorAnchor() {
+        return locatorAnchor;
+    }
+
+    public void setLocatorAnchor(ItemStack stack) {
+        locatorAnchor = stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
+    }
+
     // ------------------------------------------------------------ 功能模块
 
     public List<ItemStack> modules() {
@@ -141,6 +155,7 @@ public final class DeviceSlots {
         for (int i = 1; i < chips.size(); i++) {
             appendLine(sb, CHIP_KIND + i, chips.get(i), registries);
         }
+        appendLine(sb, ANCHOR_KIND, locatorAnchor, registries);
         for (int i = 0; i < modules.size(); i++) {
             appendLine(sb, MODULE_KIND + i, modules.get(i), registries);
         }
@@ -174,7 +189,9 @@ public final class DeviceSlots {
                 continue;
             }
             String kind = parts[0];
-            if (CARD_KIND.equals(kind)) {
+            if (ANCHOR_KIND.equals(kind)) {
+                slots.setLocatorAnchor(stack);
+            } else if (CARD_KIND.equals(kind)) {
                 cardEntries.put(0, stack);
             } else if (CHIP_KIND.equals(kind)) {
                 chipEntries.put(0, stack);

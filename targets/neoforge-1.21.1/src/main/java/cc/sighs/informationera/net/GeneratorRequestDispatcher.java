@@ -1,6 +1,7 @@
 package cc.sighs.informationera.net;
 
 import cc.sighs.informationera.server.disk.GeneratorChunkPlan;
+import cc.sighs.informationera.server.disk.LocatorAccess;
 import cc.sighs.informationera.server.disk.StorageGeneratorPanel;
 import com.sighs.apricityui.network.api.INetworkContext;
 import com.sighs.apricityui.network.api.NetworkManager;
@@ -29,6 +30,11 @@ public final class GeneratorRequestDispatcher {
     public static void handle(GeneratorRequestPacket packet, INetworkContext context) {
         ServerPlayer player = context.sender();
         if (player == null) {
+            return;
+        }
+        if (!LocatorAccess.installed(player)) {
+            reply(player, arg(packet.args(), 0, ""), false,
+                    "informationera.generator.msg.locator_required", "", null);
             return;
         }
         List<String> args = packet.args() == null ? List.of() : packet.args();

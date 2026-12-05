@@ -4,7 +4,9 @@ import cc.sighs.informationera.client.DiskClient;
 import cc.sighs.informationera.client.DriveMount;
 import cc.sighs.informationera.client.PathRuleChipInitPrompt;
 import cc.sighs.informationera.client.PathRulesController;
+import cc.sighs.informationera.client.ShareWindowController;
 import cc.sighs.informationera.disk.DiskCodec;
+import cc.sighs.informationera.item.ModItems;
 import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.util.DeviceSlots;
 import net.minecraft.client.Minecraft;
@@ -38,6 +40,11 @@ public final class DiskStateHandler {
         // 网络回调不保证在客户端线程上，碰 UI 前先切回客户端线程。
         Minecraft.getInstance().execute(() -> {
             device = DeviceSlots.decode(packet.device(), DiskClient.registryProvider());
+            if (!device.locatorAnchor().is(ModItems.LOCATOR_ANCHOR.get())) {
+                // 锚已卸下：共享编辑器与发生器面板不能继续展示旧能力。
+                cc.sighs.informationera.client.GeneratorPanelClient.close();
+                ShareWindowController.close();
+            }
             // 空白芯片插入后的初始化提示必须独立于规则窗口：先按当前状态包决定是否弹出，
             // 再让规则窗口接收同一份快照（避免重复弹窗）。
             PathRuleChipInitPrompt.onServerState(packet.chipId(), packet.chipInitialized(), packet.ok(),

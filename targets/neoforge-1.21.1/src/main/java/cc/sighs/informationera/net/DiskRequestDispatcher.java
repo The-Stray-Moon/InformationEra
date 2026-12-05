@@ -56,6 +56,8 @@ public final class DiskRequestDispatcher {
 
     /** 插卡区的槽位标识。 */
     private static final String SLOT_CARD = "card";
+    /** 第三行唯一的定位锚槽位。 */
+    private static final String SLOT_ANCHOR = "anchor";
     /** 功能模块区槽位标识的前缀，后面直接跟槽位号。 */
     private static final String SLOT_MODULE = "module";
     /** 服务端票据：每个玩家同时只有一张，短时有效，取用即失效。 */
@@ -685,8 +687,10 @@ public final class DiskRequestDispatcher {
         String slotId = arg(args, 0, "");
         int cardIndex = cardSlotIndexOf(slotId);
         int chipIndex = chipSlotIndexOf(slotId);
-        int moduleIndex = cardIndex < 0 && chipIndex < 0 ? moduleIndexOf(slotId) : -1;
-        if (cardIndex < 0 && chipIndex < 0 && moduleIndex < 0) {
+        boolean anchorSlot = SLOT_ANCHOR.equals(slotId);
+        int moduleIndex = cardIndex < 0 && chipIndex < 0 && !anchorSlot
+                ? moduleIndexOf(slotId) : -1;
+        if (cardIndex < 0 && chipIndex < 0 && moduleIndex < 0 && !anchorSlot) {
             return OpResult.fail("informationera.msg.slot_rejected");
         }
         int inventoryIndex = parseInt(arg(args, 1, "-1"), -1);
@@ -706,12 +710,17 @@ public final class DiskRequestDispatcher {
                 return OpResult.fail("informationera.msg.slot_stale");
             }
             current = device.chipAt(chipIndex);
+        } else if (anchorSlot) {
+            current = device.locatorAnchor();
         } else {
             current = device.module(moduleIndex);
         }
 
         String expected = arg(args, 2, "");
         if (DeviceSlots.APPEND_TOKEN.equals(expected)) {
+            if (anchorSlot) {
+                return OpResult.fail("informationera.msg.slot_stale");
+            }
             int size = cardIndex >= 0 ? device.cardCount() : chipIndex >= 0 ? device.chipCount() : -1;
             if (size < 0 || cardIndex != size && chipIndex != size) {
                 return OpResult.fail("informationera.msg.slot_stale");
@@ -730,6 +739,11 @@ public final class DiskRequestDispatcher {
         }
         if (chipIndex >= 0 && !incoming.isEmpty()
                 && (!incoming.is(cc.sighs.informationera.item.ModItems.PATH_RULE_CHIP.get())
+                || incoming.getCount() != 1)) {
+            return OpResult.fail("informationera.msg.slot_rejected");
+        }
+        if (anchorSlot && !incoming.isEmpty()
+                && (!incoming.is(cc.sighs.informationera.item.ModItems.LOCATOR_ANCHOR.get())
                 || incoming.getCount() != 1)) {
             return OpResult.fail("informationera.msg.slot_rejected");
         }
@@ -761,6 +775,8 @@ public final class DiskRequestDispatcher {
             device.setCardAt(cardIndex, incoming);
         } else if (chipIndex >= 0) {
             device.setChipAt(chipIndex, incoming);
+        } else if (anchorSlot) {
+            device.setLocatorAnchor(incoming);
         } else {
             device.setModule(moduleIndex, incoming);
         }

@@ -36,6 +36,10 @@ public final class ModItems {
     public static final DeferredItem<BlockItem> STORAGE_GENERATOR = ITEMS.registerSimpleBlockItem(
             "storage_generator", ModBlocks.STORAGE_GENERATOR::get);
 
+    /** 定位锚：装入开始菜单设备槽后启用共享磁盘与发生器网络访问。 */
+    public static final DeferredItem<LocatorAnchorItem> LOCATOR_ANCHOR = ITEMS.registerItem(
+            "locator_anchor", LocatorAnchorItem::new, new Item.Properties().stacksTo(1));
+
     /** 量子坍缩反应炉：核心饰品，一次只带一个。 */
     public static final DeferredItem<QuantumCollapseReactorItem> QUANTUM_COLLAPSE_REACTOR = ITEMS.registerItem(
             "quantum_collapse_reactor", QuantumCollapseReactorItem::new, new Item.Properties().stacksTo(1));
@@ -52,6 +56,7 @@ public final class ModItems {
             event.accept(STORAGE_CARD);
             event.accept(PATH_RULE_CHIP);
             event.accept(STORAGE_GENERATOR);
+            event.accept(LOCATOR_ANCHOR);
             event.accept(QUANTUM_COLLAPSE_REACTOR);
         }
     }

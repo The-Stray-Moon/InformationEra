@@ -8,6 +8,7 @@ import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.item.StorageCardItem;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.server.disk.DiskBackend;
+import cc.sighs.informationera.server.disk.LocatorAccess;
 import cc.sighs.informationera.server.disk.PlayerDiskService;
 import cc.sighs.informationera.server.disk.StorageGeneratorDisks;
 import cc.sighs.informationera.share.ShareAccess;
@@ -124,7 +125,7 @@ public final class SharedDiskService {
      * <p>磁盘身份只来自储存卡 UUID 或稳定 provider drive id；节点必须是真实文件夹。
      */
     public static Target bindLocal(ServerPlayer player, String driveOrKey, String nodeKey) {
-        if (player == null) {
+        if (player == null || !LocatorAccess.installed(player)) {
             return null;
         }
         String driveId = PlayerDiskService.normalizeDriveId(driveOrKey);
@@ -177,7 +178,7 @@ public final class SharedDiskService {
      * 打开共享编辑器：所有者用自己的磁盘 id，受托管理者用共享盘 id + 真实 folderId。
      */
     public static Target target(ServerPlayer player, String driveOrKey, String nodeKey) {
-        if (player == null) {
+        if (player == null || !LocatorAccess.installed(player)) {
             return null;
         }
         DiskId parsed = DiskId.parse(PlayerDiskService.normalizeDriveId(driveOrKey));
@@ -277,7 +278,7 @@ public final class SharedDiskService {
 
     /** 解析共享盘；所有者不能通过共享入口绕权，必须走自己的本地盘。 */
     public static SharedDiskBackend mount(ServerPlayer viewer, DiskId id) {
-        if (viewer == null || !isSharedDriveId(id)) {
+        if (viewer == null || !isSharedDriveId(id) || !LocatorAccess.installed(viewer)) {
             return null;
         }
         SharedEntry entry = entryByDriveId(id.wire());
@@ -299,7 +300,10 @@ public final class SharedDiskService {
 
     /** 接收者当前可挂载的全部共享盘；单条损坏只跳过自己。 */
     public static List<SharedDiskBackend> mounts(ServerPlayer viewer) {
-        SharedDiskStore store = SharedDiskStore.get(viewer == null ? null : viewer.getServer());
+        if (viewer == null || !LocatorAccess.installed(viewer)) {
+            return List.of();
+        }
+        SharedDiskStore store = SharedDiskStore.get(viewer.getServer());
         if (store == null) {
             return List.of();
         }
@@ -325,7 +329,7 @@ public final class SharedDiskService {
 
     /** 某接收者在一条共享记录上的最高有效权限。 */
     public static ShareAccess accessOf(SharedEntry entry, ServerPlayer viewer) {
-        if (entry == null || viewer == null) {
+        if (entry == null || viewer == null || !LocatorAccess.installed(viewer)) {
             return ShareAccess.NONE;
         }
         if (entry.isOwner(viewer.getUUID())) {
@@ -340,7 +344,10 @@ public final class SharedDiskService {
 
     /** 共享给我（含因所有者离线而暂时不可访问的条目）；用于窗口分组。 */
     public static List<SharedEntry> visibleEntries(ServerPlayer viewer) {
-        SharedDiskStore store = SharedDiskStore.get(viewer == null ? null : viewer.getServer());
+        if (viewer == null || !LocatorAccess.installed(viewer)) {
+            return List.of();
+        }
+        SharedDiskStore store = SharedDiskStore.get(viewer.getServer());
         if (store == null) {
             return List.of();
         }
@@ -522,6 +529,9 @@ public final class SharedDiskService {
 
     /** 所有者停止整块盘的共享；受托管理者不能调用。 */
     public static boolean revokeAll(ServerPlayer player, String driveOrKey) {
+        if (player == null || !LocatorAccess.installed(player)) {
+            return false;
+        }
         SharedEntry entry = entryByDriveId(driveOrKey);
         if (entry == null && driveOrKey != null) {
             try {
@@ -630,6 +640,9 @@ public final class SharedDiskService {
 
     /** 列出所有已知主体（离线玩家 UUID + 在线玩家 + 原版队伍）。 */
     public static SubjectCatalog catalog(ServerPlayer viewer) {
+        if (viewer == null || !LocatorAccess.installed(viewer)) {
+            return new SubjectCatalog(List.of(), List.of());
+        }
         return SubjectCatalog.build(viewer);
     }
 

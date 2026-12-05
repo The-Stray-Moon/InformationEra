@@ -1,5 +1,6 @@
 package cc.sighs.informationera.net;
 
+import cc.sighs.informationera.server.disk.LocatorAccess;
 import cc.sighs.informationera.server.share.SharedDiskService;
 import cc.sighs.informationera.server.share.SharedDiskStore;
 import cc.sighs.informationera.server.share.SharedEntry;
@@ -25,6 +26,11 @@ public final class ShareRequestDispatcher {
     public static void handle(ShareRequestPacket packet, INetworkContext context) {
         ServerPlayer player = context.sender();
         if (player == null) {
+            return;
+        }
+        if (!LocatorAccess.installed(player)) {
+            NetworkManager.sendToPlayer(ShareStatePacket.of("", false,
+                    "informationera.msg.locator_required", "", 0), player);
             return;
         }
         try {

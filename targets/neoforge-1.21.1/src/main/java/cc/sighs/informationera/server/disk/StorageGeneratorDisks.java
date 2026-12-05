@@ -305,7 +305,7 @@ public final class StorageGeneratorDisks {
 
     /** 当前玩家拥有的全部发生器磁盘；网络不完整或索引失效的盘不会出现。 */
     public static List<DiskInfo> describeAll(ServerPlayer player) {
-        if (player == null) {
+        if (player == null || !LocatorAccess.installed(player)) {
             return List.of();
         }
         StorageGeneratorIndex index = StorageGeneratorIndex.get(player.getServer());
@@ -328,7 +328,7 @@ public final class StorageGeneratorDisks {
 
     /** 重新解析玩家自己的发生器磁盘；非所有者、已失效或网络不完整时返回 null。 */
     public static DiskBackend resolve(ServerPlayer player, DiskId id) {
-        if (player == null || !isGeneratorDisk(id)) {
+        if (player == null || !isGeneratorDisk(id) || !LocatorAccess.installed(player)) {
             return null;
         }
         UUID generatorId = generatorIdOf(id);
@@ -378,7 +378,7 @@ public final class StorageGeneratorDisks {
 
     /** 全部可用的发生器后端，供路径规则和资源管理器额外磁盘使用。 */
     public static List<DiskBackend> extraBackends(ServerPlayer player) {
-        if (player == null) {
+        if (player == null || !LocatorAccess.installed(player)) {
             return List.of();
         }
         StorageGeneratorIndex index = StorageGeneratorIndex.get(player.getServer());
@@ -698,7 +698,7 @@ public final class StorageGeneratorDisks {
 
     /** 当前玩家可见发生器网络的稳定 token；无线终端用同一组 token 去重。 */
     public static Set<String> visibleNetworkIdentities(ServerPlayer player) {
-        if (player == null) {
+        if (player == null || !LocatorAccess.installed(player)) {
             return Set.of();
         }
         StorageGeneratorIndex index = StorageGeneratorIndex.get(player.getServer());
