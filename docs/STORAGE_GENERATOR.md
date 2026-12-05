@@ -82,24 +82,28 @@ panel is applied, and late replies after close are dropped.
 The map is a real top-down terrain layer, not a synthetic 17×17 grid:
 
 - On open/refresh the server reads only chunks that are already loaded
-  (`getChunkNow`; it never loads or generates a chunk) and samples 8×8 surface
-  columns per chunk with the world-surface heightmap. The sampling is read-only and
-  still revalidates the owner, generator identity, dimension, distance and current
-  network first.
+  (`getChunkNow`; it never loads or generates a chunk) and samples a 12×12
+  surface grid per chunk (about 1.33 blocks per sample) with the world-surface
+  heightmap. The sampling is read-only and still revalidates the owner, generator
+  identity, dimension, distance and current network first.
 - Each sample is classified as water, grass, foliage, sand, dirt, stone, deepslate,
-  wood, snow, ice, plant, lava, metal, built or void, with slope shading. Palette
-  colours come from Minecraft's own `MapColor`, so the client stores no block or map
-  data. Unloaded chunks carry no samples and are rendered as dark hatching, never as
-  fake terrain.
-- Samples are packed as one URL-safe Base64 character each (6 bits: material and
-  brightness), so all 289 chunks still fit in a small state packet. Chunk-edit saves
-  reuse the terrain already on screen instead of rescanning the world; only open and
-  refresh requests send new terrain.
+  wood, snow, ice, plant, lava, metal, built or void. Water brightness comes from
+  the real `OCEAN_FLOOR` depth (shallow/deep bathymetry); land uses slope shading.
+  Land/material colours come from Minecraft's own `MapColor`, water uses a
+  depth-driven blue ramp, so the client stores no block or map data. Unloaded
+  chunks carry index 0 and are rendered as dark hatching, never as fake terrain.
+- The whole sample matrix is Deflate-compressed and Base64-encoded. A full 17×17
+  map (12×12 samples per chunk) is about 17 KB of state payload and the server
+  sampling is a few milliseconds once warm. Chunk-edit saves reuse the terrain
+  already on screen instead of rescanning the world; only open and refresh
+  requests send new terrain.
 - The client draws the terrain on an AUI canvas below the transparent chunk hit
-  grid, then overlays 1px 16-block chunk boundaries, the union outline of the forced
-  area, a marker for the generator chunk and chunk coordinates. Click, hover, pan and
-  zoom keep the same face-connectivity semantics because the hit cells are still the
-  authoritative interaction layer.
+  grid, then overlays independent 1px 16-block chunk boundaries, the union outline
+  of the forced area, a marker for the generator chunk and chunk coordinates. The
+  hit cells have no border or background of their own, so the chunk grid is drawn
+  once by the canvas rather than becoming a second per-cell UI grid. Click, hover,
+  pan and zoom keep the same face-connectivity semantics because the hit cells are
+  still the authoritative interaction layer.
 
 - Additional chunks are mirrored in the generator block entity and the world index
   together with a revision. The block entity copy survives chunk saves even when the

@@ -4,12 +4,12 @@ import cc.sighs.informationera.server.disk.GeneratorChunkPlan;
 import cc.sighs.informationera.server.disk.GeneratorTerrainMap;
 import cc.sighs.informationera.server.disk.StorageGeneratorPanel;
 
-import java.util.ArrayList;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
 import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.zip.Deflater;
 
 /**
  * 发生器面板的跨端行式载荷。只包含服务端已经校验过的数据；客户端解析后仍以服务端
@@ -23,6 +23,9 @@ public record GeneratorPanelState(UUID generatorId, String dimension,
                                   boolean active, int forcedChunks, boolean editable,
                                   int baseChunkX, int baseChunkZ, Set<Long> selection,
                                   GeneratorTerrainState terrain) {
+
+    /** 地形段压缩后的字符预算，确保整包仍低于普通字符串包上限。 */
+    private static final int MAX_TERRAIN_ENCODED_CHARS = 28_000;
 
     public GeneratorPanelState {
         selection = selection == null ? Set.of() : Set.copyOf(selection);
@@ -62,21 +65,88 @@ public record GeneratorPanelState(UUID generatorId, String dimension,
             out.append(GeneratorChunkPlan.chunkX(chunk)).append(',')
                     .append(GeneratorChunkPlan.chunkZ(chunk)).append('\n');
         }
-        GeneratorTerrainMap.Result terrain = status.terrain();
-        if (terrain != null) {
-            out.append("@terrain\n");
-            out.append(terrain.samplesPerChunk()).append('\n');
-            for (int color : terrain.palette()) {
-                appendHex6(out, color);
-            }
-            out.append('\n');
-            for (Map.Entry<Long, String> row : terrain.chunks().entrySet()) {
-                out.append(GeneratorChunkPlan.chunkX(row.getKey())).append(',')
-                        .append(GeneratorChunkPlan.chunkZ(row.getKey())).append(',')
-                        .append(row.getValue()).append('\n');
+        appendTerrain(out, status.terrain());
+        return out.toString();
+    }
+
+    private static void appendTerrain(StringBuilder out, GeneratorTerrainMap.Result terrain) {
+        if (terrain == null) {
+            return;
+        }
+        GeneratorTerrainMap.Result data = terrain;
+        int width = data.samplesPerChunk() * GeneratorChunkPlan.MAP_SIZE_CHUNKS;
+        if (data.samplesPerChunk() < 1 || data.samples().length != width * width) {
+            return;
+        }
+        String encoded = compress(data.samples());
+        while (encoded.length() > MAX_TERRAIN_ENCODED_CHARS
+                && data.samplesPerChunk() > 4) {
+            data = downsample(data);
+            encoded = compress(data.samples());
+        }
+        if (encoded.length() > MAX_TERRAIN_ENCODED_CHARS) {
+            // 极端噪声地图宁可省略地形，也不发送超过包上限的内容。
+            return;
+        }
+        out.append("@terrain\n");
+        out.append(data.samplesPerChunk()).append('\n');
+        out.append(data.originChunkX()).append('\n');
+        out.append(data.originChunkZ()).append('\n');
+        for (int color : data.palette()) {
+            appendHex6(out, color);
+        }
+        out.append('\n');
+        out.append(encoded).append('\n');
+    }
+
+    private static GeneratorTerrainMap.Result downsample(GeneratorTerrainMap.Result data) {
+        int oldSamples = data.samplesPerChunk();
+        int newSamples = Math.max(1, oldSamples / 2);
+        if (newSamples >= oldSamples) {
+            return data;
+        }
+        int oldWidth = oldSamples * GeneratorChunkPlan.MAP_SIZE_CHUNKS;
+        int newWidth = newSamples * GeneratorChunkPlan.MAP_SIZE_CHUNKS;
+        int step = oldSamples / newSamples;
+        byte[] reduced = new byte[newWidth * newWidth];
+        for (int z = 0; z < newWidth; z++) {
+            for (int x = 0; x < newWidth; x++) {
+                byte picked = 0;
+                for (int dz = 0; dz < step && picked == 0; dz++) {
+                    for (int dx = 0; dx < step; dx++) {
+                        byte sample = data.samples()[(z * step + dz) * oldWidth + x * step + dx];
+                        if (sample != 0) {
+                            picked = sample;
+                            break;
+                        }
+                    }
+                }
+                reduced[z * newWidth + x] = picked;
             }
         }
-        return out.toString();
+        return new GeneratorTerrainMap.Result(newSamples, data.originChunkX(),
+                data.originChunkZ(), data.palette(), reduced);
+    }
+
+    private static String compress(byte[] raw) {
+        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION);
+        try {
+            deflater.setInput(raw);
+            deflater.finish();
+            ByteArrayOutputStream output = new ByteArrayOutputStream(
+                    Math.max(256, raw.length / 8));
+            byte[] buffer = new byte[8192];
+            while (!deflater.finished()) {
+                int count = deflater.deflate(buffer);
+                if (count <= 0) {
+                    break;
+                }
+                output.write(buffer, 0, count);
+            }
+            return Base64.getEncoder().encodeToString(output.toByteArray());
+        } finally {
+            deflater.end();
+        }
     }
 
     public static GeneratorPanelState parse(String payload) {
@@ -123,15 +193,10 @@ public record GeneratorPanelState(UUID generatorId, String dimension,
                 selection.add(GeneratorChunkPlan.chunkKey(cx, cz));
             }
             GeneratorTerrainState terrain = null;
-            if (lineIndex < lines.length && lineIndex + 2 < lines.length) {
-                List<String> rows = new ArrayList<>();
-                for (int i = lineIndex + 3; i < lines.length; i++) {
-                    if (!lines[i].isBlank()) {
-                        rows.add(lines[i]);
-                    }
-                }
+            if (lineIndex + 5 < lines.length && "@terrain".equals(lines[lineIndex])) {
                 terrain = GeneratorTerrainState.parse(lines[lineIndex + 1],
-                        lines[lineIndex + 2], rows);
+                        lines[lineIndex + 2], lines[lineIndex + 3], lines[lineIndex + 4],
+                        lines[lineIndex + 5]);
             }
             return new GeneratorPanelState(generatorId, dimension, x, y, z, anchorX, anchorY,
                     anchorZ, owner, ownerName, anchorKind, valid, reason, revision, active,

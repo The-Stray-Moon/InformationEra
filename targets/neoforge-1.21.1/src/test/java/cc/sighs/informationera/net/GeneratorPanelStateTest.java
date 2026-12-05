@@ -6,32 +6,44 @@ import cc.sighs.informationera.server.disk.StorageGeneratorPanel;
 import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 面板状态中的地形段必须可往返，且保存响应可以不带地形。 */
+/** 面板状态中的压缩地形段必须可往返，且保存响应可以不带地形。 */
 class GeneratorPanelStateTest {
 
     @Test
     void terrainSectionRoundTrips() {
-        int chunkX = -3;
-        int chunkZ = 4;
-        long key = GeneratorChunkPlan.chunkKey(chunkX, chunkZ);
-        GeneratorTerrainMap.Result terrain = new GeneratorTerrainMap.Result(2,
-                new int[]{0x112233, 0x445566, 0x778899, 0xAABBCC},
-                Map.of(key, "ABCD"));
-        StorageGeneratorPanel.Status status = status(terrain);
-        GeneratorPanelState parsed = GeneratorPanelState.parse(GeneratorPanelState.encode(status));
+        int chunkX = 2;
+        int chunkZ = 22;
+        int originX = -6;
+        int originZ = 14;
+        int samplesPerChunk = 2;
+        int width = GeneratorChunkPlan.MAP_SIZE_CHUNKS * samplesPerChunk;
+        int[] palette = {0x112233, 0x445566, 0x778899, 0xAABBCC};
+        byte[] samples = new byte[width * width];
+        int sampleX = (chunkX - originX) * samplesPerChunk + 1;
+        int sampleZ = (chunkZ - originZ) * samplesPerChunk + 1;
+        samples[sampleZ * width + sampleX] = 3;
+        GeneratorTerrainMap.Result terrain = new GeneratorTerrainMap.Result(samplesPerChunk,
+                originX, originZ, palette, samples);
+        GeneratorPanelState parsed = GeneratorPanelState.parse(
+                GeneratorPanelState.encode(status(terrain)));
         assertNotNull(parsed);
         assertNotNull(parsed.terrain());
-        assertEquals(2, parsed.terrain().samplesPerChunk());
+        assertEquals(samplesPerChunk, parsed.terrain().samplesPerChunk());
+        assertEquals(originX, parsed.terrain().originChunkX());
+        assertEquals(originZ, parsed.terrain().originChunkZ());
+        assertTrue(parsed.terrain().hasChunk(chunkX, chunkZ));
         assertEquals(0xAABBCC, parsed.terrain().colorAt(chunkX, chunkZ, 1, 1));
-        assertEquals(-1, parsed.terrain().colorAt(chunkX + 1, chunkZ, 0, 0));
+        assertEquals(-1, parsed.terrain().colorAt(chunkX, chunkZ, 0, 0));
+        assertFalse(parsed.terrain().hasChunk(chunkX + 1, chunkZ));
     }
 
     @Test
@@ -42,6 +54,15 @@ class GeneratorPanelStateTest {
         assertNull(parsed.terrain());
         assertEquals(GeneratorChunkPlan.chunkKey(2, 0),
                 parsed.selection().iterator().next());
+    }
+
+    @Test
+    void malformedTerrainIsIgnoredInsteadOfCorruptingState() {
+        GeneratorPanelState parsed = GeneratorPanelState.parse(
+                GeneratorPanelState.encode(status(null))
+                        + "@terrain\n2\n-6\n14\nzzzzzz\nnot-base64\n");
+        assertNotNull(parsed);
+        assertNull(parsed.terrain());
     }
 
     private static StorageGeneratorPanel.Status status(GeneratorTerrainMap.Result terrain) {

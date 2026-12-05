@@ -10,37 +10,42 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.MapColor;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 /**
  * 管理面板地图的服务端只读地表采样。
  *
  * <p>地图视野固定为 {@link GeneratorChunkPlan#MAP_SIZE_CHUNKS}×{@link GeneratorChunkPlan#MAP_SIZE_CHUNKS}
- * 个区块，每区块稀疏抽取 {@link #SAMPLES_PER_CHUNK}×{@link #SAMPLES_PER_CHUNK} 个地表柱，
- * 不做逐方块全量扫描。区块只通过 {@code getChunkNow} 读取；未加载区块不会被生成或加载，
- * 也不会返回任何地形数据，由客户端显示暗色网纹。
+ * 个区块，每区块取 {@link #SAMPLES_PER_CHUNK}×{@link #SAMPLES_PER_CHUNK} 个地表柱（约
+ * 1.33 格一个样本），不做逐方块三维扫描。区块只通过 {@code getChunkNow} 读取；未加载区块不会
+ * 被生成或加载，样本保持 0，由客户端显示暗色网纹。
  *
- * <p>每个样本是一个 6 位索引：低 2 位为坡面明暗，高 4 位为材质分类。分类颜色来自
- * Minecraft 自己的 {@link MapColor}，因此客户端不需要内置方块/地图数据。样本按区块
- * 打包成 64 个 URL-safe Base64 字符，状态包体积很小。
+ * <p>每个样本是一个 8 位索引：高 4 位为材质分类，低 2 位为明暗。水域的明暗来自真实的
+ * 海床深度（{@link Heightmap.Types#OCEAN_FLOOR}），陆地来自坡面高度差，因此水域和地形
+ * 都会显示真实起伏，而不是单一色块。陆地/材质颜色来自 Minecraft 自己的 {@link MapColor}，
+ * 水域使用由真实深度决定的蓝色阶；客户端不需要内置方块或地图数据。
+ *
+ * <p>整张样本矩阵由状态编码层做 Deflate + Base64 压缩，289 个区块的完整地图仍能放进
+ * 一个普通状态包；面板保存额外区块时不会重新采样。
  */
 public final class GeneratorTerrainMap {
 
-    /** 每区块的地表采样数（每轴）；2 格一个样本。 */
-    public static final int SAMPLES_PER_CHUNK = 8;
-    private static final int SAMPLE_STRIDE = 16 / SAMPLES_PER_CHUNK;
+    /** 每区块的地表采样数（每轴）；12 约 1.33 格一个样本。 */
+    public static final int SAMPLES_PER_CHUNK = 12;
     private static final int CHUNK_WINDOW = GeneratorChunkPlan.MAP_SIZE_CHUNKS;
     private static final int SAMPLE_WINDOW = CHUNK_WINDOW * SAMPLES_PER_CHUNK;
 
-    private static final char[] ALPHABET =
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toCharArray();
     private static final MapColor.Brightness[] SHADES = {
             MapColor.Brightness.LOWEST,
             MapColor.Brightness.LOW,
             MapColor.Brightness.NORMAL,
             MapColor.Brightness.HIGH
+    };
+
+    /** 水深着色：浅水到深水，仍然只由真实海床深度决定。 */
+    private static final int[] WATER_RAMP = {
+            0x163E68,
+            0x245F96,
+            0x2F86BE,
+            0x4FB6DD
     };
 
     private static final int[] PALETTE = buildPalette();
@@ -49,14 +54,14 @@ public final class GeneratorTerrainMap {
     }
 
     /**
-     * 采样结果。只有实际已加载的区块出现在 {@code chunks} 中；调色板是固定的
-     * {@code category * 4 + shade} 索引表，颜色值形如 {@code 0xRRGGBB}。
+     * 采样结果。{@code samples} 是按行存储的调色板索引；0 表示未加载/未知，其余为
+     * {@code category * 4 + shade}。{@code originChunkX/Z} 是 17×17 窗口左上角区块。
      */
-    public record Result(int samplesPerChunk, int[] palette, Map<Long, String> chunks) {
+    public record Result(int samplesPerChunk, int originChunkX, int originChunkZ,
+                         int[] palette, byte[] samples) {
         public Result {
             palette = palette == null ? new int[0] : palette.clone();
-            chunks = chunks == null ? Map.of()
-                    : Collections.unmodifiableMap(new LinkedHashMap<>(chunks));
+            samples = samples == null ? new byte[0] : samples.clone();
         }
     }
 
@@ -81,11 +86,12 @@ public final class GeneratorTerrainMap {
 
     /** 只读采样；绝不触发区块加载或世界写入。 */
     public static Result sample(ServerLevel level, int baseChunkX, int baseChunkZ) {
-        if (level == null) {
-            return new Result(SAMPLES_PER_CHUNK, PALETTE, Map.of());
-        }
         int originX = baseChunkX - GeneratorChunkPlan.MAP_RADIUS_CHUNKS;
         int originZ = baseChunkZ - GeneratorChunkPlan.MAP_RADIUS_CHUNKS;
+        if (level == null) {
+            return new Result(SAMPLES_PER_CHUNK, originX, originZ, PALETTE,
+                    new byte[0]);
+        }
         int minY = level.getMinBuildHeight();
         int maxY = level.getMaxBuildHeight() - 1;
 
@@ -103,8 +109,8 @@ public final class GeneratorTerrainMap {
                 chunks[gz * CHUNK_WINDOW + gx] = chunk;
                 for (int sz = 0; sz < SAMPLES_PER_CHUNK; sz++) {
                     for (int sx = 0; sx < SAMPLES_PER_CHUNK; sx++) {
-                        int localX = sx * SAMPLE_STRIDE;
-                        int localZ = sz * SAMPLE_STRIDE;
+                        int localX = localSample(sx);
+                        int localZ = localSample(sz);
                         int height = chunk.getHeight(Heightmap.Types.WORLD_SURFACE,
                                 localX, localZ);
                         int index = sampleIndex(gx, gz, sx, sz);
@@ -115,8 +121,9 @@ public final class GeneratorTerrainMap {
             }
         }
 
-        Map<Long, String> rows = new LinkedHashMap<>();
-        char[] row = new char[SAMPLES_PER_CHUNK * SAMPLES_PER_CHUNK];
+        byte[] samples = new byte[SAMPLE_WINDOW * SAMPLE_WINDOW];
+        BlockPos.MutableBlockPos localPos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos worldPos = new BlockPos.MutableBlockPos();
         for (int gz = 0; gz < CHUNK_WINDOW; gz++) {
             for (int gx = 0; gx < CHUNK_WINDOW; gx++) {
                 LevelChunk chunk = chunks[gz * CHUNK_WINDOW + gx];
@@ -127,23 +134,23 @@ public final class GeneratorTerrainMap {
                 int chunkZ = originZ + gz;
                 for (int sz = 0; sz < SAMPLES_PER_CHUNK; sz++) {
                     for (int sx = 0; sx < SAMPLES_PER_CHUNK; sx++) {
-                        int localX = sx * SAMPLE_STRIDE;
-                        int localZ = sz * SAMPLE_STRIDE;
+                        int localX = localSample(sx);
+                        int localZ = localSample(sz);
                         int index = sampleIndex(gx, gz, sx, sz);
-                        BlockState state = chunk.getBlockState(
-                                new BlockPos(localX, heights[index], localZ));
-                        BlockPos world = new BlockPos(
-                                chunkX * 16 + localX, heights[index], chunkZ * 16 + localZ);
-                        Category category = classify(level, world, state);
-                        int shade = shade(category, heights, sampled, index, gx, gz, sx, sz);
-                        row[sz * SAMPLES_PER_CHUNK + sx] =
-                                ALPHABET[category.ordinal() * SHADES.length + shade];
+                        int height = heights[index];
+                        localPos.set(localX, height, localZ);
+                        worldPos.set(chunkX * 16 + localX, height, chunkZ * 16 + localZ);
+                        BlockState state = chunk.getBlockState(localPos);
+                        Category category = classify(level, worldPos, state);
+                        int shade = category == Category.WATER
+                                ? waterShade(chunk, localX, localZ, height)
+                                : shade(category, heights, sampled, index, gx, gz, sx, sz);
+                        samples[index] = (byte) (category.ordinal() * SHADES.length + shade);
                     }
                 }
-                rows.put(GeneratorChunkPlan.chunkKey(chunkX, chunkZ), new String(row));
             }
         }
-        return new Result(SAMPLES_PER_CHUNK, PALETTE, rows);
+        return new Result(SAMPLES_PER_CHUNK, originX, originZ, PALETTE, samples);
     }
 
     private static int sampleIndex(int gx, int gz, int sx, int sz) {
@@ -151,12 +158,25 @@ public final class GeneratorTerrainMap {
                 + gx * SAMPLES_PER_CHUNK + sx;
     }
 
+    private static int localSample(int sample) {
+        return Math.min(15, sample * 16 / SAMPLES_PER_CHUNK);
+    }
+
+    /** 用真实海床深度区分浅滩、近海和深海；不改变水的材质分类。 */
+    private static int waterShade(LevelChunk chunk, int localX, int localZ, int surface) {
+        int floor = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, localX, localZ);
+        int depth = Math.max(0, surface - floor);
+        if (depth <= 1) {
+            return 3;
+        }
+        if (depth <= 4) {
+            return 2;
+        }
+        return depth <= 10 ? 1 : 0;
+    }
+
     private static int shade(Category category, short[] heights, boolean[] sampled,
                              int index, int gx, int gz, int sx, int sz) {
-        if (category == Category.WATER) {
-            // 水面用固定的细微波纹，不伪造地形；交替明暗让水域更容易辨认。
-            return ((gx * SAMPLES_PER_CHUNK + sx) + (gz * SAMPLES_PER_CHUNK + sz)) % 5 == 0 ? 3 : 2;
-        }
         int height = heights[index];
         int globalX = gx * SAMPLES_PER_CHUNK + sx;
         int globalZ = gz * SAMPLES_PER_CHUNK + sz;
@@ -282,7 +302,10 @@ public final class GeneratorTerrainMap {
         for (Category category : categories) {
             for (int shade = 0; shade < SHADES.length; shade++) {
                 palette[category.ordinal() * SHADES.length + shade] = category == Category.UNKNOWN
-                        ? 0x1B2024 : rgb(categoryMapColor(category), SHADES[shade]);
+                        ? 0x1B2024
+                        : category == Category.WATER
+                        ? WATER_RAMP[shade]
+                        : rgb(categoryMapColor(category), SHADES[shade]);
             }
         }
         return palette;

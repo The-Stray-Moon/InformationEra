@@ -823,7 +823,7 @@ final class GeneratorPanelWindowController {
     private static void drawChunkGrid(CanvasRenderingContext2D ctx, double size, double chunk) {
         ctx.setLineCap("square");
         for (int pass = 0; pass < 2; pass++) {
-            ctx.setStrokeStyle(pass == 0 ? "rgba(6,8,10,0.32)" : "rgba(255,255,255,0.12)");
+            ctx.setStrokeStyle(pass == 0 ? "rgba(6,8,10,0.40)" : "rgba(255,255,255,0.16)");
             ctx.setLineWidth(1.0);
             ctx.beginPath();
             for (int i = 0; i <= GeneratorChunkPlan.MAP_SIZE_CHUNKS; i++) {
