@@ -53,6 +53,7 @@ public final class InformationEraNeoForge121 {
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(cc.sighs.informationera.server.workbench.WorkbenchService::onContainerClosed);
     }
 
     // ---------------------------------------------------------------- 对外磁盘 API
@@ -93,6 +94,7 @@ public final class InformationEraNeoForge121 {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             cc.sighs.informationera.server.PathRuleAutomation.forget(player);
             cc.sighs.informationera.net.DiskRequestDispatcher.forgetWithdrawTickets(player);
+            cc.sighs.informationera.server.workbench.WorkbenchService.forget(player);
         }
     }
 
@@ -105,6 +107,7 @@ public final class InformationEraNeoForge121 {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             cc.sighs.informationera.server.PathRuleAutomation.forget(player);
             cc.sighs.informationera.net.DiskRequestDispatcher.forgetWithdrawTickets(player);
+            cc.sighs.informationera.server.workbench.WorkbenchService.forget(player);
         }
     }
 

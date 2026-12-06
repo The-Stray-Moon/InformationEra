@@ -378,6 +378,7 @@ public final class FileExplorerTrigger {
     private static void openDefault(DesktopWindowKind app) {
         switch (app) {
             case EXPLORER -> FileExplorerWindow.open();
+            case WORKBENCH -> WorkbenchClient.open();
             case START_MENU -> StartMenuController.open();
             case PATH_RULES -> PathRulesController.openNew();
             case SETTINGS -> SettingsWindowController.open();
@@ -638,6 +639,7 @@ public final class FileExplorerTrigger {
             boolean visible = switch (app) {
                 case START_MENU -> hasReactor;
                 case EXPLORER -> hasDrive;
+                case WORKBENCH -> hasDrive;
                 case PATH_RULES -> hasRuleContainer;
                 case SETTINGS -> inWorld;
                 // 共享/磁盘设置没有固定入口，只在已经打开过窗口时出现按钮。
@@ -667,6 +669,7 @@ public final class FileExplorerTrigger {
     private static void localizeButtons() {
         setButtonLabel(DesktopWindowKind.START_MENU, "informationera.start.title");
         setButtonLabel(DesktopWindowKind.EXPLORER, "informationera.fe.title");
+        setButtonLabel(DesktopWindowKind.WORKBENCH, "informationera.workbench.title");
         setButtonLabel(DesktopWindowKind.PATH_RULES, "informationera.rules.window_title");
         setButtonLabel(DesktopWindowKind.SETTINGS, "informationera.settings.title");
         setButtonLabel(DesktopWindowKind.SHARE, "informationera.share.title");

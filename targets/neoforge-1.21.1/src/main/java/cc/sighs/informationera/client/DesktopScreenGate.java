@@ -22,7 +22,8 @@ import java.util.WeakHashMap;
  *
  * <p>整套桌面只在 {@link Minecraft#screen} 是原版 {@link AbstractContainerScreen} 时显示并
  * 接受输入。没有界面、普通非容器 Screen、独立方块自己的 {@code ApricityScreen}（例如储存
- * 发生器面板）都保持隐藏，避免常驻 Overlay 抢走这些界面的鼠标/键盘输入。
+ * 发生器面板）以及内建工作台 {@link WorkbenchScreen} 都保持隐藏，避免常驻 Overlay 抢走
+ * 这些界面的鼠标/键盘输入。
  *
  * <p>隐藏使用 AUI 自己的持久渲染/自动渲染开关，不删除窗口 Document：窗口几何、草稿、
  * 最小化、标签页和规则选择都原样保留；再次进入容器时只恢复开关。任务栏和窗口文档都是
@@ -68,12 +69,22 @@ public final class DesktopScreenGate {
 
     /** Screen 本身是否属于可承载桌面的容器界面。 */
     static boolean isDesktopScreen(Screen screen) {
+        // 内建工作台是真实 CraftingScreen，但它的 AUI 内容面板自己占屏：任务栏与桌面
+        // 窗口必须停绘/停收输入，否则会和合成台槽位抢点击。
         return screen instanceof AbstractContainerScreen<?>
-                && !(screen instanceof ApricityContainerScreen);
+                && !(screen instanceof ApricityContainerScreen)
+                && !(screen instanceof WorkbenchScreen);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onScreenOpening(ScreenEvent.Opening event) {
+        if (WorkbenchClient.isWorkbenchPending()
+                && event.getNewScreen() instanceof net.minecraft.client.gui.screens.inventory.CraftingScreen) {
+            // 服务端刚为工作台打开了一个 CraftingMenu：客户端马上会把它换成 WorkbenchScreen，
+            // 这期间不能先亮出任务栏/桌面窗口。
+            hideNow();
+            return;
+        }
         apply(event.getNewScreen());
     }
 

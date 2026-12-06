@@ -2713,6 +2713,20 @@ public final class DiskRequestDispatcher {
 
     // ---------------------------------------------------------------- 工具
 
+    /**
+     * 把服务端储存身份转成只用于客户端去重的稳定 token。
+     *
+     * <p>共享投影的原始储存键可能包含所有者的卡 UUID；客户端只需要判断「是不是同一份
+     * 库存」，不需要知道底层身份，因此发送派生 token 而不是原文。
+     */
+    private static String dedupeKey(String storageKey) {
+        if (storageKey == null || storageKey.isEmpty()) {
+            return "";
+        }
+        return UUID.nameUUIDFromBytes(storageKey.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString();
+    }
+
     private static void reply(ServerPlayer player, PlayerDiskStore store, DeviceSlots device,
                               OpResult result, ReplyInfo info) {
         PlayerDisk cardDisk = null;
@@ -2738,7 +2752,8 @@ public final class DiskRequestDispatcher {
                             continue;
                         }
                         drives.add(new DrivePayload.Drive(backend.driveId(), iconKey,
-                                backend.displayName(), backend.view()));
+                                backend.displayName(), backend.view(), "", "", false,
+                                dedupeKey(backend.storageKey())));
                     } catch (RuntimeException broken) {
                         // 单只坏盘只从本次回包中省略，不影响其它磁盘/储存卡。
                     }
@@ -2754,7 +2769,7 @@ public final class DiskRequestDispatcher {
                         drives.add(new DrivePayload.Drive(backend.driveId(), iconKey,
                                 backend.displayName(), backend.view(),
                                 backend.entry().owner().toString(),
-                                backend.entry().ownerName(), true));
+                                backend.entry().ownerName(), true, dedupeKey(backend.storageKey())));
                     } catch (RuntimeException broken) {
                         // 单条坏共享不影响其它盘。
                     }

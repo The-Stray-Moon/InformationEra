@@ -21,6 +21,7 @@ public final class InformationEraClientTick {
     public static void onClientTick(ClientTickEvent.Post event) {
         FileExplorerTrigger.tick();
         DesktopScreenGate.tick();
+        WorkbenchClient.tick();
         // 一切交互只在世界里生效：主菜单/创建世界界面上没有可操作的磁盘。
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {

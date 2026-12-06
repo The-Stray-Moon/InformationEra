@@ -36,6 +36,17 @@ class DrivePayloadTest {
     }
 
     @Test
+    void roundTripsStorageKeyForCrossDiskDedupe() {
+        PlayerDisk disk = new PlayerDisk("Backpack");
+        String encoded = DrivePayload.encode(List.of(
+                new DrivePayload.Drive("bp:1", new ItemKey("minecraft:chest", ""),
+                        "Backpack", disk, "", "", false, "backpack:contents-uuid")));
+        assertNotNull(encoded);
+        DrivePayload.Drive decoded = DrivePayload.decode(encoded).get(0);
+        assertEquals("backpack:contents-uuid", decoded.storageKey());
+    }
+
+    @Test
     void roundTripsSharedOwnerMetadataSeparatelyFromDiskName() {
         PlayerDisk disk = new PlayerDisk("Shared Disk");
         String encoded = DrivePayload.encode(List.of(

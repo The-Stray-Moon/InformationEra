@@ -1,0 +1,142 @@
+/* 内建工作台：叠在原版合成台 GUI 右侧的内容面板。
+   位置与宽度由 Java 按合成台 leftPos/topPos 和文档缩放换算后写入；
+   这里只描述内容布局，不复制原版 GUI。 */
+.wb-body {
+    margin: 0;
+    overflow: hidden;
+}
+
+.wb-panel {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 300px;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 1;
+}
+
+.wb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wb-title {
+    font-size: 18px;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+.wb-disk-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wb-disk-label {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--ink-muted, #b6bac1);
+}
+
+.wb-disk {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 32px;
+    padding: 2px 8px;
+    font-family: inherit;
+    font-size: 13px;
+}
+
+/* AUI 原生 select 弹层：跟随 t01-ore 的深色组件，而不是浏览器白底。 */
+.wb-body .aui-select-popup {
+    font-family: inherit;
+    font-size: 13px;
+}
+
+.wb-body .aui-select-option {
+    font-family: inherit;
+}
+
+.wb-output {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 34px;
+}
+
+.wb-icon {
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wb-output-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.wb-output-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wb-output-count {
+    font-size: 13px;
+    min-height: 0;
+}
+
+.wb-slider-row {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.wb-slider-row:hover {
+    background: transparent;
+}
+
+.wb-slider-hit {
+    padding: 12px 0 6px;
+    cursor: pointer;
+}
+
+.wb-slider-hit .slider {
+    margin: 0;
+}
+
+.wb-scale {
+    display: flex;
+    justify-content: space-between;
+    margin-top: -4px;
+    font-size: 12px;
+    color: var(--ink-muted, #b6bac1);
+}
+
+.wb-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.wb-craft {
+    width: 100%;
+}
+
+.wb-status {
+    margin: 0;
+    min-height: 38px;
+    font-size: 12px;
+    line-height: 1.35;
+}

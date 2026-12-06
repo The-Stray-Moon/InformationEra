@@ -13,11 +13,24 @@ import cc.sighs.informationera.disk.PlayerDisk;
  * @param ownerId   共享盘所有者 UUID；本地盘为空
  * @param ownerName 共享盘所有者显示名；本地盘为空
  * @param shared    是否共享盘
+ * @param storageKey 服务端派生的稳定去重键（不是原始储存 UUID）；用于避免同一份库存
+ *                   以不同 drive id 出现时被重复统计，无法证明身份时为空
  */
 public record DriveMount(String id, ItemKey iconKey, String name, PlayerDisk disk,
-                         String ownerId, String ownerName, boolean shared) {
+                         String ownerId, String ownerName, boolean shared, String storageKey) {
+
+    public DriveMount {
+        ownerId = ownerId == null ? "" : ownerId;
+        ownerName = ownerName == null ? "" : ownerName;
+        storageKey = storageKey == null ? "" : storageKey;
+    }
 
     public DriveMount(String id, ItemKey iconKey, String name, PlayerDisk disk) {
-        this(id, iconKey, name, disk, "", "", false);
+        this(id, iconKey, name, disk, "", "", false, "");
+    }
+
+    public DriveMount(String id, ItemKey iconKey, String name, PlayerDisk disk,
+                      String ownerId, String ownerName, boolean shared) {
+        this(id, iconKey, name, disk, ownerId, ownerName, shared, "");
     }
 }

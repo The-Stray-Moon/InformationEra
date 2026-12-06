@@ -77,4 +77,16 @@ public class DesktopTaskbarModelTest {
         assertTrue(first.instanceId().startsWith(DesktopWindowKind.PATH_RULES.appId()));
         assertFalse(first.instanceId().isBlank());
     }
+
+    @Test
+    public void screenApplicationIsAlwaysOpenedAndNeverPreviewsOtherApps() {
+        DesktopWindow explorer = window(DesktopWindowKind.EXPLORER);
+        DesktopTaskbarModel.Group group = DesktopTaskbarModel.group(
+                DesktopWindowKind.WORKBENCH, List.of(explorer));
+        assertTrue(group.isEmpty());
+        assertEquals(DesktopTaskbarModel.Activation.OPEN_DEFAULT,
+                DesktopTaskbarModel.activation(group));
+        assertTrue(DesktopTaskbarModel.groups(List.of(explorer)).stream()
+                .noneMatch(existing -> existing.app() == DesktopWindowKind.WORKBENCH));
+    }
 }

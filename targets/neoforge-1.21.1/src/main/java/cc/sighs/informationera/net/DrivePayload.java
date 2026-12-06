@@ -24,7 +24,8 @@ import java.util.zip.GZIPOutputStream;
  */
 final class DrivePayload {
 
-    private static final String HEADER = "V\t2\n";
+    private static final String HEADER = "V\t3\n";
+    private static final String HEADER_V2 = "V\t2\n";
     private static final String HEADER_V1 = "V\t1\n";
     private static final char SEP = '\t';
     private static final int MAX_LINE_CHARS = 2 * 1024 * 1024;
@@ -34,10 +35,21 @@ final class DrivePayload {
     }
 
     record Drive(String driveId, ItemKey iconKey, String displayName, PlayerDisk disk,
-                 String ownerId, String ownerName, boolean shared) {
+                 String ownerId, String ownerName, boolean shared, String storageKey) {
+
+        Drive {
+            ownerId = ownerId == null ? "" : ownerId;
+            ownerName = ownerName == null ? "" : ownerName;
+            storageKey = storageKey == null ? "" : storageKey;
+        }
 
         Drive(String driveId, ItemKey iconKey, String displayName, PlayerDisk disk) {
-            this(driveId, iconKey, displayName, disk, "", "", false);
+            this(driveId, iconKey, displayName, disk, "", "", false, "");
+        }
+
+        Drive(String driveId, ItemKey iconKey, String displayName, PlayerDisk disk,
+              String ownerId, String ownerName, boolean shared) {
+            this(driveId, iconKey, displayName, disk, ownerId, ownerName, shared, "");
         }
     }
 
@@ -63,6 +75,7 @@ final class DrivePayload {
             appendField(sb, drive.ownerId());
             appendField(sb, drive.ownerName());
             appendField(sb, drive.shared() ? "1" : "0");
+            appendField(sb, drive.storageKey());
             sb.append(SEP).append(packed).append('\n');
         }
         return DiskPayload.encodeOpaque(sb.toString());
@@ -76,12 +89,19 @@ final class DrivePayload {
         if (raw.isEmpty()) {
             return List.of();
         }
+        boolean v3;
         boolean v2;
         int start;
         if (raw.startsWith(HEADER)) {
+            v3 = true;
             v2 = true;
             start = HEADER.length();
+        } else if (raw.startsWith(HEADER_V2)) {
+            v3 = false;
+            v2 = true;
+            start = HEADER_V2.length();
         } else if (raw.startsWith(HEADER_V1)) {
+            v3 = false;
             v2 = false;
             start = HEADER_V1.length();
         } else {
@@ -108,14 +128,25 @@ final class DrivePayload {
             String diskText;
             String ownerId;
             String ownerName;
+            String storageKey;
             boolean shared;
-            if (v2) {
+            if (v3) {
+                if (parts.length < 10) {
+                    return null;
+                }
+                ownerId = parts[5];
+                ownerName = parts[6];
+                shared = "1".equals(parts[7]);
+                storageKey = parts[8];
+                diskText = unpackDisk(parts[9]);
+            } else if (v2) {
                 if (parts.length < 9) {
                     return null;
                 }
                 ownerId = parts[5];
                 ownerName = parts[6];
                 shared = "1".equals(parts[7]);
+                storageKey = "";
                 diskText = unpackDisk(parts[8]);
             } else {
                 if (parts.length < 6) {
@@ -124,6 +155,7 @@ final class DrivePayload {
                 ownerId = "";
                 ownerName = "";
                 shared = false;
+                storageKey = "";
                 diskText = unpackDisk(parts[5]);
             }
             if (diskText == null) {
@@ -139,7 +171,8 @@ final class DrivePayload {
             } catch (IllegalArgumentException invalid) {
                 return null;
             }
-            drives.add(new Drive(parts[1], icon, parts[4], disk, ownerId, ownerName, shared));
+            drives.add(new Drive(parts[1], icon, parts[4], disk, ownerId, ownerName, shared,
+                    storageKey));
         }
         return drives;
     }

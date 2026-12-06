@@ -9,10 +9,15 @@ package cc.sighs.informationera.client;
  *
  * <p>默认尺寸用于第一次打开；之后从 {@code config/informationera-window.json} 恢复。
  * 最小尺寸只约束手动拖动缩放，视口比它还小时仍以视口为准。
+ *
+ * <p>{@link #WORKBENCH} 是任务栏上的真实 Screen 应用，不创建 {@link DesktopWindow}：
+ * 它的应用分组永远为空，因此任务栏点击固定走「打开默认实例」（原生工作台 Screen），
+ * 也不会出现在窗口预览里。其余种类仍是受 {@link DesktopWindowManager} 管理的窗口。
  */
 enum DesktopWindowKind {
 
     EXPLORER("explorer", "informationera.fe.title", 980, 600, 480, 320, false),
+    WORKBENCH("workbench", "informationera.workbench.title", 720, 520, 420, 320, true),
     START_MENU("start-menu", "informationera.start.title", 760, 560, 420, 340, true),
     PATH_RULES("rules", "informationera.rules.window_title", 1120, 700, 520, 360, false),
     SETTINGS("settings", "informationera.settings.title", 680, 600, 420, 360, true),
