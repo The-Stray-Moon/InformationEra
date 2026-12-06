@@ -10,13 +10,14 @@ import java.util.UUID;
 /**
  * 设备界面上的芯片初始化提示。
  *
- * <p>空白芯片首次真正装入设备后，服务端状态会带上 chip id + {@code initialized=false}；
- * 这个控制器直接在任务栏 Overlay 文档里弹出四选一初始化 modal，不需要玩家再手工打开规则窗口。
+ * <p>自动提示只由玩家主动打开资源管理器触发：打开动作先置位一次，下一次服务端空白芯片状态
+ * 到达时按 {@code [prompts] chipInit} 策略弹窗/自动初始化/保持空白。状态包、tick、进世界、
+ * 设备变动和打开其它窗口都不会自行弹窗。
  *
- * <p>状态包可能连续到达：同一枚芯片只弹一次，弹窗打开期间重复状态不会重置选择；玩家取消后
- * 保持空白，并记住该芯片本次插入会话已取消，避免每个状态包都重新弹。芯片被拔下/换成另一枚
- * 时清除取消记录并针对新芯片重新判断；确认请求始终使用弹窗当前绑定的 chip id，服务端还会
- * 再次校验它与真实已装芯片一致，因此换芯片不会把初始化写到旧芯片上。
+ * <p>置位在一次状态后被消费：弹窗打开期间重复状态不会重置选择；玩家取消后保持空白，并记住
+ * 该芯片已取消，后续迟到状态包不会循环弹窗。只有下一次显式打开资源管理器才会重新评估。
+ * 芯片被拔下/换成另一枚时清除旧取消记录；确认请求始终使用弹窗当前绑定的 chip id，服务端
+ * 还会再次校验它与真实已装芯片一致，因此换芯片不会把初始化写到旧芯片上。
  */
 public final class PathRuleChipInitPrompt {
 
@@ -36,12 +37,12 @@ public final class PathRuleChipInitPrompt {
     private static boolean open;
     private static boolean saving;
     private static boolean pendingCheck;
+    private static boolean pendingExplorerOpen;
     private static boolean manualRequest;
     private static long savingSince;
 
+    private static final ChipInitPromptTrigger trigger = new ChipInitPromptTrigger();
     private static String currentChipId = "";
-    private static String lastSeenChipId = "";
-    private static String dismissedChipId = "";
     private static String autoSubmittingChipId = "";
     private static long autoSubmittingSince;
 
@@ -106,13 +107,36 @@ public final class PathRuleChipInitPrompt {
         }
         localize();
         bound = true;
+        if (pendingExplorerOpen) {
+            pendingExplorerOpen = false;
+            trigger.explorerOpened();
+        }
         if (pendingCheck) {
             pendingCheck = false;
             refresh();
         }
     }
 
-    /** 服务端状态到达：先于 PathRulesController 调用，用于在规则窗口创建前也能弹出。 */
+    /**
+     * 用户主动打开资源管理器时调用；这是自动提示唯一的触发入口。
+     *
+     * <p>不直接读取缓存状态：打开动作会向服务端请求一次权威状态，等下一次状态包到达后再
+     * 按芯片决定是否提示，避免迟到/旧芯片状态包把初始化写到错误芯片上。
+     */
+    static void onExplorerOpened() {
+        if (!bound) {
+            pendingExplorerOpen = true;
+            return;
+        }
+        trigger.explorerOpened();
+    }
+
+    /**
+     * 服务端状态到达：只更新芯片身份与取消记录，绝不因为状态包自行弹窗。
+     *
+     * <p>自动提示必须由 {@link #onExplorerOpened()} 先置位；置位在一次空白芯片状态后被消费，
+     * 因此取消后的迟到状态包不会循环弹窗。手动入口仍通过 {@link #manualRequest} 优先处理。
+     */
     public static void onServerState(String rawChipId, boolean initialized, boolean ok,
                                      String messageKey, String messageArg) {
         if (!bound) {
@@ -124,10 +148,9 @@ public final class PathRuleChipInitPrompt {
             reset();
             return;
         }
-        if (!chipId.equals(lastSeenChipId)) {
+        boolean chipChanged = trigger.rememberChip(chipId);
+        if (chipChanged) {
             // 换芯片/重新插入：上一枚芯片的取消记录不能串到新芯片。
-            lastSeenChipId = chipId;
-            dismissedChipId = "";
             if (!chipId.equals(autoSubmittingChipId)) {
                 autoSubmittingChipId = "";
             }
@@ -138,7 +161,8 @@ public final class PathRuleChipInitPrompt {
         if (initialized) {
             autoSubmittingChipId = "";
             hide();
-            dismissedChipId = "";
+            trigger.clearDismissal();
+            trigger.disarm();
             manualRequest = false;
             return;
         }
@@ -163,26 +187,30 @@ public final class PathRuleChipInitPrompt {
             // 同一枚空白芯片的连续状态包不重置选择、不重复弹。
             return;
         }
-        if (!manualRequest && chipId.equals(dismissedChipId)) {
+        if (manualRequest) {
+            manualRequest = false;
+            trigger.disarm();
+            show(chipId);
             return;
         }
-        if (!manualRequest) {
-            PromptPolicy.Policies policies = ExplorerPreferences.prompts();
-            PromptPolicy.ChipInitPlan plan = PromptPolicy.resolveChipInit(
-                    policies.chipInit(), policies.chipInitMode(),
-                    policies.chipInitAutoCategorization());
-            if (plan.kind() == PromptPolicy.ChipPlanKind.CANCEL) {
-                // 自动取消沿用“稍后”按钮的状态：保持空白，不写服务端。
-                dismissedChipId = chipId;
-                hide();
-                return;
-            }
-            if (plan.kind() == PromptPolicy.ChipPlanKind.CONFIRM) {
-                autoSubmit(chipId, plan.mode(), plan.useAutoCategorizationFolder());
-                return;
-            }
+        if (!trigger.consumeAutoPrompt(chipId)) {
+            // 没有主动打开资源管理器、已经取消、或状态已经迟到：保持安静。
+            return;
         }
-        manualRequest = false;
+        PromptPolicy.Policies policies = ExplorerPreferences.prompts();
+        PromptPolicy.ChipInitPlan plan = PromptPolicy.resolveChipInit(
+                policies.chipInit(), policies.chipInitMode(),
+                policies.chipInitAutoCategorization());
+        if (plan.kind() == PromptPolicy.ChipPlanKind.CANCEL) {
+            // 自动取消沿用“稍后”按钮的状态：保持空白，不写服务端。
+            trigger.dismiss(chipId);
+            hide();
+            return;
+        }
+        if (plan.kind() == PromptPolicy.ChipPlanKind.CONFIRM) {
+            autoSubmit(chipId, plan.mode(), plan.useAutoCategorizationFolder());
+            return;
+        }
         show(chipId);
     }
 
@@ -214,7 +242,8 @@ public final class PathRuleChipInitPrompt {
             return;
         }
         String chipId = PathRulesController.lastChipId().toString();
-        dismissedChipId = "";
+        trigger.clearDismissal();
+        trigger.disarm();
         autoSubmittingChipId = "";
         manualRequest = false;
         if (open && chipId.equals(currentChipId)) {
@@ -258,11 +287,11 @@ public final class PathRuleChipInitPrompt {
 
     static void reset() {
         hide();
-        lastSeenChipId = "";
-        dismissedChipId = "";
+        trigger.reset();
         autoSubmittingChipId = "";
         manualRequest = false;
         pendingCheck = false;
+        pendingExplorerOpen = false;
     }
 
     private static void refresh() {
@@ -271,6 +300,11 @@ public final class PathRuleChipInitPrompt {
     }
 
     private static void show(String chipId) {
+        if (!DesktopScreenGate.isVisible()) {
+            // 桌面/容器隐藏时不允许把弹窗状态留在“已打开”，否则再进容器会突然出现。
+            hide();
+            return;
+        }
         if (!bound || chipId == null || chipId.isEmpty()) {
             pendingCheck = true;
             return;
@@ -306,7 +340,7 @@ public final class PathRuleChipInitPrompt {
 
     private static void dismiss() {
         if (open) {
-            dismissedChipId = currentChipId;
+            trigger.dismiss(currentChipId);
         }
         hide();
     }

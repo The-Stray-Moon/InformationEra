@@ -151,6 +151,29 @@ final class ItemHandlerDiskBackend implements DiskBackend {
     }
 
     @Override
+    public boolean sharesStorageWith(IItemHandler other) {
+        if (other == null) {
+            return false;
+        }
+        if (other == handler) {
+            return true;
+        }
+        // 容器槽位常通过 InvWrapper 包装，同一 Container 的不同 wrapper 仍是同一份储存。
+        if (handler instanceof net.neoforged.neoforge.items.wrapper.InvWrapper self
+                && other instanceof net.neoforged.neoforge.items.wrapper.InvWrapper target) {
+            return self.getInv() == target.getInv();
+        }
+        return false;
+    }
+
+    @Override
+    public boolean sharesStorageWith(net.minecraft.world.Container other) {
+        return other != null
+                && handler instanceof net.neoforged.neoforge.items.wrapper.InvWrapper wrapper
+                && wrapper.getInv() == other;
+    }
+
+    @Override
     public String settingsStorageId() {
         return "drive:" + id.wire();
     }

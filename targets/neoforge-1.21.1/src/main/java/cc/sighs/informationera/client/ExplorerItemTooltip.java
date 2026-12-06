@@ -106,7 +106,8 @@ public final class ExplorerItemTooltip {
         if (document == null || !document.isActive()
                 || row == null || !row.isConnected() || !row.isHover
                 || stack == null || stack.isEmpty()
-                || FileExplorerWindow.isFileDragActive()) {
+                || FileExplorerWindow.isFileDragActive()
+                || CarriedDepositClient.hasCarried()) {
             return false;
         }
         Position mouse = document.getMouseDocumentPosition();
@@ -121,6 +122,10 @@ public final class ExplorerItemTooltip {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRenderHud(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        if (!DesktopScreenGate.isVisible()) {
+            hide(null);
+            return;
+        }
         // 有 Screen 时由 ScreenEvent 分支负责；这里再画就会重复。
         if (mc.screen != null) {
             return;
@@ -131,6 +136,10 @@ public final class ExplorerItemTooltip {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRenderScreen(ScreenEvent.Render.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        if (!DesktopScreenGate.isVisible()) {
+            hide(null);
+            return;
+        }
         // NeoForge 也会给每个 GUI Layer 发同一个事件，只认当前真正的 Screen，避免重复绘制。
         if (mc.screen == null || event.getScreen() != mc.screen) {
             return;

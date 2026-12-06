@@ -900,5 +900,9 @@
   "item.informationera.locator_anchor": "Quantum Entanglement Locator Anchor",
   "item.informationera.locator_anchor.tooltip": "Insert into the Start menu device slot to access shared disks and generator network disks",
   "informationera.msg.locator_required": "A locator anchor is required in the device slot",
-  "informationera.generator.msg.locator_required": "A locator anchor is required in the device slot"
+  "informationera.generator.msg.locator_required": "A locator anchor is required in the device slot",
+  "informationera.msg.slot_same_storage": "That slot is backed by the same real storage as this disk; refusing to move items back into itself",
+  "informationera.msg.container_changed": "The container changed; reopen it and try again",
+  "informationera.msg.carried_changed": "The carried item changed; click the item you want to deposit again",
+  "informationera.msg.carried_partial": "The disk accepted %s of %s items; the rest stayed on the cursor"
 }

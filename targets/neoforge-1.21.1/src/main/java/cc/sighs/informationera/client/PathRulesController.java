@@ -66,6 +66,9 @@ public final class PathRulesController {
 
     /** 创建一个新的路径规则窗口实例；每个实例有自己的草稿、焦点、几何与最小化状态。 */
     public static void openNew() {
+        if (!DesktopScreenGate.isVisible()) {
+            return;
+        }
         if (!DiskStateHandler.pathRuleChipInserted() && !DiskStateHandler.hasAnyDrive()) {
             DiskClient.showMessage("informationera.rules.chip_required", null);
             return;

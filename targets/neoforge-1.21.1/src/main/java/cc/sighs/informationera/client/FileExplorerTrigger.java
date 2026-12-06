@@ -93,6 +93,8 @@ public final class FileExplorerTrigger {
             globalGhost = document.getElementById("fe-global-drag-ghost");
             collectAppButtons();
             PathRuleChipInitPrompt.bind(document);
+            DesktopScreenGate.guardKeyboard(document);
+            DesktopScreenGate.applyTo(document);
             bind();
             DesktopWindowManager.setChangeListener(FileExplorerTrigger::onWindowStackChanged);
             created = true;
@@ -711,6 +713,20 @@ public final class FileExplorerTrigger {
 
     public static Document getDocument() {
         return document;
+    }
+
+    /**
+     * 屏幕坐标是否命中任务栏自己的界面（按钮组、预览、开始菜单、Jump List、初始化弹窗）。
+     *
+     * <p>任务栏文档铺满屏幕但只有这些节点可命中；body/html 不算命中。跨窗口拖拽和槽位
+     * 取出的落点判定用它阻止“拖到任务栏却穿透到下面容器”。
+     */
+    static boolean isPointerOverTaskbar(Position screenPos) {
+        if (document == null || !document.isActive() || screenPos == null) {
+            return false;
+        }
+        Element hit = document.hitTest(document.screenToDocumentPosition(screenPos));
+        return hit != null && hit != document.body && hit != document.documentElement;
     }
 
     public static Element getGlobalGhost() {

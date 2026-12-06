@@ -151,6 +151,23 @@ public final class DiskClient {
         deposit(folderId, slots, null);
     }
 
+    /**
+     * 把菜单当前 carried 物品直接存入指定文件夹。
+     *
+     * <p>客户端只声明「点击时看到的是哪一堆」：item、组件、数量和菜单 id 都只是陈旧性
+     * 校验的输入；服务端重新读取真实 carried 并以此为准，部分接收时只扣实际入库量。
+     */
+    public static void depositCarried(String folderId, ItemKey key, int count, String displayName,
+                                      int menuId) {
+        if (key == null || count <= 0) {
+            return;
+        }
+        send(new DiskRequestPacket(RequestType.DEPOSIT_CARRIED,
+                resolveTargetFolder(folderId), key.itemId(), key.nbt(),
+                String.valueOf(count), String.valueOf(menuId),
+                nz(displayName, "")));
+    }
+
     /** 把磁盘里的一种物品取出到某个槽位；数量由服务端按槽位上限决定。 */
     public static void withdraw(ItemKey key, int slotIndex, long wanted) {
         withdraw(key, slotIndex, wanted, null);

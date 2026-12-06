@@ -66,8 +66,11 @@ public final class FileExplorerWindow {
     private FileExplorerWindow() {
     }
 
-    /** 每次调用创建一个新窗口。 */
+    /** 每次调用创建一个新窗口；只有容器界面占用桌面时才允许打开。 */
     public static void open() {
+        if (!DesktopScreenGate.isVisible()) {
+            return;
+        }
         // 储存卡或精妙背包任意一种磁盘存在就能打开；空设备没有盘可看。
         if (!DiskStateHandler.hasAnyDrive()) {
             DiskClient.showMessage("informationera.msg.no_drive", null);
@@ -90,12 +93,17 @@ public final class FileExplorerWindow {
         DiskClient.setAnyWindowOpen(true);
         DiskClient.setFocusedFolder(controller.currentKey());
         focus(controller);
+        // 只有玩家主动打开资源管理器时才允许自动评估一次空白芯片初始化提示。
+        PathRuleChipInitPrompt.onExplorerOpened();
         // 向服务端要一次权威状态，界面先用空盘渲染、状态到达后自动刷新。
         DiskClient.open();
     }
 
     /** 打开新窗口并定位到指定路径。 */
     public static void openAt(String pathKey) {
+        if (!DesktopScreenGate.isVisible()) {
+            return;
+        }
         open();
         if (!windows.isEmpty()) {
             FileExplorerController controller = windows.get(windows.size() - 1);
@@ -110,7 +118,7 @@ public final class FileExplorerWindow {
      * 没有插卡时 {@link #open()} 自己会提示并返回，这里保持 no-op。
      */
     public static void searchItem(ItemKey key, String query) {
-        if (key == null) {
+        if (key == null || !DesktopScreenGate.isVisible()) {
             return;
         }
         FileExplorerController controller = focused();
@@ -371,6 +379,22 @@ public final class FileExplorerWindow {
         }
     }
 
+    /**
+     * 离开容器/桌面隐藏时收起所有不属于窗口文档的浮层和交互状态。
+     *
+     * <p>窗口文档本身由 {@link DesktopScreenGate} 停绘/停收输入；这里只处理原版提示框、
+     * 任务栏预览、拖拽虚影和窗口内悬停状态，窗口、草稿、最小化状态都不动。
+     */
+    static void hideTransientUi() {
+        cancelDrag();
+        cancelTabDrag();
+        hideGlobalGhost();
+        for (FileExplorerController controller : new ArrayList<>(windows)) {
+            controller.onDesktopHidden();
+        }
+        ExplorerItemTooltip.hide(null);
+    }
+
     /** 右键拖拽是否正在进行（用于抑制拖拽期间的右键菜单）。 */
     public static boolean isRightDragActive() {
         return dragSource != null && dragRight && dragActive;
@@ -392,19 +416,33 @@ public final class FileExplorerWindow {
     public static void beginFileDrag(FileExplorerController source, List<VirtualFileSystem.Entry> entries,
                                      String sourceKey, boolean right) {
         Position mouse = Operation.getMousePositionDirectly();
-        if (mouse == null || entries.isEmpty()) {
+        if (mouse == null) {
+            return;
+        }
+        beginFileDrag(source, entries, sourceKey, right, mouse.x, mouse.y);
+    }
+
+    /**
+     * 用 AUI 事件里的真实屏幕坐标登记拖拽起点。
+     *
+     * <p>不要在事件回调里回读系统光标：AUI 文档可能被缩放/平移，后台调试时系统光标也
+     * 可能不在窗口上；用事件坐标才能保证起拖阈值和后续松手落在同一个坐标系。
+     */
+    public static void beginFileDrag(FileExplorerController source, List<VirtualFileSystem.Entry> entries,
+                                     String sourceKey, boolean right, double screenX, double screenY) {
+        if (entries.isEmpty()) {
             return;
         }
         dragSource = source;
         dragEntries = new ArrayList<>(entries);
         dragSourceKey = sourceKey;
         dragRight = right;
-        dragStartX = mouse.x;
-        dragStartY = mouse.y;
+        dragStartX = screenX;
+        dragStartY = screenY;
         dragActive = false;
     }
 
-    /** 每客户端 tick 调用一次，推进跨窗口拖拽。 */
+    /** 每客户端 tick 调用一次，推进跨窗口拖拽；AUI 事件缺失时仍由这里兜底。 */
     public static void dragTick() {
         if (dragSource == null) {
             return;
@@ -413,15 +451,34 @@ public final class FileExplorerWindow {
         if (mouse == null) {
             return;
         }
+        dragTickAt(mouse.x, mouse.y, (Operation.getMouseButtons() & 1) != 0);
+    }
 
+    /**
+     * AUI 文档 mousemove 的正常回调：用事件坐标立即推进拖拽。
+     *
+     * <p>跨窗口拖拽离开窗口后 AUI 不再向源文档派发 mousemove，这时仍由 tick 兜底；
+     * 窗口内的移动和后台/缩放场景则直接用事件坐标，不依赖系统光标。
+     */
+    public static void dragPointerMoved(double screenX, double screenY) {
+        if (dragSource == null) {
+            return;
+        }
+        dragTickAt(screenX, screenY, true);
+    }
+
+    private static void dragTickAt(double mouseX, double mouseY, boolean leftDown) {
+        if (dragSource == null) {
+            return;
+        }
         if (!dragActive) {
             // 左键未激活且已释放：只是普通点击，取消潜在拖拽。
-            if (!dragRight && (Operation.getMouseButtons() & 1) == 0) {
+            if (!dragRight && !leftDown) {
                 cancelDrag();
                 return;
             }
-            double dx = mouse.x - dragStartX;
-            double dy = mouse.y - dragStartY;
+            double dx = mouseX - dragStartX;
+            double dy = mouseY - dragStartY;
             if (dx * dx + dy * dy <= 25) {
                 return;
             }
@@ -435,16 +492,14 @@ public final class FileExplorerWindow {
             dragSource.driveGhostIcons();
         }
 
+        Position mouse = new Position(mouseX, mouseY);
         moveGlobalGhost();
         updateDragCursorAndHover(mouse);
 
         // 右键拖拽的释放由 document mouseup 同步处理，避免 contextmenu 与 tick 竞争；
-        // 左键跨窗口拖拽仍由这里轮询释放。
-        if (!dragRight) {
-            boolean released = (Operation.getMouseButtons() & 1) == 0;
-            if (released) {
-                finishDrag(mouse.x, mouse.y);
-            }
+        // 左键在没有 mouseup 送达源文档时（例如窗口外释放）仍由这里兜底。
+        if (!dragRight && !leftDown) {
+            finishDrag(mouseX, mouseY);
         }
     }
 
@@ -655,13 +710,23 @@ public final class FileExplorerWindow {
         }
     }
 
-    /** 由源窗口的 document mouseup 同步调用，解决右键 contextmenu 与 tick 轮询的时序竞争。 */
     public static void dragMouseUp(double screenX, double screenY) {
+        dragMouseUp(screenX, screenY, -1);
+    }
+
+    /**
+     * 由源窗口的 document mouseup 同步调用，{@code button} 为 AUI 的 GLFW 按钮号。
+     *
+     * <p>左右键都在这里收尾：右键避免 contextmenu 与 tick 竞争；左键在窗口外/槽位上方
+     * 释放时不再等待下一 tick，确保松手命中的就是当前可见的落点。没有送达任何文档的
+     * 释放仍由 {@link #dragTick()} 兜底。按钮必须与起拖键一致，另一个键的释放不能
+     * 提前结束当前拖拽。
+     */
+    public static void dragMouseUp(double screenX, double screenY, int button) {
         if (dragSource == null) {
             return;
         }
-        if (!dragRight) {
-            // 左键跨窗口可能鼠标已经在其它窗口释放，这里仅作兜底；真正收尾交给 tick。
+        if (button >= 0 && button != (dragRight ? 1 : 0)) {
             return;
         }
         if (!dragActive) {
@@ -714,38 +779,15 @@ public final class FileExplorerWindow {
         }
 
         // 鼠标不在任何资源管理器窗口上：这时才轮到容器槽位。
+        // 但其他桌面窗口/任务栏/模态遮罩同样不能穿透，必须先整体确认落点不在桌面上。
         if (!dragRight && dragEntries != null && !dragEntries.isEmpty()
-                && !pointerOverAnyExplorerWindow(screenX, screenY)) {
+                && !DesktopScreenGate.isPointerOverDesktop(screenX, screenY)) {
             Slot slot = ContainerSlotInterop.slotAt(screenX, screenY);
             if (slot != null) {
                 withdrawIntoSlot(slot);
             }
         }
         cancelDrag();
-    }
-
-    /**
-     * 鼠标是否落在任一资源管理器窗口的可见区域上（含标题栏、工具栏、空白处，不限于内容区）。
-     *
-     * <p>与 {@link #resolveDropTarget} 的区别：那个只认「可放置的落点」（文件夹行或内容区），
-     * 这里认整个窗口。松手时用它来确保鼠标还在窗口里就绝不穿透到底下的容器。
-     */
-    private static boolean pointerOverAnyExplorerWindow(double screenX, double screenY) {
-        Position screenPos = new Position(screenX, screenY);
-        List<Document> layered = DocumentLayerOrder.frontToBack(Document.getAll());
-        if (layered == null) {
-            return false;
-        }
-        for (Document document : layered) {
-            FileExplorerController controller = controllerFor(document);
-            if (controller == null || !controller.isOpen()) {
-                continue;
-            }
-            if (controller.hitsOwnWindow(screenPos)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

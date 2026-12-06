@@ -185,6 +185,22 @@ final class DesktopWindow {
         return closed;
     }
 
+    /**
+     * 屏幕坐标是否落在本窗口的可见内容上。
+     *
+     * <p>用于跨窗口拖拽/槽位落点判定：只要鼠标还在任何一个桌面窗口上，就不能把它当成
+     * 透过窗口落到下面容器槽位的操作。透明背景、最小化窗口和已关闭窗口都不算命中。
+     */
+    boolean containsScreenPoint(Position screenPos) {
+        if (closed || minimized || document == null || !document.isActive()
+                || window == null || screenPos == null) {
+            return false;
+        }
+        Position local = document.screenToDocumentPosition(screenPos);
+        Element hit = document.hitTest(local);
+        return hit != null && (hit == window || window.contains(hit));
+    }
+
     String taskbarTitle() {
         String custom = taskbarTitleOverride == null ? "" : taskbarTitleOverride.trim();
         if (!custom.isEmpty()) {
@@ -460,7 +476,11 @@ final class DesktopWindow {
         if (document == null) {
             return;
         }
+        DesktopScreenGate.guardKeyboard(document);
         document.addEventListener("mousedown", e -> {
+            if (!DesktopScreenGate.isVisible()) {
+                return;
+            }
             if (e instanceof MouseEvent me && me.button == 0 && isOpen() && !closed) {
                 DesktopWindowManager.focus(this);
             }

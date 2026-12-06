@@ -31,7 +31,14 @@ import java.util.List;
  *
  * <h2>从资源管理器拖到槽位：取出物品</h2>
  * 拖拽落点判定在 {@link FileExplorerWindow} 的跨窗口拖拽流程里，这里只提供
- * 「把屏幕坐标映射到某个容器槽位」的能力，供其调用。
+ * 「把屏幕坐标映射到某个容器槽位」的能力，供其调用。落点被任一桌面窗口、任务栏或
+ * 模态遮罩覆盖时返回 null，窗口内的原生事件也由资源管理器消费，不会穿透到槽位；
+ * 真正的槽位规则、同源储存、容量与 ACL 仍由服务端重新校验。
+ *
+ * <h2>carried 单击资源管理器：存入文件夹</h2>
+ * 原版 pickup 到 carried 后，{@link FileExplorerController} 的捕获阶段 click 监听按
+ * {@link CarriedDepositClient} 解析目标文件夹并发送 {@code DEPOSIT_CARRIED}；不经过
+ * 物品栏中转。
  */
 @EventBusSubscriber(modid = InformationEraNeoForge121.MOD_ID, value = Dist.CLIENT)
 public final class ContainerSlotInterop {
@@ -104,10 +111,14 @@ public final class ContainerSlotInterop {
         if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) {
             return null;
         }
+        // 桌面窗口/任务栏/模态遮罩盖住的区域不能穿透到底下的槽位。
+        if (DesktopScreenGate.isPointerOverDesktop(guiX, guiY)) {
+            return null;
+        }
         AbstractContainerMenu menu = screen.getMenu();
         for (int i = 0; i < menu.slots.size(); i++) {
             Slot slot = menu.getSlot(i);
-            if (!slot.isActive()) {
+            if (!slot.isActive() || slot.isFake()) {
                 continue;
             }
             // 槽位坐标是屏幕内相对坐标，需要加上界面的左上偏移。

@@ -33,7 +33,7 @@ public final class DepositHintTooltip {
 
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
-        if (ExplorerItemTooltip.isRendering()) {
+        if (ExplorerItemTooltip.isRendering() || !DesktopScreenGate.isVisible()) {
             return;
         }
         if (!FileExplorerWindow.isAnyWindowShowing()) {

@@ -72,6 +72,9 @@ public final class StartMenuController {
 
     /** 打开单实例开始菜单窗口；已存在时恢复并聚焦。 */
     static void open() {
+        if (!DesktopScreenGate.isVisible()) {
+            return;
+        }
         if (windowSession != null) {
             DesktopWindowManager.restore(windowSession);
             return;

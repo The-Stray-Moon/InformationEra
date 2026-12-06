@@ -79,6 +79,9 @@ public final class ShareWindowController {
     // ------------------------------------------------------------ 生命周期
 
     public static void open() {
+        if (!DesktopScreenGate.isVisible()) {
+            return;
+        }
         if (document != null) {
             DesktopWindowManager.restore(windowSession);
             return;

@@ -135,6 +135,16 @@ public final class SharedDiskBackend implements DiskBackend {
     }
 
     @Override
+    public boolean sharesStorageWith(IItemHandler other) {
+        return delegate.sharesStorageWith(other);
+    }
+
+    @Override
+    public boolean sharesStorageWith(net.minecraft.world.Container other) {
+        return delegate.sharesStorageWith(other);
+    }
+
+    @Override
     public Set<String> storageIdentities() {
         return delegate.storageIdentities();
     }

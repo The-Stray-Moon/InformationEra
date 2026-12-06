@@ -49,6 +49,9 @@ public final class SettingsWindowController {
     }
 
     public static void open() {
+        if (!DesktopScreenGate.isVisible()) {
+            return;
+        }
         if (document != null) {
             DesktopWindowManager.restore(windowSession);
             return;

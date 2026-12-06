@@ -115,6 +115,27 @@ public interface DiskBackend {
     IItemHandler itemHandler();
 
     /**
+     * 目标 handler 是否属于本磁盘的同一份真实储存。
+     *
+     * <p>用于阻止「从背包盘取出后又放进背包自己打开的槽位」这类同源转移：真实库存只
+     * 减不增、布局却会减少，等于凭空复制。无法证明身份时返回 false，由调用方继续走
+     * 其他校验；能确认同源时必须拒绝。
+     */
+    default boolean sharesStorageWith(IItemHandler other) {
+        return false;
+    }
+
+    /**
+     * 目标原版容器是否就是本磁盘真实 handler 背后的容器。
+     *
+     * <p>有些槽位直接包装 {@link net.minecraft.world.Container}，不暴露 handler；这条重载
+     * 让 {@code InvWrapper} 之类的桥接也能被识别为同源。
+     */
+    default boolean sharesStorageWith(net.minecraft.world.Container other) {
+        return false;
+    }
+
+    /**
      * 真实储存身份集合：卡为 {@code card:<uuid>}，槽位型磁盘包含稳定 drive id 和
      * provider 提供的底层身份（例如精妙背包 contents UUID）。
      *

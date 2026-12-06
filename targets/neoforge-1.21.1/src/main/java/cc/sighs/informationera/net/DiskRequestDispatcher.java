@@ -21,6 +21,7 @@ import cc.sighs.informationera.server.RuleContainerService;
 import cc.sighs.informationera.server.PlayerDiskStore;
 import cc.sighs.informationera.server.disk.DiskBackend;
 import cc.sighs.informationera.server.disk.PlayerDiskService;
+import cc.sighs.informationera.util.ContainerTransferRules;
 import cc.sighs.informationera.util.DeviceSlots;
 import cc.sighs.informationera.util.DiskAccess;
 import cc.sighs.informationera.util.ItemStacks;
@@ -32,6 +33,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.SlotItemHandler;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -433,6 +436,21 @@ public final class DiskRequestDispatcher {
                 }
                 return deposit(player, ref, device, args);
             }
+            case RequestType.DEPOSIT_CARRIED: {
+                String target = arg(args, 0, DriveKey.rootKey(DriveKey.CARD));
+                DiskBackend ref = resolveRef(player, target);
+                if (ref == null) {
+                    return missing(refDrive(target));
+                }
+                String folderKey = inner(arg(args, 0, DriveKey.rootKey(ref.driveId())));
+                if (!ref.nodeVisible(folderKey) || !ref.accessLevel(folderKey).canWrite()) {
+                    return OpResult.fail("informationera.msg.shared_write_required");
+                }
+                if (!ref.hasRealStorage() && !ref.isRestricted() && !DiskAccess.canConvert(player)) {
+                    return OpResult.fail("informationera.msg.no_reactor");
+                }
+                return depositCarried(player, ref, device, args);
+            }
             case RequestType.WITHDRAW: {
                 String drive = arg(args, 6, DriveKey.CARD);
                 DiskBackend ref = resolveRef(player, drive);
@@ -481,6 +499,32 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.no_card");
         }
         return OpResult.fail("informationera.msg.disk_missing");
+    }
+
+    private static OpResult slotFailure(ContainerTransferRules.SlotCheck check) {
+        return switch (check) {
+            case SAME_STORAGE -> OpResult.fail("informationera.msg.slot_same_storage");
+            case OCCUPIED -> OpResult.fail("informationera.msg.slot_occupied");
+            case FULL -> OpResult.fail("informationera.msg.slot_full");
+            default -> OpResult.fail("informationera.msg.slot_rejected");
+        };
+    }
+
+    /** 槽位背后的真实 handler；普通 Container 槽位返回 null。 */
+    private static IItemHandler slotHandler(Slot slot) {
+        if (slot instanceof SlotItemHandler itemSlot) {
+            return itemSlot.getItemHandler();
+        }
+        if (slot != null && slot.container instanceof IItemHandler handler) {
+            return handler;
+        }
+        return null;
+    }
+
+    /** 槽位是否与磁盘共用同一份真实储存；命中时禁止取出倒回自身。 */
+    private static boolean slotSharesStorage(DiskBackend ref, Slot slot) {
+        return slot != null
+                && (ref.sharesStorageWith(slotHandler(slot)) || ref.sharesStorageWith(slot.container));
     }
 
     private static boolean isDriveToken(String raw) {
@@ -900,7 +944,95 @@ public final class DiskRequestDispatcher {
         return result;
     }
 
-    // ---------------------------------------------------------------- 取出
+    /**
+     * 把菜单里的 carried 物品直接存入磁盘，不经过物品栏中转。
+     *
+     * <p>客户端只带点击时看到的 item/组件/数量/菜单 id，服务端重新读取真实 carried；
+     * 数量或组件一变就拒绝，避免把另一堆物品存进去。槽位型磁盘按真实 handler 实际接收量
+     * 扣 carried；数量型磁盘整批入账，容量不足整批拒绝。
+     */
+    private static OpResult depositCarried(ServerPlayer player, DiskBackend ref, DeviceSlots device,
+                                           List<String> args) {
+        String folderKey = inner(arg(args, 0, DriveKey.rootKey(ref.driveId())));
+        if (folderKey.isEmpty() || !ref.disk().exists(folderKey)) {
+            folderKey = cc.sighs.informationera.disk.DiskFolder.ROOT_ID;
+        }
+        String itemId = arg(args, 1, "");
+        String nbt = arg(args, 2, "");
+        long expectedCount = parseLong(arg(args, 3, "-1"), -1L);
+        int menuId = parseInt(arg(args, 4, "-1"), -1);
+        String displayName = arg(args, 5, "");
+        if (itemId.isEmpty() || expectedCount <= 0L) {
+            return OpResult.fail("informationera.msg.invalid_amount");
+        }
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu == null) {
+            return OpResult.fail("informationera.msg.no_container");
+        }
+        if (!ContainerTransferRules.menuMatches(menuId, menu.containerId, menu.stillValid(player))) {
+            return OpResult.fail("informationera.msg.container_changed");
+        }
+        ItemStack carried = menu.getCarried();
+        if (carried.isEmpty()) {
+            return OpResult.fail("informationera.msg.nothing_to_deposit");
+        }
+        ItemKey key = ItemStacks.keyOf(carried, player.registryAccess());
+        ItemKey expected = new ItemKey(itemId, nbt);
+        if (!ContainerTransferRules.carriedMatches(expected, key, expectedCount, carried.getCount())) {
+            return OpResult.fail("informationera.msg.carried_changed");
+        }
+        if (!ref.allowsDeposit(player, carried)) {
+            return OpResult.fail("informationera.msg.backpack_self_nesting");
+        }
+
+        long requested = carried.getCount();
+        PlayerDisk.Snapshot snapshot = ref.snapshot();
+        long accepted;
+        if (ref.hasRealStorage()) {
+            accepted = ref.insert(key, requested, displayName, folderKey);
+        } else {
+            if (!ref.isRestricted()) {
+                long capacity = DiskAccess.capacity(player, device.cardCount());
+                if (ref.disk().totalQuantity() + requested > capacity) {
+                    ref.restore(snapshot);
+                    return OpResult.fail("informationera.msg.disk_full",
+                            ref.disk().totalQuantity() + " / " + capacity);
+                }
+            }
+            OpResult deposited = ref.disk().deposit(folderKey, key, requested, displayName);
+            if (!deposited.isOk()) {
+                ref.restore(snapshot);
+                return deposited;
+            }
+            accepted = requested;
+        }
+        accepted = ContainerTransferRules.accepted(requested, accepted);
+        if (accepted <= 0L) {
+            ref.restore(snapshot);
+            return OpResult.fail("informationera.msg.disk_target_full");
+        }
+
+        // 真实库存已经改变；再读一次 carried，只有它仍是同一堆且数量足够才扣减。
+        ItemStack current = menu.getCarried();
+        ItemKey currentKey = ItemStacks.keyOf(current, player.registryAccess());
+        if (current.isEmpty() || currentKey == null || !currentKey.equals(key)
+                || current.getCount() < accepted) {
+            if (ref.hasRealStorage()) {
+                ref.reinsert(ItemStacks.stackOf(key, accepted, player.registryAccess()));
+            }
+            ref.restore(snapshot);
+            ref.save();
+            return OpResult.fail("informationera.msg.carried_changed");
+        }
+        int remaining = (int) (current.getCount() - accepted);
+        menu.setCarried(remaining <= 0 ? ItemStack.EMPTY : current.copyWithCount(remaining));
+        menu.broadcastChanges();
+        ref.save();
+        if (accepted < requested) {
+            return OpResult.ok("informationera.msg.carried_partial", accepted + "|" + requested);
+        }
+        return OpResult.ok("informationera.msg.deposited", String.valueOf(accepted));
+    }
 
     /**
      * 取出参数：{@code itemId}, {@code nbt}, {@code slotIndex}, {@code wanted},
@@ -930,31 +1062,22 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.no_container");
         }
         Slot slot = menu.getSlot(slotIndex);
-        if (!slot.isActive()) {
-            return OpResult.fail("informationera.msg.slot_rejected");
-        }
-
         ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
         if (probe.isEmpty()) {
             return OpResult.fail("informationera.msg.unknown_item", itemId);
         }
-        // 用真实的 1 个装校验槽位是否接受，避免拿空栈去问导致误判。
-        if (!slot.mayPlace(probe)) {
-            return OpResult.fail("informationera.msg.slot_rejected");
-        }
-
         ItemStack existing = slot.getItem();
-        // 目标槽必须是空的，或者已经装着同一种物品。
-        if (!existing.isEmpty()) {
-            ItemKey existingKey = ItemStacks.keyOf(existing, player.registryAccess());
-            if (existingKey == null || !existingKey.equals(key)) {
-                return OpResult.fail("informationera.msg.slot_occupied");
-            }
-        }
-        int max = slot.getMaxStackSize(existing.isEmpty() ? probe : existing);
+        boolean existingEmpty = existing.isEmpty();
+        boolean existingSame = !existingEmpty && key.equals(
+                ItemStacks.keyOf(existing, player.registryAccess()));
+        int max = slot.getMaxStackSize(existingEmpty ? probe : existing);
         int room = Math.max(0, max - existing.getCount());
-        if (room <= 0) {
-            return OpResult.fail("informationera.msg.slot_full");
+        ContainerTransferRules.SlotCheck check = ContainerTransferRules.checkSlot(
+                slot.isActive(), slot.isFake(), slot.allowModification(player),
+                slot.mayPlace(probe), slotSharesStorage(ref, slot),
+                existingEmpty, existingSame, room);
+        if (check != ContainerTransferRules.SlotCheck.OK) {
+            return slotFailure(check);
         }
         long want = Math.min(wanted, room);
 
@@ -968,12 +1091,8 @@ public final class DiskRequestDispatcher {
             disk.deposit(null, key, taken);
             return OpResult.fail("informationera.msg.unknown_item", itemId);
         }
-        if (existing.isEmpty()) {
-            slot.set(produced);
-        } else {
-            existing.grow((int) taken);
-            slot.set(existing);
-        }
+        slot.setByPlayer(existingEmpty ? produced : existing.copyWithCount(
+                (int) Math.min(Integer.MAX_VALUE, existing.getCount() + taken)));
         slot.setChanged();
         menu.broadcastChanges();
         return OpResult.ok("informationera.msg.withdrawn", String.valueOf(taken));
@@ -1149,27 +1268,22 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.no_container");
         }
         Slot slot = menu.getSlot(slotIndex);
-        if (!slot.isActive()) {
-            return OpResult.fail("informationera.msg.slot_rejected");
-        }
         ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
         if (probe.isEmpty()) {
             return OpResult.fail("informationera.msg.unknown_item", itemId);
         }
-        if (!slot.mayPlace(probe)) {
-            return OpResult.fail("informationera.msg.slot_rejected");
-        }
         ItemStack existing = slot.getItem();
-        if (!existing.isEmpty()) {
-            ItemKey existingKey = ItemStacks.keyOf(existing, player.registryAccess());
-            if (existingKey == null || !existingKey.equals(key)) {
-                return OpResult.fail("informationera.msg.slot_occupied");
-            }
-        }
-        int max = slot.getMaxStackSize(existing.isEmpty() ? probe : existing);
+        boolean existingEmpty = existing.isEmpty();
+        boolean existingSame = !existingEmpty && key.equals(
+                ItemStacks.keyOf(existing, player.registryAccess()));
+        int max = slot.getMaxStackSize(existingEmpty ? probe : existing);
         int room = Math.max(0, max - existing.getCount());
-        if (room <= 0) {
-            return OpResult.fail("informationera.msg.slot_full");
+        ContainerTransferRules.SlotCheck check = ContainerTransferRules.checkSlot(
+                slot.isActive(), slot.isFake(), slot.allowModification(player),
+                slot.mayPlace(probe), slotSharesStorage(ref, slot),
+                existingEmpty, existingSame, room);
+        if (check != ContainerTransferRules.SlotCheck.OK) {
+            return slotFailure(check);
         }
         long want = Math.min(wanted, room);
 
@@ -1179,19 +1293,26 @@ public final class DiskRequestDispatcher {
             ref.restore(snapshot);
             return OpResult.fail("informationera.msg.not_enough", key.itemId());
         }
+        // 真实提取后再复核一次槽位；同一 tick 内槽位被替换时把物品放回真实库存并还原布局。
         ItemStack current = slot.getItem();
-        if (!current.isEmpty()) {
-            ItemKey currentKey = ItemStacks.keyOf(current, player.registryAccess());
-            if (currentKey == null || !currentKey.equals(key)) {
-                ref.reinsert(taken);
-                ref.restore(snapshot);
-                return OpResult.fail("informationera.msg.slot_occupied");
-            }
-            current.grow(taken.getCount());
-            slot.set(current);
-        } else {
-            slot.set(taken);
+        boolean currentEmpty = current.isEmpty();
+        boolean currentSame = !currentEmpty && key.equals(
+                ItemStacks.keyOf(current, player.registryAccess()));
+        int currentMax = slot.getMaxStackSize(currentEmpty ? taken : current);
+        if (!slot.isActive() || slot.isFake() || !slot.allowModification(player)
+                || !slot.mayPlace(taken) || slotSharesStorage(ref, slot)
+                || (!currentEmpty && !currentSame)
+                || current.getCount() + taken.getCount() > currentMax) {
+            ref.reinsert(taken);
+            ref.restore(snapshot);
+            ref.save();
+            return slotFailure(currentEmpty || currentSame
+                    ? ContainerTransferRules.SlotCheck.REJECTED
+                    : ContainerTransferRules.SlotCheck.OCCUPIED);
         }
+        slot.setByPlayer(currentEmpty
+                ? taken
+                : current.copyWithCount(current.getCount() + taken.getCount()));
         slot.setChanged();
         menu.broadcastChanges();
         ref.save();

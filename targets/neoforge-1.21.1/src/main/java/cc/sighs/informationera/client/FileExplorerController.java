@@ -331,6 +331,19 @@ public final class FileExplorerController {
         return currentKey;
     }
 
+    /** carried 单击入库只接受真实文件夹；共享所有者虚拟节点和回收站不算目标。 */
+    String validDepositFolder(String key) {
+        if (fs == null || key == null || key.isEmpty()
+                || fs.isSharedOwnerKey(key) || DriveKey.isRecycleKey(key)) {
+            return null;
+        }
+        return fs.folder(key) == null ? null : key;
+    }
+
+    void showTransientStatus(String message) {
+        setStatus(message);
+    }
+
     String currentFolderName() {
         VirtualFileSystem.Folder folder = fs.folder(currentKey);
         return folder != null ? folder.name : t("informationera.fe.title");
@@ -472,6 +485,7 @@ public final class FileExplorerController {
         DesktopWindowManager.register(windowSession);
         bindStatic();
         bindNativeInterception();
+        bindCarriedDeposit();
         bindKeyboard();
         localizeStaticLabels();
         renderTabs();
@@ -832,6 +846,11 @@ public final class FileExplorerController {
                 updateCrossDriveFromPointer(me.clientX);
             }
             // 文件拖拽（左/右键）由 FileExplorerWindow 的全局引擎处理，支持跨窗口。
+            // 文档内的移动直接用事件坐标推进，不重新读取系统光标；离开窗口后的移动
+            // 不会送到源文档，由 tick 兜底。
+            Position dragScreen = document.documentToScreenPosition(
+                    new Position(me.clientX, me.clientY));
+            FileExplorerWindow.dragPointerMoved(dragScreen.x, dragScreen.y);
             boolean globalTabDrag = FileExplorerWindow.isTabDragActive();
             if (tabDragIndex >= 0 && !tabDragActive && !globalTabDrag) {
                 double dx = me.clientX - tabDragStartX;
@@ -852,7 +871,7 @@ public final class FileExplorerController {
             }
             // 右键拖拽收尾同步处理，避免 contextmenu 与 tick 轮询竞争。
             Position screen = document.documentToScreenPosition(new Position(me.clientX, me.clientY));
-            FileExplorerWindow.dragMouseUp(screen.x, screen.y);
+            FileExplorerWindow.dragMouseUp(screen.x, screen.y, me.button);
             if (crossDriveSliderDragging) {
                 crossDriveSliderDragging = false;
             }
@@ -1013,6 +1032,38 @@ public final class FileExplorerController {
                 me.consumeNative();
             });
         }
+    }
+
+    /**
+     * carried 状态下的单击入库。
+     *
+     * <p>用捕获阶段先于文件夹导航/选择的 click 监听：命中的是真实文件夹行、面包屑或
+     * 内容区空白时才吞掉这次点击并发送入库请求；文件行、按钮、输入框、弹窗和任务栏
+     * 保持原行为。事件坐标来自 AUI 的真实点击位置，不做屏幕/文档二次换算，避免缩放时
+     * 把点击落到别的元素上。
+     */
+    private void bindCarriedDeposit() {
+        if (document == null) {
+            return;
+        }
+        document.addEventListener("click", e -> {
+            if (!(e instanceof MouseEvent me) || me.button != 0
+                    || me.controlKey || me.shiftKey) {
+                return;
+            }
+            if (!CarriedDepositClient.hasCarried()) {
+                return;
+            }
+            Element hit = document.hitTest(new Position(me.clientX, me.clientY));
+            String folder = CarriedDepositClient.folderAt(this, hit);
+            if (folder == null) {
+                return;
+            }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            me.consumeNative();
+            CarriedDepositClient.deposit(this, folder);
+        }, true);
     }
 
     /**
@@ -6583,7 +6634,10 @@ public final class FileExplorerController {
                             updateSelectionVisuals();
                             updateStatusBar();
                         }
-                        FileExplorerWindow.beginFileDrag(this, dragList, currentKey, right);
+                        Position screen = document.documentToScreenPosition(
+                                new Position(me.clientX, me.clientY));
+                        FileExplorerWindow.beginFileDrag(this, dragList, currentKey, right,
+                                screen.x, screen.y);
                     }
                 }
             });
@@ -6855,6 +6909,16 @@ public final class FileExplorerController {
             return;
         }
         DiskClient.withdrawToInventory(entry.itemKey, 0L, entry.id, entry.driveId);
+    }
+
+    /**
+     * 桌面因离开容器而隐藏：收起悬停提示与窗口内右键菜单，保留目录、标签页和视图状态。
+     */
+    void onDesktopHidden() {
+        hideTooltip();
+        closeContextMenu();
+        closeColumnManager();
+        filterPanel.closeDialogs();
     }
 
     private void hideTooltip() {

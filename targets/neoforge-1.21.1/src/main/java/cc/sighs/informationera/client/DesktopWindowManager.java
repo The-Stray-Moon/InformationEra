@@ -35,6 +35,7 @@ public final class DesktopWindowManager {
         }
         installViewportHook();
         stack.add(window);
+        DesktopScreenGate.applyTo(window);
         focus(window);
     }
 

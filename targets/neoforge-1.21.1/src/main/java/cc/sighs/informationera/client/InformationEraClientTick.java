@@ -20,6 +20,7 @@ public final class InformationEraClientTick {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         FileExplorerTrigger.tick();
+        DesktopScreenGate.tick();
         // 一切交互只在世界里生效：主菜单/创建世界界面上没有可操作的磁盘。
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
@@ -40,6 +41,15 @@ public final class InformationEraClientTick {
                     InformationEraClientEvents.VIEW_RECIPES,
                     InformationEraClientEvents.VIEW_USES,
                     InformationEraClientEvents.SEARCH_ITEM);
+            return;
+        }
+        if (!DesktopScreenGate.isVisible()) {
+            // 没有容器界面：桌面停绘/停收输入，也不处理任何隐藏窗口的快捷键。
+            drainKeyQueues(InformationEraClientEvents.OPEN_FILE_EXPLORER,
+                    InformationEraClientEvents.VIEW_RECIPES,
+                    InformationEraClientEvents.VIEW_USES,
+                    InformationEraClientEvents.SEARCH_ITEM);
+            pollDriveState();
             return;
         }
         FileExplorerWindow.dragTick();
@@ -93,7 +103,7 @@ public final class InformationEraClientTick {
     @SubscribeEvent
     public static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) {
+        if (mc.level == null || mc.player == null || !DesktopScreenGate.isVisible()) {
             return;
         }
         InputConstants.Key key = InputConstants.getKey(event.getKeyCode(), event.getScanCode());

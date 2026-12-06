@@ -58,6 +58,8 @@ public final class RequestType {
     public static final int CROSS_DRIVE_BATCH_TRANSFER = 24;
     /** Load a chip/disk rule container into the editor; does not mutate rules. */
     public static final int PATH_RULE_LOAD = 25;
+    /** Deposit the authoritative carried stack into a target folder without an inventory relay. */
+    public static final int DEPOSIT_CARRIED = 26;
 
     private RequestType() {
     }

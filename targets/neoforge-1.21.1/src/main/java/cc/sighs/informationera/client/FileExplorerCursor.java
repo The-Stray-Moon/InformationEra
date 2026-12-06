@@ -32,7 +32,7 @@ public final class FileExplorerCursor {
 
     @SubscribeEvent
     public static void onRenderFrame(RenderFrameEvent.Post event) {
-        if (!DesktopWindowManager.hasWindows()) {
+        if (!DesktopScreenGate.isVisible() || !DesktopWindowManager.hasWindows()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();

@@ -29,7 +29,10 @@ final class GeneratorOverlayGate {
     static void suspend(Document keep) {
         for (Document document : new ArrayList<>(Document.getAll())) {
             if (document == null || document == keep || document.inWorld
-                    || document.isDisposed() || !document.isReloadPersistent()) {
+                    || document.isDisposed() || !document.isReloadPersistent()
+                    || DesktopScreenGate.isDesktopDocument(document)) {
+                // 桌面文档由 DesktopScreenGate 按容器界面统一停绘/停收输入；
+                // 这里再挂起会让两层恢复顺序互相覆盖。
                 continue;
             }
             suspended.add(new Suspended(document, document.isReloadPersistent(),

@@ -60,6 +60,10 @@ public final class StartMenuItemTooltip {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRenderHud(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        if (!DesktopScreenGate.isVisible()) {
+            hide(null);
+            return;
+        }
         if (mc.screen != null) {
             return;
         }
@@ -69,6 +73,10 @@ public final class StartMenuItemTooltip {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRenderScreen(ScreenEvent.Render.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        if (!DesktopScreenGate.isVisible()) {
+            hide(null);
+            return;
+        }
         if (mc.screen == null || event.getScreen() != mc.screen) {
             return;
         }
