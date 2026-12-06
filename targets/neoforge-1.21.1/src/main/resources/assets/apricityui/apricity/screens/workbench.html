@@ -2,46 +2,46 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <meta name="aui-viewport" content="mode=browser">
+    <meta name="aui-viewport" content="mode=gui">
     <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
     <link rel="stylesheet" href="/styles/workbench.css">
 </head>
 <body class="t01-ore-theme wb-body" style="background-color:transparent;background-image:none;">
 
-    <!-- 只覆盖合成台 GUI 右侧的一小块；点击面板外仍然落到原版槽位。 -->
-    <section class="card wb-panel" id="wb-panel" aria-labelledby="wb-title">
-        <header class="wb-head">
-            <span class="wb-title" id="wb-title"></span>
-        </header>
-        <div class="wb-disk-row">
-            <span class="wb-disk-label" id="wb-disk-label"></span>
-            <select class="form-select wb-disk" id="wb-disk" aria-label=""></select>
-        </div>
+    <!-- 单个紧凑 t01-ore 窗口，所有工作台内容都位于原版 GUI 外框范围内。 -->
+    <div class="wb-root" id="wb-root">
+        <section class="wb-window" id="wb-window" aria-labelledby="wb-title">
+            <header class="wb-titlebar" id="wb-titlebar">
+                <span class="wb-title" id="wb-title"></span>
+                <div class="wb-disk-row">
+                    <button class="wb-disk" id="wb-disk" type="button"
+                            aria-haspopup="listbox" aria-expanded="false" aria-label="">
+                        <span class="wb-disk-text" id="wb-disk-text"></span>
+                        <span class="wb-disk-caret" aria-hidden="true">▾</span>
+                    </button>
+                </div>
+            </header>
 
-        <div class="wb-output">
-            <span class="wb-icon" id="wb-icon">
-                <item interactive="0" style="width:26px;height:26px;transform:scale(1.625);transform-origin:50% 50%"></item>
-            </span>
-            <span class="wb-output-text">
-                <span class="wb-output-name" id="wb-output-name"></span>
-                <span class="wb-output-count text-muted" id="wb-output-count"></span>
-            </span>
-        </div>
+            <div class="wb-panel" id="wb-panel">
+                <div class="settings-row wb-slider-row">
+                    <span class="settings-label" id="wb-slider-label"></span>
+                    <span class="slider-value" id="wb-slider-value">0 / 0</span>
+                </div>
+                <div class="wb-slider-hit" id="wb-slider-hit">
+                    <div class="slider" id="wb-slider" role="slider" tabindex="0"
+                         aria-valuemin="1" aria-valuemax="0" aria-valuenow="0" style="--value: 0%"></div>
+                </div>
+                <button class="button button-primary wb-craft" id="wb-craft" type="button"></button>
+            </div>
+            <p class="wb-status text-muted" id="wb-status" role="status" aria-live="polite"></p>
 
-        <div class="settings-row wb-slider-row">
-            <span class="settings-label" id="wb-slider-label"></span>
-            <span class="slider-value" id="wb-slider-value">0 / 0</span>
-        </div>
-        <div class="wb-slider-hit" id="wb-slider-hit">
-            <div class="slider" id="wb-slider" role="slider" tabindex="0"
-                 aria-valuemin="1" aria-valuemax="0" aria-valuenow="0" style="--value: 0%"></div>
-        </div>
-        <div class="wb-scale"><span>1</span><span id="wb-scale-max"></span></div>
+            <span class="wb-section" id="wb-craft-label"></span>
+            <span class="wb-arrow" id="wb-arrow">→</span>
+            <span class="wb-section" id="wb-inv-label"></span>
 
-        <p class="wb-hint text-muted" id="wb-hint"></p>
-        <button class="button button-primary wb-craft" id="wb-craft" type="button"></button>
-        <p class="wb-status text-muted" id="wb-status" role="status" aria-live="polite"></p>
-    </section>
+            <div class="wb-disk-popup" id="wb-disk-popup" role="listbox"></div>
+        </section>
+    </div>
 
 </body>
 </html>

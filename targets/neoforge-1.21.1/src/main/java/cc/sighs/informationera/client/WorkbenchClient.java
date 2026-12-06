@@ -51,6 +51,11 @@ public final class WorkbenchClient {
     /** 任务栏入口：记住当前界面（仅用于关闭后恢复物品栏）并请求服务端打开工作台。 */
     public static void open() {
         Minecraft mc = Minecraft.getInstance();
+        // 死亡/换屏等情况下 Screen 可能没有走 removed()，清掉不再显示的工作台引用，
+        // 否则任务栏入口会被一个不存在的界面永久挡住。
+        if (screen != null && mc.screen != screen) {
+            screen = null;
+        }
         if (mc.player == null || mc.level == null || screen != null) {
             return;
         }

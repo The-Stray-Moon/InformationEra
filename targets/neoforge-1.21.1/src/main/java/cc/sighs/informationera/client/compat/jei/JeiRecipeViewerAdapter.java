@@ -69,4 +69,11 @@ final class JeiRecipeViewerAdapter implements RecipeViewerAdapter {
         ItemStack overlay = runtime.getIngredientListOverlay().getIngredientUnderMouse(VanillaTypes.ITEM_STACK);
         return overlay == null ? ItemStack.EMPTY : overlay;
     }
+
+    @Override
+    public int reservedRightWidth() {
+        // JEI 在容器界面上把图标列表贴在 GUI 右侧；180 覆盖默认列表宽度，
+        // 列表被快捷键隐藏时不占用窗口布局。
+        return runtime.getIngredientListOverlay().isListDisplayed() ? 180 : 0;
+    }
 }

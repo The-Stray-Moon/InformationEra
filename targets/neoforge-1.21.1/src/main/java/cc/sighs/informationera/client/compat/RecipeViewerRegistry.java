@@ -69,6 +69,19 @@ public final class RecipeViewerRegistry {
         return ItemStack.EMPTY;
     }
 
+    /**
+     * 当前需要为配方浏览器图标列表让出的右侧宽度；没有显示列表时返回 0。
+     *
+     * <p>同时安装多个浏览器时取最大值，避免内建工作台窗口压住任何一个列表。
+     */
+    public static int reservedRightWidth() {
+        int reserved = 0;
+        for (RecipeViewerAdapter adapter : ADAPTERS) {
+            reserved = Math.max(reserved, adapter.reservedRightWidth());
+        }
+        return reserved;
+    }
+
     private static boolean show(ItemStack stack, boolean uses) {
         if (stack == null || stack.isEmpty()) {
             return false;

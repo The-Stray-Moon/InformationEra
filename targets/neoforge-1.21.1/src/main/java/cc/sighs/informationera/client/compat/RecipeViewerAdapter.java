@@ -22,4 +22,13 @@ public interface RecipeViewerAdapter {
 
     /** 当前鼠标下的物品；没有则返回 {@link ItemStack#EMPTY}。 */
     ItemStack hoveredItem();
+
+    /**
+     * 配方浏览器自身的右侧面板需要预留的 GUI 宽度（没有显示时返回 0）。
+     *
+     * <p>只用于内建工作台把主题窗口让开浏览器列表；缺省 0 表示不影响布局。
+     */
+    default int reservedRightWidth() {
+        return 0;
+    }
 }
