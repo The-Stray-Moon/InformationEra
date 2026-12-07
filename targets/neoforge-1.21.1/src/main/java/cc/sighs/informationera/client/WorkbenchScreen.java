@@ -7,7 +7,6 @@ import cc.sighs.informationera.server.workbench.WorkbenchBatchMath;
 import cc.sighs.informationera.server.workbench.WorkbenchDiskChoice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sighs.apricityui.ApricityUI;
-import com.sighs.apricityui.element.Item;
 import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
@@ -15,7 +14,6 @@ import com.sighs.apricityui.render.Base;
 import com.sighs.apricityui.render.Mask;
 import com.sighs.apricityui.render.PoseMatrices;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.screens.Screen;
@@ -23,12 +21,13 @@ import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.ResultSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.event.ContainerScreenEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
-import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
@@ -47,11 +46,12 @@ import java.util.List;
 final class WorkbenchScreen extends CraftingScreen {
 
     private static final String TEMPLATE = "screens/workbench.html";
+    private static final String NO_RECIPE_MESSAGE = "informationera.workbench.msg.no_recipe";
     private static final long STATUS_MIN_INTERVAL_MS = 200L;
     private static final long STATUS_REFRESH_MS = 2_000L;
     private static final long CRAFT_TIMEOUT_MS = 8_000L;
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 166;
+    private static final int GUI_HEIGHT = 236;
     private static final float OVERLAY_Z = 5000.0F;
 
     private final Screen previousScreen;
@@ -59,27 +59,19 @@ final class WorkbenchScreen extends CraftingScreen {
     private Document document;
     private Element window;
     private Element titlebar;
-    private Element panel;
     private Element diskSelect;
     private Element diskText;
     private Element diskPopup;
-    private Element diskLabel;
-    private Element iconHolder;
-    private Element outputName;
-    private Element outputCount;
     private Element sliderLabel;
     private Element sliderValue;
     private Element sliderTrack;
     private Element sliderHit;
-    private Element scaleMax;
-    private Element hint;
     private Element craftButton;
     private Element statusLine;
-    private Element recipesButton;
-    private Element craftLabel;
     private Element inventoryLabel;
     private Element arrow;
     private final List<Element> slotFrames = new ArrayList<>();
+    private boolean slotsRelocated;
 
     private int winX;
     private int winY;
@@ -114,6 +106,8 @@ final class WorkbenchScreen extends CraftingScreen {
     protected void init() {
         super.init();
         removeRecipeBookButton();
+        hideRecipeBook();
+        relocateSlots();
         boolean created = document == null || !document.isActive();
         if (!ensureDocument()) {
             return;
@@ -126,7 +120,6 @@ final class WorkbenchScreen extends CraftingScreen {
             document.applyViewport(false);
             layoutWindow();
         }
-        updateOutput();
         updateControls();
         if (created) {
             WorkbenchClient.requestStatus(getMenu().containerId, selectedDrive);
@@ -136,11 +129,11 @@ final class WorkbenchScreen extends CraftingScreen {
     @Override
     public void containerTick() {
         super.containerTick();
+        hideRecipeBook();
         if (!ensureDocument()) {
             return;
         }
         layoutWindowIfNeeded();
-        updateOutput();
         long now = System.currentTimeMillis();
         if (busy && now - craftSentAt > CRAFT_TIMEOUT_MS) {
             busy = false;
@@ -168,6 +161,7 @@ final class WorkbenchScreen extends CraftingScreen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         layoutWindowIfNeeded();
+        hideRecipeBook();
         // Keep the vanilla container render pipeline: JEI draws its ingredient list from
         // ContainerScreenEvent.Render.Foreground, which AbstractContainerScreen.render fires.
         // renderBg/renderLabels/renderTooltip are overridden below to retain the integrated UI.
@@ -176,7 +170,6 @@ final class WorkbenchScreen extends CraftingScreen {
         updateSlotHover();
         drawDocument(graphics);
         renderHoverTooltip(graphics, mouseX, mouseY);
-        renderCarried(graphics, mouseX, mouseY);
         graphics.flush();
     }
 
@@ -186,6 +179,10 @@ final class WorkbenchScreen extends CraftingScreen {
         int y = winY;
         graphics.fill(x, y, x + GUI_WIDTH, y + GUI_HEIGHT, 0xFF1E1E1F);
         graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + GUI_HEIGHT - 2, 0xFF313233);
+        graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + 20, 0xFF242425);
+        graphics.fill(x + 4, y + 22, x + GUI_WIDTH - 4, y + 88, 0xFF242425);
+        graphics.fill(x + 4, y + 90, x + GUI_WIDTH - 4, y + 142, 0xFF2A2B2C);
+        graphics.fill(x + 4, y + 158, x + GUI_WIDTH - 4, y + 234, 0xFF242425);
     }
 
     @Override
@@ -201,11 +198,6 @@ final class WorkbenchScreen extends CraftingScreen {
     @Override
     protected boolean hasClickedOutside(double mouseX, double mouseY, int guiLeft, int guiTop,
                                         int button) {
-        if (getRecipeBookComponent().isVisible()
-                && !getRecipeBookComponent().hasClickedOutside(mouseX, mouseY, guiLeft, guiTop,
-                imageWidth, imageHeight, button)) {
-            return false;
-        }
         return mouseX < winX || mouseY < winY
                 || mouseX >= winX + winW || mouseY >= winY + winH;
     }
@@ -213,14 +205,14 @@ final class WorkbenchScreen extends CraftingScreen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && minecraft != null && minecraft.screen == this) {
-            if (getRecipeBookComponent().isVisible()) {
-                getRecipeBookComponent().toggleVisibility();
-                return true;
-            }
+            hideRecipeBook();
             onClose();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        boolean handled = super.keyPressed(keyCode, scanCode, modifiers);
+        // 原版配方书不在本界面显示：任何键（包括原版配方书快捷键）打开它后立即收起。
+        hideRecipeBook();
+        return handled;
     }
 
     @Override
@@ -249,6 +241,57 @@ final class WorkbenchScreen extends CraftingScreen {
         return getMenu().containerId;
     }
 
+    @Override
+    public int getXSize() {
+        return winW > 0 ? winW : imageWidth;
+    }
+
+    @Override
+    public int getYSize() {
+        return winH > 0 ? winH : imageHeight;
+    }
+
+    /**
+     * 客户端重新放置真实菜单槽位：原版 {@code Slot.x/y} 是 final，不能改字段，因此用
+     * 相同的 container / containerSlot 重建 Slot；结果槽用同一个 craft/result container
+     * 重建 {@link ResultSlot}。服务端菜单、物品和校验完全不变。
+     */
+    private void relocateSlots() {
+        if (slotsRelocated || menu.slots.size() < 46 || minecraft == null
+                || minecraft.player == null) {
+            return;
+        }
+        Slot resultSlot = menu.getSlot(0);
+        Slot gridSlot = menu.getSlot(1);
+        if (!(gridSlot.container instanceof CraftingContainer craft)
+                || resultSlot.container == null) {
+            return;
+        }
+        ResultSlot result = new ResultSlot(minecraft.player, craft, resultSlot.container,
+                0, 124, 48);
+        result.index = 0;
+        menu.slots.set(0, result);
+
+        int[] gridX = {30, 48, 66, 30, 48, 66, 30, 48, 66};
+        int[] gridY = {30, 30, 30, 48, 48, 48, 66, 66, 66};
+        for (int i = 0; i < 9; i++) {
+            Slot slot = new Slot(craft, i, gridX[i], gridY[i]);
+            slot.index = 1 + i;
+            menu.slots.set(1 + i, slot);
+        }
+        for (int i = 10; i < 46; i++) {
+            Slot old = menu.getSlot(i);
+            int column = (i - 10) % 9;
+            int row = (i - 10) / 9;
+            int x = 8 + column * 18;
+            int y = row < 3 ? 162 + row * 18 : 216;
+            Slot slot = new Slot(old.container, old.getContainerSlot(), x, y);
+            slot.index = i;
+            menu.slots.set(i, slot);
+        }
+        slotsRelocated = true;
+    }
+
     // ------------------------------------------------------------ 服务端状态
 
     void applyServerState(WorkbenchStatePacket packet) {
@@ -268,6 +311,10 @@ final class WorkbenchScreen extends CraftingScreen {
             busy = false;
         }
         String text = WorkbenchClient.messageText(packet.messageKey(), packet.messageArg());
+        if (NO_RECIPE_MESSAGE.equals(packet.messageKey())) {
+            // 空白合成格只显示卡片本身，不再输出“请摆放配方”的提示文字。
+            text = "";
+        }
         long now = System.currentTimeMillis();
         if (packet.kind() == WorkbenchRequestType.CRAFT) {
             if (!text.isEmpty()) {
@@ -320,24 +367,15 @@ final class WorkbenchScreen extends CraftingScreen {
     private void bindElements() {
         window = document.getElementById("wb-window");
         titlebar = document.getElementById("wb-titlebar");
-        panel = document.getElementById("wb-panel");
         diskSelect = document.getElementById("wb-disk");
         diskText = document.getElementById("wb-disk-text");
         diskPopup = document.getElementById("wb-disk-popup");
-        diskLabel = document.getElementById("wb-disk-label");
-        iconHolder = document.getElementById("wb-icon");
-        outputName = document.getElementById("wb-output-name");
-        outputCount = document.getElementById("wb-output-count");
-        sliderLabel = document.getElementById("wb-slider-label");
+        sliderLabel = document.getElementById("wb-batch-label");
         sliderValue = document.getElementById("wb-slider-value");
         sliderTrack = document.getElementById("wb-slider");
         sliderHit = document.getElementById("wb-slider-hit");
-        scaleMax = document.getElementById("wb-scale-max");
-        hint = document.getElementById("wb-hint");
         craftButton = document.getElementById("wb-craft");
         statusLine = document.getElementById("wb-status");
-        recipesButton = document.getElementById("wb-recipes");
-        craftLabel = document.getElementById("wb-craft-label");
         inventoryLabel = document.getElementById("wb-inv-label");
         arrow = document.getElementById("wb-arrow");
         buildSlotFrames();
@@ -430,38 +468,13 @@ final class WorkbenchScreen extends CraftingScreen {
                 }
             });
         }
-        if (recipesButton != null) {
-            recipesButton.addEventListener("click", event -> {
-                event.stopPropagation();
-                if (event instanceof MouseEvent mouse) {
-                    mouse.consumeNative();
-                }
-                getRecipeBookComponent().toggleVisibility();
-            });
-            recipesButton.addEventListener("mousedown", event -> {
-                if (event instanceof MouseEvent mouse) {
-                    mouse.consumeNative();
-                }
-            });
-        }
     }
 
     private void localize() {
         setText("wb-title", FileExplorerText.t("informationera.workbench.title"));
-        setText("wb-recipes", FileExplorerText.t("informationera.workbench.recipes"));
-        setText("wb-craft-label", FileExplorerText.t("informationera.workbench.crafting_label"));
         setText("wb-inv-label", FileExplorerText.t("informationera.workbench.inventory_label"));
         if (sliderLabel != null) {
-            sliderLabel.setTextContent(FileExplorerText.t("informationera.workbench.batches"));
-        }
-        if (hint != null) {
-            hint.setTextContent(FileExplorerText.t("informationera.workbench.hint.template"));
-        }
-        if (outputName != null) {
-            String current = outputName.getTextContent();
-            if (current == null || current.isBlank()) {
-                outputName.setTextContent(FileExplorerText.t("informationera.workbench.no_recipe"));
-            }
+            sliderLabel.setTextContent(FileExplorerText.t("informationera.workbench.batch_label"));
         }
         updateDiskSelect();
         updateControls();
@@ -482,19 +495,25 @@ final class WorkbenchScreen extends CraftingScreen {
         }
     }
 
+    /** 工作台不提供原版配方书 UI；任何来源把它设为可见时立即收起。JEI 侧栏不受影响。 */
+    private void hideRecipeBook() {
+        if (getRecipeBookComponent() != null && getRecipeBookComponent().isVisible()) {
+            getRecipeBookComponent().toggleVisibility();
+        }
+    }
+
     // ------------------------------------------------------------ 布局
 
     private void layoutWindowIfNeeded() {
-        if (width != lastWidth || height != lastHeight) {
+        int reserved = RecipeViewerRegistry.reservedRightWidth();
+        if (width != lastWidth || height != lastHeight || reserved != lastReservedWidth) {
             layoutWindow();
         }
     }
 
     /**
-     * 在 GUI 坐标里确定居中的窗口与原生槽位布局；AUI 用同一组坐标绘制槽框和面板。
-     *
-     * <p>槽位本身仍是原版 {@link CraftingMenu} 的槽位：只改 {@code leftPos/topPos}，
-     * 点击/拖动/快速移动和悬停都由原版按同一组坐标命中。
+     * 单栏窗口：宽 176、高 236；标题/供料盘、合成卡、批量卡、物品栏自上而下排列。
+     * 槽位由 {@link #relocateSlots()} 放在窗口内固定的 GUI 坐标，AUI 槽框按同一坐标绘制。
      */
     private void layoutWindow() {
         if (document == null || window == null) {
@@ -502,10 +521,15 @@ final class WorkbenchScreen extends CraftingScreen {
         }
         lastWidth = width;
         lastHeight = height;
+        int reserved = RecipeViewerRegistry.reservedRightWidth();
+        lastReservedWidth = reserved;
+        int margin = 4;
+        int usable = Math.max(GUI_WIDTH, width - reserved - margin * 2);
         winW = GUI_WIDTH;
         winH = GUI_HEIGHT;
-        winX = (width - GUI_WIDTH) / 2;
-        winY = (height - GUI_HEIGHT) / 2;
+        winX = margin + Math.max(0, (usable - GUI_WIDTH) / 2);
+        winX = Math.max(margin, Math.min(winX, width - margin - GUI_WIDTH));
+        winY = Math.max(2, (height - GUI_HEIGHT) / 2);
         leftPos = winX;
         topPos = winY;
 
@@ -518,21 +542,13 @@ final class WorkbenchScreen extends CraftingScreen {
             scaleY = 1.0d;
         }
         setRect(window, 0.0d, 0.0d, GUI_WIDTH / scaleX, GUI_HEIGHT / scaleY);
-        setRect(titlebar, 0.0d, 0.0d, GUI_WIDTH / scaleX, 16.0d / scaleY);
-        setRect(panel, 0.0d, 68.0d / scaleY, GUI_WIDTH / scaleX, 16.0d / scaleY);
         setPosition(window, winX, winY, scaleX, scaleY);
 
-        for (int index = 0; index < menu.slots.size(); index++) {
+        for (int index = 0; index < slotFrames.size() && index < menu.slots.size(); index++) {
             Slot slot = menu.slots.get(index);
-            double frameX = (slot.x - 1.0d) / scaleX;
-            double frameY = (slot.y - 1.0d) / scaleY;
-            setRect(slotFrames.get(index), frameX, frameY, 18.0d / scaleX, 18.0d / scaleY);
+            setRect(slotFrames.get(index), (slot.x - 1.0d) / scaleX,
+                    (slot.y - 1.0d) / scaleY, 18.0d / scaleX, 18.0d / scaleY);
         }
-        setRect(craftLabel, 9.0d / scaleX, 21.0d / scaleY, 0.0d, 0.0d);
-        setRect(inventoryLabel, 8.0d / scaleX, 80.0d / scaleY, 0.0d, 0.0d);
-        setRect(arrow, 99.0d / scaleX, 39.0d / scaleY, 0.0d, 0.0d);
-        setRect(statusLine, 102.0d / scaleX, 55.0d / scaleY,
-                68.0d / scaleX, 22.0d / scaleY);
     }
 
     private static void setPosition(Element element, int x, int y, double scaleX, double scaleY) {
@@ -619,25 +635,6 @@ final class WorkbenchScreen extends CraftingScreen {
         }
     }
 
-    private void renderCarried(GuiGraphics graphics, int mouseX, int mouseY) {
-        ItemStack carried = menu.getCarried();
-        if (carried.isEmpty()) {
-            return;
-        }
-        int x = mouseX - 8;
-        int y = mouseY - 8;
-        graphics.pose().pushPose();
-        try {
-            graphics.pose().translate(0.0F, 0.0F, OVERLAY_Z);
-            graphics.renderItem(carried, x, y);
-            Font countFont = IClientItemExtensions.of(carried)
-                    .getFont(carried, IClientItemExtensions.FontContext.ITEM_COUNT);
-            graphics.renderItemDecorations(countFont == null ? font : countFont, carried, x, y);
-        } finally {
-            graphics.pose().popPose();
-        }
-    }
-
     private void updateControls() {
         if (sliderTrack == null || craftButton == null) {
             return;
@@ -656,9 +653,6 @@ final class WorkbenchScreen extends CraftingScreen {
             sliderValue.setTextContent(hasBatches
                     ? selectedBatches + " / " + maxBatches : "0 / 0");
         }
-        if (scaleMax != null) {
-            scaleMax.setTextContent(String.valueOf(maxBatches));
-        }
         if (craftButton != null) {
             craftButton.setTextContent(FileExplorerText.t(busy
                     ? "informationera.workbench.crafting"
@@ -671,39 +665,6 @@ final class WorkbenchScreen extends CraftingScreen {
                 craftButton.getClassList().add("disabled");
             }
         }
-    }
-
-    private void updateOutput() {
-        if (outputName == null) {
-            return;
-        }
-        ItemStack result = getMenu().getSlot(0).getItem();
-        Item icon = iconItem();
-        if (result.isEmpty()) {
-            outputName.setTextContent(FileExplorerText.t("informationera.workbench.no_recipe"));
-            if (outputCount != null) {
-                outputCount.setTextContent("");
-            }
-            if (icon != null) {
-                icon.clearDrivenState(Item.Source.INGREDIENT);
-            }
-            return;
-        }
-        outputName.setTextContent(result.getHoverName().getString());
-        if (outputCount != null) {
-            outputCount.setTextContent(FileExplorerText.t(
-                    "informationera.workbench.output_count", String.valueOf(result.getCount())));
-        }
-        if (icon != null) {
-            icon.setDrivenState(result.copy(), null, false, false, Item.Source.INGREDIENT);
-        }
-    }
-
-    private Item iconItem() {
-        if (iconHolder == null) {
-            return null;
-        }
-        return iconHolder.querySelector("item") instanceof Item item ? item : null;
     }
 
     private void handleCraftClick() {
@@ -757,9 +718,6 @@ final class WorkbenchScreen extends CraftingScreen {
             return;
         }
         String label = FileExplorerText.t("informationera.workbench.disk_label");
-        if (diskLabel != null) {
-            diskLabel.setTextContent(label);
-        }
         diskSelect.setAttribute("aria-label", label);
         refreshDiskButton();
         if (diskPopupOpen) {

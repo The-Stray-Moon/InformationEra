@@ -1,9 +1,10 @@
-/* 内建工作台：一个居中的 t01-ore 窗口。GUI 坐标由 Java 按原生槽位写入；
-   这里只描述窗口内的主题布局。 */
+/* 内建工作台：单栏 t01-ore 窗口（176×236 GUI px）。
+   窗口位置由 Java 写入；卡片的边框/文字/控件在这里排布，卡片底色由 GuiGraphics 画在
+   原生槽位物品之后，槽框只在物品外围画 1px 边，不遮挡图标。 */
 .wb-body {
     margin: 0;
     overflow: hidden;
-    font-size: 9px;
+    font-size: 8px;
     color: var(--ink, #f4f5f7);
 }
 
@@ -22,28 +23,30 @@
     box-shadow:
         inset 0 0 0 2px #1c1c1d,
         inset 0 0 0 3px #303133,
-        0 4px 14px rgba(0, 0, 0, .55);
+        0 5px 16px rgba(0, 0, 0, .55);
 }
+
+/* ---------------------------------------------------------------- 标题/供料盘 */
 
 .wb-titlebar {
     position: absolute;
     left: 0;
     top: 0;
-    height: 22px;
+    width: 176px;
+    height: 20px;
     box-sizing: border-box;
-    padding: 0 4px;
+    padding: 2px 4px;
     display: flex;
     align-items: center;
     gap: 4px;
     background: var(--surface-deep, #313233);
-    border-bottom: 2px solid var(--edge, #1c1c1d);
+    border-bottom: 1px solid var(--edge, #1c1c1d);
 }
 
 .wb-title {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 0 0 58px;
     font-family: OreDisplay, "Microsoft YaHei", sans-serif;
-    font-size: 10px;
+    font-size: 9px;
     line-height: 1;
     color: #fff;
     white-space: nowrap;
@@ -51,244 +54,11 @@
     text-overflow: ellipsis;
 }
 
-.wb-window .wb-recipes {
-    flex: 0 0 auto;
-    width: auto;
-    margin-left: auto;
-    min-height: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-width: 2px;
-    font-size: 8px;
-    line-height: 1;
-    box-shadow: inset 0 -3px var(--button-secondary-2-shadow, #58585a),
-                inset 2px 2px rgba(255, 255, 255, .2);
-}
-
-.wb-panel {
-    position: absolute;
-    top: 0;
-    box-sizing: border-box;
-    padding: 4px 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    background: var(--surface-deep, #313233);
-    border-left: 2px solid var(--edge, #1c1c1d);
-}
-
-.wb-disk-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 18px;
-}
-
-
-.wb-panel .button {
-    min-height: 20px;
-    margin: 0;
-    padding: 1px 4px 3px;
-    border-width: 2px;
-    font-size: 9px;
-    line-height: 1;
-    box-shadow: inset 0 -3px var(--green-shadow, #1d4d13),
-                inset 2px 2px rgba(255, 255, 255, .22);
-}
-
-.wb-panel .button.disabled {
-    box-shadow: inset 0 -3px #58585a, inset 2px 2px rgba(255, 255, 255, .12);
-}
-
-.wb-output {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 22px;
-}
-
-.wb-icon {
-    flex: 0 0 20px;
-    width: 20px;
-    height: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.wb-output-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-}
-
-.wb-output-name {
-    font-size: 9px;
-    line-height: 1.1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.wb-output-count {
-    font-size: 7.5px;
-    line-height: 1.1;
-    min-height: 0;
-}
-
-.wb-window .wb-slider-row {
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    font-size: 8px;
-    line-height: 1;
-}
-
-.wb-window .wb-slider-row:hover {
-    background: transparent;
-}
-
-.wb-slider-hit {
-    padding: 3px 0 1px;
-    cursor: pointer;
-}
-
-.wb-slider-hit .slider {
-    margin: 0;
-    height: 5px;
-    border-width: 1px;
-    box-shadow: inset 1px 1px rgba(255, 255, 255, .4),
-                inset -1px -1px rgba(255, 255, 255, .2);
-}
-
-.wb-slider-hit .slider::after {
-    width: 11px;
-    height: 11px;
-    border-width: 1px;
-    box-shadow: inset 0 -2px var(--slider-thumb-shadow, #58585a),
-                inset 1px 1px rgba(255, 255, 255, .55);
-}
-
-.wb-scale {
-    display: flex;
-    justify-content: space-between;
-    margin-top: -2px;
-    font-size: 7px;
-    line-height: 1;
-    color: var(--ink-muted, #b6bac1);
-}
-
-.wb-hint {
-    display: block;
-    flex: 0 0 auto;
-    margin: 4px 0 0;
-    padding-top: 4px;
-    border-top: 1px solid #242425;
-    font-size: 7.5px;
-    line-height: 1.25;
-    height: 28px;
-    overflow: hidden;
-}
-
-.wb-craft {
-    width: 100%;
-    min-height: 20px;
-    font-size: 9px;
-}
-
-.wb-status {
-    margin: 0;
-    min-height: 18px;
-    font-size: 7.5px;
-    line-height: 1.2;
-    overflow: hidden;
-}
-
-.wb-section {
-    position: absolute;
-    font-size: 7.5px;
-    line-height: 1;
-    color: var(--ink-muted, #b6bac1);
-    white-space: nowrap;
-}
-
-.wb-arrow {
-    position: absolute;
-    font-size: 12px;
-    line-height: 1;
-    color: var(--ink-muted, #b6bac1);
-}
-
-/* 主题槽框：只画 1px 外框，内部透明，让原生物品透出。 */
-.wb-slot {
-    position: absolute;
-    width: 18px;
-    height: 18px;
-    box-sizing: border-box;
-    border: 1px solid #4a4b4d;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
-    background: transparent;
-    pointer-events: none;
-}
-
-.wb-slot.wb-grid {
-    border-color: #55575a;
-}
-
-.wb-slot.wb-inventory,
-.wb-slot.wb-hotbar {
-    border-color: #3f4143;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .10);
-}
-
-.wb-slot.wb-result {
-    border-color: #3c8527;
-    box-shadow: inset 0 0 0 1px rgba(108, 195, 73, .45);
-}
-
-.wb-slot.wb-slot-hover {
-    border-color: #fff;
-    box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px rgba(255, 255, 255, .18);
-}
-
-/* One compact hierarchy: app and supply disk in the header, recipe in the center,
-   batch controls in the separator above the inventory. */
-.wb-window {
-    box-shadow: inset 0 0 0 2px var(--edge, #1c1c1d),
-                inset 0 0 0 3px var(--surface-raised, #303133);
-}
-
-.wb-titlebar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: 16px;
-    padding: 1px 3px;
-    background: var(--surface-deep, #313233);
-    border-bottom: 1px solid var(--edge, #1c1c1d);
-}
-
-.wb-title {
-    flex: 0 0 42px;
-    font-size: 7px;
-    line-height: 1;
-}
-
 .wb-disk-row {
     display: flex;
     flex: 1 1 auto;
     min-width: 0;
-    min-height: 13px;
-}
-
-.wb-disk-label,
-.wb-output,
-.wb-output-count,
-.wb-hint,
-.wb-scale,
-.wb-section {
-    display: none !important;
+    height: 14px;
 }
 
 .wb-disk {
@@ -297,18 +67,19 @@
     flex: 1 1 auto;
     width: 100%;
     min-width: 0;
-    min-height: 13px;
-    height: 13px;
+    height: 14px;
     margin: 0;
     padding: 0 2px;
     border: 1px solid var(--edge, #1c1c1d);
     background: var(--surface-raised, #303133);
     color: var(--ink, #f4f5f7);
-    font-size: 7px;
+    font-family: inherit;
+    font-size: 8px;
     line-height: 1;
     text-align: left;
     box-sizing: border-box;
     cursor: default;
+    box-shadow: inset 0 1px rgba(255, 255, 255, .08);
 }
 
 .wb-disk:hover,
@@ -331,21 +102,21 @@
 .wb-disk-caret {
     flex: 0 0 auto;
     margin-left: 2px;
-    font-size: 6px;
+    font-size: 8px;
     color: var(--ink-muted, #b6bac1);
 }
 
 .wb-disk-popup {
     position: absolute;
     display: none;
-    max-height: 82px;
+    max-height: 84px;
     padding: 1px;
     overflow-x: hidden;
     overflow-y: auto;
     box-sizing: border-box;
     background: var(--surface-deep, #313233);
     border: 1px solid var(--edge, #1c1c1d);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, .45);
+    box-shadow: 0 3px 6px rgba(0, 0, 0, .5);
     z-index: 20;
 }
 
@@ -356,10 +127,10 @@
 .wb-disk-option {
     display: flex;
     align-items: center;
-    height: 13px;
+    height: 14px;
     padding: 0 3px;
     box-sizing: border-box;
-    font-size: 7px;
+    font-size: 8px;
     line-height: 1;
     color: var(--ink, #f4f5f7);
     white-space: nowrap;
@@ -391,84 +162,199 @@
     border: 0;
 }
 
-.wb-disk-popup::-webkit-scrollbar-thumb:hover {
-    background: #b1b2b5;
-}
+/* ---------------------------------------------------------------- 卡片 */
 
-.wb-panel {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 2px;
-    padding: 1px 2px;
-    border: 0;
+.wb-card {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1px solid #55575a;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08),
+                0 1px 0 rgba(0, 0, 0, .35);
     background: transparent;
 }
 
-.wb-window .wb-slider-row {
-    flex: 0 0 32px;
-    width: 32px;
-    box-sizing: border-box;
-    min-width: 32px;
-    min-height: 12px;
-    font-size: 6px;
-}
-
-.wb-window .wb-slider-row .settings-label {
-    display: none;
-}
-
-.wb-window .wb-slider-row .slider-value {
-    white-space: nowrap;
-    font-size: 6px;
-}
-
-.wb-slider-hit {
-    flex: 1 1 auto;
-    min-width: 56px;
-    padding: 2px 0;
-}
-
-.wb-slider-hit .slider {
-    margin: 0;
-    height: 3px;
-}
-
-.wb-slider-hit .slider::after {
-    width: 8px;
-    height: 8px;
-}
-
-.wb-craft {
-    flex: 0 0 50px;
-    width: 50px !important;
-    box-sizing: border-box;
-    min-height: 14px !important;
-    height: 14px;
-    padding: 0 1px !important;
-    font-size: 7px !important;
-    white-space: nowrap;
-}
-
-.wb-status {
+.wb-card-title {
     position: absolute;
-    width: 68px;
-    min-height: 22px;
-    max-height: 22px;
-    overflow: hidden;
-    white-space: normal;
-    font-size: 5px;
-    line-height: 1.15;
+    left: 3px;
+    top: 1px;
+    font-size: 8px;
+    line-height: 1;
     color: var(--ink-muted, #b6bac1);
+    white-space: nowrap;
+}
+
+.wb-craft-card {
+    left: 4px;
+    top: 22px;
+    width: 168px;
+    height: 66px;
+}
+
+.wb-batch-card {
+    left: 4px;
+    top: 90px;
+    width: 168px;
+    height: 52px;
+}
+
+.wb-inventory-card {
+    left: 4px;
+    top: 158px;
+    width: 168px;
+    height: 76px;
 }
 
 .wb-arrow {
-    display: block !important;
-    font-size: 11px;
+    position: absolute;
+    left: 100px;
+    top: 49px;
+    font-size: 12px;
     line-height: 1;
     color: var(--ink-muted, #b6bac1);
 }
 
-.wb-section {
-    display: none;
+/* ---------------------------------------------------------------- 合成状态 */
+
+.wb-status {
+    position: absolute;
+    left: 98px;
+    top: 66px;
+    width: 70px;
+    height: 20px;
+    margin: 0;
+    font-size: 8px;
+    line-height: 1.25;
+    color: var(--ink-muted, #b6bac1);
+    white-space: normal;
+    overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- 批量合成卡 */
+
+.wb-batch-head {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: 3px;
+    height: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 8px;
+    line-height: 1;
+}
+
+.wb-batch-label {
+    color: #fff;
+    white-space: nowrap;
+}
+
+.wb-batch-value {
+    min-width: 30px;
+    text-align: right;
+    color: var(--green-30, #6cc349);
+    white-space: nowrap;
+}
+
+.wb-slider-hit {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: 14px;
+    height: 10px;
+    padding: 2px 0;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.wb-slider-hit .slider {
+    margin: 0;
+    height: 5px;
+    border-width: 1px;
+    box-shadow: inset 1px 1px rgba(255, 255, 255, .4),
+                inset -1px -1px rgba(255, 255, 255, .2);
+}
+
+.wb-slider-hit .slider::after {
+    width: 9px;
+    height: 9px;
+    border-width: 1px;
+    box-shadow: inset 0 -2px var(--slider-thumb-shadow, #58585a),
+                inset 1px 1px rgba(255, 255, 255, .55);
+}
+
+.wb-batch-card .wb-craft {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: 28px;
+    width: auto;
+    height: 20px;
+    min-height: 20px;
+    margin: 0;
+    padding: 1px 4px 3px;
+    border-width: 2px;
+    font-size: 8px;
+    line-height: 1;
+    box-shadow: inset 0 -3px var(--green-shadow, #1d4d13),
+                inset 2px 2px rgba(255, 255, 255, .22);
+}
+
+.wb-batch-card .wb-craft.disabled {
+    box-shadow: inset 0 -3px #58585a, inset 2px 2px rgba(255, 255, 255, .12);
+}
+
+/* ---------------------------------------------------------------- 物品栏 */
+
+.wb-inventory-head {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 144px;
+    height: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+
+.wb-inventory-label {
+    font-size: 8px;
+    line-height: 1;
+    color: var(--ink-muted, #b6bac1);
+    white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- 槽框 */
+
+.wb-slot {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    box-sizing: border-box;
+    border: 1px solid #6c6d6e;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .20);
+    background: transparent;
+    pointer-events: none;
+}
+
+.wb-slot.wb-grid {
+    border-color: #85878b;
+}
+
+.wb-slot.wb-inventory,
+.wb-slot.wb-hotbar {
+    border-color: #5c5e60;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
+}
+
+.wb-slot.wb-result {
+    border-color: #3c8527;
+    box-shadow: inset 0 0 0 1px rgba(108, 195, 73, .45);
+}
+
+.wb-slot.wb-slot-hover {
+    border-color: #fff;
+    box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px rgba(255, 255, 255, .18);
 }

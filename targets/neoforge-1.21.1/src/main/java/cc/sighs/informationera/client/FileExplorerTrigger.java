@@ -378,7 +378,12 @@ public final class FileExplorerTrigger {
     private static void openDefault(DesktopWindowKind app) {
         switch (app) {
             case EXPLORER -> FileExplorerWindow.open();
-            case WORKBENCH -> WorkbenchClient.open();
+            case WORKBENCH -> {
+                // 工作台是独立 Screen，已经打开时任务栏按钮只保持焦点，不再重复开菜单。
+                if (!(Minecraft.getInstance().screen instanceof WorkbenchScreen)) {
+                    WorkbenchClient.open();
+                }
+            }
             case START_MENU -> StartMenuController.open();
             case PATH_RULES -> PathRulesController.openNew();
             case SETTINGS -> SettingsWindowController.open();

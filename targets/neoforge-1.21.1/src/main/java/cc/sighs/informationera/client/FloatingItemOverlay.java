@@ -53,7 +53,7 @@ public final class FloatingItemOverlay {
     /** 当前界面是否把浮动物品交给本类在 AUI 之后绘制。 */
     public static boolean shouldDefer(AbstractContainerScreen<?> screen) {
         return screen != null
-                && DesktopScreenGate.isVisible()
+                && (DesktopScreenGate.isVisible() || screen instanceof WorkbenchScreen)
                 && !(screen instanceof ApricityContainerScreen);
     }
 

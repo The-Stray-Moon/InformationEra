@@ -21,9 +21,9 @@ import java.util.WeakHashMap;
  * 桌面（任务栏 + 全部受管窗口）的容器界面门控。
  *
  * <p>整套桌面只在 {@link Minecraft#screen} 是原版 {@link AbstractContainerScreen} 时显示并
- * 接受输入。没有界面、普通非容器 Screen、独立方块自己的 {@code ApricityScreen}（例如储存
- * 发生器面板）以及内建工作台 {@link WorkbenchScreen} 都保持隐藏，避免常驻 Overlay 抢走
- * 这些界面的鼠标/键盘输入。
+ * 接受输入。内建工作台 {@link WorkbenchScreen} 也属于容器界面，任务栏与桌面窗口照常显示。
+ * 没有界面、普通非容器 Screen、独立方块自己的 {@code ApricityScreen}（例如储存发生器面板）
+ * 保持隐藏，避免常驻 Overlay 抢走这些界面的鼠标/键盘输入。
  *
  * <p>隐藏使用 AUI 自己的持久渲染/自动渲染开关，不删除窗口 Document：窗口几何、草稿、
  * 最小化、标签页和规则选择都原样保留；再次进入容器时只恢复开关。任务栏和窗口文档都是
@@ -69,11 +69,10 @@ public final class DesktopScreenGate {
 
     /** Screen 本身是否属于可承载桌面的容器界面。 */
     static boolean isDesktopScreen(Screen screen) {
-        // 内建工作台是真实 CraftingScreen，但它的 AUI 内容面板自己占屏：任务栏与桌面
-        // 窗口必须停绘/停收输入，否则会和合成台槽位抢点击。
+        // 内建工作台也是真实 CraftingScreen，任务栏和桌面窗口在它上面照常显示；
+        // 任务栏区域由命中测试排除，不会把点击穿透到下方合成槽。
         return screen instanceof AbstractContainerScreen<?>
-                && !(screen instanceof ApricityContainerScreen)
-                && !(screen instanceof WorkbenchScreen);
+                && !(screen instanceof ApricityContainerScreen);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
