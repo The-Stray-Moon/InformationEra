@@ -20,7 +20,8 @@ import java.util.Set;
  * 玩家随身携带的、带持久网络链接的无线终端。
  *
  * <p>身份只来自终端物品自身持久化的链接组件（RS 的 {@code network_location}、AE2 的
- * {@code WIRELESS_LINK_TARGET}、Tom 高级终端的 {@code boundPos}）以及真实维度/坐标；
+ * {@code WIRELESS_LINK_TARGET}、Tom 高级终端的 {@code boundPos}，以及 Beyond Dimensions
+ * 的全局 {@code net_id}）以及真实维度/坐标；BD 终端没有方块坐标，直接用模组网络 id。
  * 绝不使用槽位、名称或当前瞄准方块。每次扫描/存取都会重新读取当前携带的物品栈，终端被
  * 卸下、链接改变或网络不可用时立即返回不可用，不会同步成空盘，也不会删除已有布局。
  *
@@ -176,6 +177,13 @@ final class CarriedTerminalDisks {
         if (kind == null || stack == null || stack.isEmpty()) {
             return null;
         }
+        if (kind == CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS) {
+            if (!BeyondDimensionsNetworkAccess.isTerminalItem(stack)) {
+                return null;
+            }
+            int netId = BeyondDimensionsNetworkAccess.terminalNetId(stack);
+            return netId < 0 ? null : CarriedTerminalDiskId.ofNetId(kind, netId);
+        }
         GlobalPos link;
         switch (kind) {
             case REFINED_STORAGE -> {
@@ -209,6 +217,7 @@ final class CarriedTerminalDisks {
             case REFINED_STORAGE -> RefinedStorageNetworkAccess.terminalIdentities(player, stack);
             case AE2 -> Ae2NetworkAccess.terminalIdentities(player, stack);
             case TOMS_ADVANCED -> TomNetworkAccess.terminalIdentities(player, stack);
+            case BEYOND_DIMENSIONS -> BeyondDimensionsNetworkAccess.terminalIdentities(stack);
         };
     }
 
@@ -218,6 +227,7 @@ final class CarriedTerminalDisks {
             case REFINED_STORAGE -> RefinedStorageNetworkAccess.terminalSnapshot(player, stack);
             case AE2 -> Ae2NetworkAccess.terminalSnapshot(player, stack);
             case TOMS_ADVANCED -> TomNetworkAccess.terminalSnapshot(player, stack);
+            case BEYOND_DIMENSIONS -> BeyondDimensionsNetworkAccess.terminalSnapshot(stack);
         };
     }
 
@@ -227,6 +237,7 @@ final class CarriedTerminalDisks {
             case REFINED_STORAGE -> RefinedStorageNetworkAccess.terminalCount(player, stack, probe);
             case AE2 -> Ae2NetworkAccess.terminalCount(player, stack, probe);
             case TOMS_ADVANCED -> TomNetworkAccess.terminalCount(player, stack, probe);
+            case BEYOND_DIMENSIONS -> BeyondDimensionsNetworkAccess.terminalCount(stack, probe);
         };
     }
 
@@ -237,6 +248,8 @@ final class CarriedTerminalDisks {
                     player, stack, probe, amount);
             case AE2 -> Ae2NetworkAccess.terminalMove(player, stack, probe, amount, true);
             case TOMS_ADVANCED -> TomNetworkAccess.terminalInsert(player, stack, probe, amount);
+            case BEYOND_DIMENSIONS -> BeyondDimensionsNetworkAccess.terminalInsert(
+                    stack, probe, amount);
         };
     }
 
@@ -247,6 +260,8 @@ final class CarriedTerminalDisks {
                     player, stack, probe, amount, false);
             case AE2 -> Ae2NetworkAccess.terminalMove(player, stack, probe, amount, false);
             case TOMS_ADVANCED -> TomNetworkAccess.terminalExtract(player, stack, probe, amount);
+            case BEYOND_DIMENSIONS -> BeyondDimensionsNetworkAccess.terminalExtract(
+                    stack, probe, amount);
         };
     }
 
@@ -260,6 +275,8 @@ final class CarriedTerminalDisks {
                 long available = TomNetworkAccess.terminalCount(player, stack, probe);
                 yield available < 0L ? 0L : Math.min(amount, available);
             }
+            case BEYOND_DIMENSIONS -> BeyondDimensionsNetworkAccess.terminalSimulateExtraction(
+                    stack, probe, amount);
         };
     }
 
@@ -341,7 +358,7 @@ final class CarriedTerminalDisks {
     private static String networkKey(DiskId id, Set<String> identities) {
         if (identities != null) {
             for (String prefix : List.of("rs_controller:", "ae2_controller:",
-                    "tom_network:", "tom_terminal:")) {
+                    "tom_network:", "tom_terminal:", "beyonddimensions_net:")) {
                 for (String identity : identities) {
                     if (identity.startsWith(prefix)) {
                         return identity;
@@ -358,10 +375,15 @@ final class CarriedTerminalDisks {
 
     private static String selectionKey(Candidate candidate) {
         ItemStack stack = candidate.stack();
+        if (candidate.kind() == CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS) {
+            int netId = BeyondDimensionsNetworkAccess.terminalNetId(stack);
+            return netId < 0 ? candidate.id().wire() : "net:" + netId;
+        }
         GlobalPos link = switch (candidate.kind()) {
             case REFINED_STORAGE -> RefinedStorageNetworkAccess.terminalLink(stack);
             case AE2 -> Ae2NetworkAccess.terminalLink(stack);
             case TOMS_ADVANCED -> TomNetworkAccess.terminalLink(stack);
+            case BEYOND_DIMENSIONS -> null;
         };
         return link == null ? candidate.id().wire()
                 : link.dimension().location() + ":" + link.pos().asLong();

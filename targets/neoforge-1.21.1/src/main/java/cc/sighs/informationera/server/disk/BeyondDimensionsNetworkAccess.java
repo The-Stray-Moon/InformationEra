@@ -31,6 +31,11 @@ import java.util.Set;
  * 维度网络、查看者仍是该网络的成员（与模组终端菜单的 {@code stillValid} 一致）。维度
  * 网络存储没有供电要求；FE 只是网络里的一种资源。网络不存在、已删除、失权或类型链接
  * 失败一律返回 null / -1 / 0，绝不把未知网络当成空库存。
+ *
+ * <p>便携终端 {@code beyonddimensions:net_terminal_item} 走另一套原生语义：绑定在物品
+ * 自己的 {@code beyonddimensions:net_id} 组件里，0.7.30 打开已绑定终端时不重新校验成员，
+ * 也没有能量、距离或同维度限制。因此终端访问只要求网络 id 有效且网络未删除，不套用
+ * 发生器的成员检查；终端被卸下或网络被删除时仍失败关闭。
  */
 final class BeyondDimensionsNetworkAccess {
 
@@ -40,6 +45,9 @@ final class BeyondDimensionsNetworkAccess {
     private static final Set<ResourceLocation> ANCHOR_IDS = Set.of(
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "net_interface"),
             ResourceLocation.fromNamespaceAndPath(MOD_ID, "net_terminal_block"));
+
+    private static final ResourceLocation TERMINAL_ITEM =
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "net_terminal_item");
 
     private BeyondDimensionsNetworkAccess() {
     }
@@ -66,6 +74,105 @@ final class BeyondDimensionsNetworkAccess {
 
     static boolean isAnchorId(ResourceLocation id) {
         return id != null && ANCHOR_IDS.contains(id);
+    }
+
+    /** 只按注册 id 识别便携终端，不加载 Beyond Dimensions 类型。 */
+    static boolean isTerminalItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        try {
+            return TERMINAL_ITEM.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+        } catch (RuntimeException | LinkageError failure) {
+            return false;
+        }
+    }
+
+    /** 终端自身持久化的网络 id；未绑定、类型不可用或读取失败返回 -1。 */
+    static int terminalNetId(ItemStack stack) {
+        if (!available() || !isTerminalItem(stack)) {
+            return -1;
+        }
+        try {
+            return RuntimeAccess.terminalNetId(stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return -1;
+        }
+    }
+
+    /** 终端网络稳定身份；网络不存在/已删除时返回 null。 */
+    static Set<String> terminalIdentities(ItemStack stack) {
+        if (!available() || !isTerminalItem(stack)) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalIdentities(stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    /** 终端网络真实库存快照；网络不存在/已删除时返回 null。 */
+    static List<RefinedStorageNetworkAccess.Entry> terminalSnapshot(ItemStack stack) {
+        if (!available() || !isTerminalItem(stack)) {
+            return null;
+        }
+        try {
+            return RuntimeAccess.terminalSnapshot(stack);
+        } catch (RuntimeException | LinkageError failure) {
+            return null;
+        }
+    }
+
+    /** 终端网络原生长数量；不可用返回 -1。 */
+    static long terminalCount(ItemStack terminal, ItemStack probe) {
+        if (!available() || !isTerminalItem(terminal)
+                || probe == null || probe.isEmpty()) {
+            return -1L;
+        }
+        try {
+            return RuntimeAccess.terminalCount(terminal, probe);
+        } catch (RuntimeException | LinkageError failure) {
+            return -1L;
+        }
+    }
+
+    /** 终端真实存入；先模拟再执行，返回实际接收量。 */
+    static long terminalInsert(ItemStack terminal, ItemStack probe, long amount) {
+        if (!available() || !isTerminalItem(terminal)
+                || probe == null || probe.isEmpty() || amount <= 0L) {
+            return 0L;
+        }
+        try {
+            return RuntimeAccess.terminalInsert(terminal, probe, amount);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
+    }
+
+    /** 终端真实取出；先模拟再执行，返回实际交出量。 */
+    static long terminalExtract(ItemStack terminal, ItemStack probe, long amount) {
+        if (!available() || !isTerminalItem(terminal)
+                || probe == null || probe.isEmpty() || amount <= 0L) {
+            return 0L;
+        }
+        try {
+            return RuntimeAccess.terminalExtract(terminal, probe, amount, false);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
+    }
+
+    static long terminalSimulateExtraction(ItemStack terminal, ItemStack probe, long amount) {
+        if (!available() || !isTerminalItem(terminal)
+                || probe == null || probe.isEmpty() || amount <= 0L) {
+            return 0L;
+        }
+        try {
+            return RuntimeAccess.terminalExtract(terminal, probe, amount, true);
+        } catch (RuntimeException | LinkageError failure) {
+            return 0L;
+        }
     }
 
     /** 维度网络 id 是模组自己的持久网络标识；负数表示未绑定。 */
@@ -229,7 +336,55 @@ final class BeyondDimensionsNetworkAccess {
 
         static List<RefinedStorageNetworkAccess.Entry> snapshot(ServerLevel level, BlockPos pos,
                                                                 ServerPlayer player) {
-            Session session = browse(level, pos, player);
+            return snapshot(browse(level, pos, player));
+        }
+
+        static long count(ServerLevel level, BlockPos pos, ServerPlayer player, ItemStack probe) {
+            return count(browse(level, pos, player), probe);
+        }
+
+        static long insert(ServerLevel level, BlockPos pos, ServerPlayer player,
+                           ItemStack probe, long amount) {
+            return insert(browse(level, pos, player), probe, amount);
+        }
+
+        static long extract(ServerLevel level, BlockPos pos, ServerPlayer player,
+                            ItemStack probe, long amount, boolean simulateOnly) {
+            return extract(browse(level, pos, player), probe, amount, simulateOnly);
+        }
+
+        static int terminalNetId(ItemStack stack) {
+            Session session = terminalSession(stack);
+            return session == null ? -1 : session.netId();
+        }
+
+        static Set<String> terminalIdentities(ItemStack stack) {
+            Session session = terminalSession(stack);
+            if (session == null) {
+                return null;
+            }
+            String token = networkToken(session.netId());
+            return token == null ? null : Set.of(token);
+        }
+
+        static List<RefinedStorageNetworkAccess.Entry> terminalSnapshot(ItemStack stack) {
+            return snapshot(terminalSession(stack));
+        }
+
+        static long terminalCount(ItemStack terminal, ItemStack probe) {
+            return count(terminalSession(terminal), probe);
+        }
+
+        static long terminalInsert(ItemStack terminal, ItemStack probe, long amount) {
+            return insert(terminalSession(terminal), probe, amount);
+        }
+
+        static long terminalExtract(ItemStack terminal, ItemStack probe, long amount,
+                                    boolean simulateOnly) {
+            return extract(terminalSession(terminal), probe, amount, simulateOnly);
+        }
+
+        private static List<RefinedStorageNetworkAccess.Entry> snapshot(Session session) {
             if (session == null) {
                 return null;
             }
@@ -254,8 +409,7 @@ final class BeyondDimensionsNetworkAccess {
             return List.copyOf(result);
         }
 
-        static long count(ServerLevel level, BlockPos pos, ServerPlayer player, ItemStack probe) {
-            Session session = browse(level, pos, player);
+        private static long count(Session session, ItemStack probe) {
             if (session == null) {
                 return -1L;
             }
@@ -263,9 +417,7 @@ final class BeyondDimensionsNetworkAccess {
             return session.storage().getStackByKey(key).amount();
         }
 
-        static long insert(ServerLevel level, BlockPos pos, ServerPlayer player,
-                           ItemStack probe, long amount) {
-            Session session = browse(level, pos, player);
+        private static long insert(Session session, ItemStack probe, long amount) {
             if (session == null) {
                 return 0L;
             }
@@ -279,9 +431,8 @@ final class BeyondDimensionsNetworkAccess {
             return accepted - clamp(executedRemainder, accepted);
         }
 
-        static long extract(ServerLevel level, BlockPos pos, ServerPlayer player,
-                            ItemStack probe, long amount, boolean simulateOnly) {
-            Session session = browse(level, pos, player);
+        private static long extract(Session session, ItemStack probe, long amount,
+                                    boolean simulateOnly) {
             if (session == null) {
                 return 0L;
             }
@@ -297,6 +448,24 @@ final class BeyondDimensionsNetworkAccess {
             // 规则/前置处理器可能改变实际资源；执行阶段沿用模拟得到的键。
             return clamp(session.storage().extract(simulated.key(), allowed, false, false).amount(),
                     allowed);
+        }
+
+        private static Session terminalSession(ItemStack stack) {
+            if (stack == null || stack.isEmpty() || !isTerminalItem(stack)) {
+                return null;
+            }
+            int netId = stack.getOrDefault(
+                    com.wintercogs.beyonddimensions.common.init.BDDataComponents.NET_ID_DATA, -1);
+            if (netId < 0) {
+                return null;
+            }
+            var net = com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet
+                    .getNetFromId(netId);
+            if (net == null || net.deleted || net.getId() != netId) {
+                return null;
+            }
+            var storage = net.getUnifiedStorage();
+            return storage == null ? null : new Session(net, storage, netId);
         }
 
         private static Session browse(ServerLevel level, BlockPos pos, ServerPlayer player) {

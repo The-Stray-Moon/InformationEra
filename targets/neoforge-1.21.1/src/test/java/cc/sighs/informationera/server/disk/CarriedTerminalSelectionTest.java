@@ -60,6 +60,38 @@ class CarriedTerminalSelectionTest {
         assertEquals(2, selected.size());
     }
 
+    @Test
+    void beyondDimensionsTerminalsOnSameNetShowOnlyOneDisk() {
+        CarriedTerminalSelection.Candidate first = new CarriedTerminalSelection.Candidate(
+                "terminal/bd/net/7", "beyonddimensions_net:7", "net:7", true,
+                Set.of("beyonddimensions_net:7"));
+        CarriedTerminalSelection.Candidate second = new CarriedTerminalSelection.Candidate(
+                "terminal/bd/net/7", "beyonddimensions_net:7", "net:7", true,
+                Set.of("beyonddimensions_net:7"));
+        CarriedTerminalSelection.Candidate otherNet = new CarriedTerminalSelection.Candidate(
+                "terminal/bd/net/8", "beyonddimensions_net:8", "net:8", true,
+                Set.of("beyonddimensions_net:8"));
+
+        List<CarriedTerminalSelection.Candidate> selected = CarriedTerminalSelection.select(
+                List.of(first, second, otherNet), Set.of());
+
+        assertEquals(2, selected.size());
+        assertEquals("terminal/bd/net/7", selected.get(0).wireId());
+        assertEquals("terminal/bd/net/8", selected.get(1).wireId());
+    }
+
+    @Test
+    void beyondDimensionsGeneratorIdentityBlocksTerminalOnSameNet() {
+        CarriedTerminalSelection.Candidate terminal = new CarriedTerminalSelection.Candidate(
+                "terminal/bd/net/7", "beyonddimensions_net:7", "net:7", true,
+                Set.of("beyonddimensions_net:7"));
+
+        assertTrue(CarriedTerminalSelection.select(List.of(terminal),
+                Set.of("beyonddimensions_net:7")).isEmpty());
+        assertEquals(1, CarriedTerminalSelection.select(List.of(terminal),
+                Set.of("beyonddimensions_net:8")).size());
+    }
+
     private static CarriedTerminalSelection.Candidate candidate(String wireId, String network,
                                                                 int selection, boolean available) {
         return new CarriedTerminalSelection.Candidate(wireId, network,

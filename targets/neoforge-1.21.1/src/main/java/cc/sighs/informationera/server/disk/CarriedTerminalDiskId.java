@@ -10,7 +10,6 @@ import java.util.Locale;
 
 /** Stable disk identity for a carried terminal bound to a real server-side network endpoint. */
 final class CarriedTerminalDiskId {
-
     private CarriedTerminalDiskId() {
     }
 
@@ -21,6 +20,17 @@ final class CarriedTerminalDiskId {
         return DiskId.of(DiskId.NAMESPACE, "terminal/" + kind.path + "/"
                 + dimensionId(dimension.location()) + "/"
                 + pos.getX() + "/" + pos.getY() + "/" + pos.getZ());
+    }
+
+    /**
+     * 仅以模组自己的全局网络 id 作为身份的终端（当前为 Beyond Dimensions）。
+     * 不编造维度/坐标；负 id 表示未绑定，返回 null。
+     */
+    static DiskId ofNetId(Kind kind, int netId) {
+        if (kind == null || netId < 0) {
+            return null;
+        }
+        return DiskId.of(DiskId.NAMESPACE, "terminal/" + kind.path + "/net/" + netId);
     }
 
     /**
@@ -36,7 +46,8 @@ final class CarriedTerminalDiskId {
     enum Kind {
         REFINED_STORAGE("rs"),
         AE2("ae2"),
-        TOMS_ADVANCED("toms");
+        TOMS_ADVANCED("toms"),
+        BEYOND_DIMENSIONS("bd");
 
         private final String path;
 

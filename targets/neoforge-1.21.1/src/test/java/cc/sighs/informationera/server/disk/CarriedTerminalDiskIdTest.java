@@ -40,6 +40,25 @@ class CarriedTerminalDiskIdTest {
     }
 
     @Test
+    void netIdIdentityIsStableAndUsesTheGlobalNetworkId() {
+        DiskId id = CarriedTerminalDiskId.ofNetId(
+                CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS, 7);
+
+        assertEquals(id, CarriedTerminalDiskId.ofNetId(
+                CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS, 7));
+        assertEquals("informationera:terminal/bd/net/7", id.canonical());
+        assertNotEquals(id, CarriedTerminalDiskId.ofNetId(
+                CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS, 8));
+        assertNotEquals(id, CarriedTerminalDiskId.of(
+                CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS, OVERWORLD, POS));
+        assertNull(CarriedTerminalDiskId.ofNetId(null, 7));
+        assertNull(CarriedTerminalDiskId.ofNetId(
+                CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS, -1));
+        assertNull(CarriedTerminalDiskId.ofNetId(
+                CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS, Integer.MIN_VALUE));
+    }
+
+    @Test
     void dimensionEncodingDoesNotCollideAcrossNamespaceAndPath() {
         ResourceKey<Level> first = ResourceKey.create(
                 net.minecraft.core.registries.Registries.DIMENSION,
