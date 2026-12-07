@@ -52,6 +52,10 @@ public final class FloatingItemOverlay {
 
     /** 当前界面是否把浮动物品交给本类在 AUI 之后绘制。 */
     public static boolean shouldDefer(AbstractContainerScreen<?> screen) {
+        if (screen instanceof WorkbenchScreen workbench && workbench.isDiskPopupOpen()) {
+            // 下拉列表打开时把 carried 交给原版先画，避免物品盖住列表。
+            return false;
+        }
         return screen != null
                 && (DesktopScreenGate.isVisible() || screen instanceof WorkbenchScreen)
                 && !(screen instanceof ApricityContainerScreen);

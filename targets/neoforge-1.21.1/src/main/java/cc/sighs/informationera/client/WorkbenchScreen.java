@@ -51,7 +51,7 @@ final class WorkbenchScreen extends CraftingScreen {
     private static final long STATUS_REFRESH_MS = 2_000L;
     private static final long CRAFT_TIMEOUT_MS = 8_000L;
     private static final int GUI_WIDTH = 176;
-    private static final int GUI_HEIGHT = 236;
+    private static final int GUI_HEIGHT = 205;
     private static final float OVERLAY_Z = 5000.0F;
 
     private final Screen previousScreen;
@@ -62,13 +62,18 @@ final class WorkbenchScreen extends CraftingScreen {
     private Element diskSelect;
     private Element diskText;
     private Element diskPopup;
-    private Element sliderLabel;
     private Element sliderValue;
     private Element sliderTrack;
+    private Element sliderFill;
+    private Element sliderThumb;
     private Element sliderHit;
     private Element craftButton;
+    private Element craftTip;
+    private Element readAllCheckbox;
+    private Element readAllLabel;
+    private Element outInventoryButton;
+    private Element outDiskButton;
     private Element statusLine;
-    private Element inventoryLabel;
     private Element arrow;
     private final List<Element> slotFrames = new ArrayList<>();
     private boolean slotsRelocated;
@@ -85,8 +90,11 @@ final class WorkbenchScreen extends CraftingScreen {
     private long maxBatches;
     private long selectedBatches;
     private String selectedDrive = "";
+    private boolean readAllDisks = true;
+    private boolean outputToDisk;
     private List<WorkbenchDiskChoice.Option> diskOptions = List.of();
     private boolean diskPopupOpen;
+    private String diskOptionSignature = "";
     private boolean busy;
     private long craftSentAt;
     /** 合成回包里的结果至少保留这么久，避免紧接着的周期状态包把提示清掉。 */
@@ -99,6 +107,9 @@ final class WorkbenchScreen extends CraftingScreen {
     WorkbenchScreen(CraftingMenu menu, Inventory inventory, Component title, Screen previousScreen) {
         super(menu, inventory, title);
         this.previousScreen = previousScreen;
+        this.selectedDrive = ExplorerPreferences.workbenchSupplyDisk();
+        this.readAllDisks = ExplorerPreferences.workbenchReadAllDisks();
+        this.outputToDisk = "disk".equals(ExplorerPreferences.workbenchOutputTarget());
         WorkbenchClient.registerScreen(this);
     }
 
@@ -122,7 +133,7 @@ final class WorkbenchScreen extends CraftingScreen {
         }
         updateControls();
         if (created) {
-            WorkbenchClient.requestStatus(getMenu().containerId, selectedDrive);
+            requestStatus();
         }
     }
 
@@ -154,7 +165,7 @@ final class WorkbenchScreen extends CraftingScreen {
                 || now - lastStatusAt >= STATUS_REFRESH_MS) {
             statusDirty = false;
             lastStatusAt = now;
-            WorkbenchClient.requestStatus(getMenu().containerId, selectedDrive);
+            requestStatus();
         }
     }
 
@@ -180,9 +191,9 @@ final class WorkbenchScreen extends CraftingScreen {
         graphics.fill(x, y, x + GUI_WIDTH, y + GUI_HEIGHT, 0xFF1E1E1F);
         graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + GUI_HEIGHT - 2, 0xFF313233);
         graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + 20, 0xFF242425);
-        graphics.fill(x + 4, y + 22, x + GUI_WIDTH - 4, y + 88, 0xFF242425);
-        graphics.fill(x + 4, y + 90, x + GUI_WIDTH - 4, y + 142, 0xFF2A2B2C);
-        graphics.fill(x + 4, y + 158, x + GUI_WIDTH - 4, y + 234, 0xFF242425);
+        graphics.fill(x + 4, y + 22, x + GUI_WIDTH - 4, y + 40, 0xFF2A2B2C);
+        graphics.fill(x + 4, y + 42, x + GUI_WIDTH - 4, y + 111, 0xFF242425);
+        graphics.fill(x + 4, y + 115, x + GUI_WIDTH - 4, y + 199, 0xFF242425);
     }
 
     @Override
@@ -229,6 +240,7 @@ final class WorkbenchScreen extends CraftingScreen {
 
     @Override
     public void removed() {
+        hideCraftTip();
         WorkbenchClient.onScreenClosed(this);
         if (document != null) {
             document.remove();
@@ -268,12 +280,12 @@ final class WorkbenchScreen extends CraftingScreen {
             return;
         }
         ResultSlot result = new ResultSlot(minecraft.player, craft, resultSlot.container,
-                0, 124, 48);
+                0, 124, 52);
         result.index = 0;
         menu.slots.set(0, result);
 
         int[] gridX = {30, 48, 66, 30, 48, 66, 30, 48, 66};
-        int[] gridY = {30, 30, 30, 48, 48, 48, 66, 66, 66};
+        int[] gridY = {50, 50, 50, 68, 68, 68, 86, 86, 86};
         for (int i = 0; i < 9; i++) {
             Slot slot = new Slot(craft, i, gridX[i], gridY[i]);
             slot.index = 1 + i;
@@ -284,7 +296,7 @@ final class WorkbenchScreen extends CraftingScreen {
             int column = (i - 10) % 9;
             int row = (i - 10) / 9;
             int x = 8 + column * 18;
-            int y = row < 3 ? 162 + row * 18 : 216;
+            int y = row < 3 ? 119 + row * 18 : 179;
             Slot slot = new Slot(old.container, old.getContainerSlot(), x, y);
             slot.index = i;
             menu.slots.set(i, slot);
@@ -351,12 +363,15 @@ final class WorkbenchScreen extends CraftingScreen {
                 stale.remove();
             }
         }
+        hideCraftTip();
         document = Document.create(TEMPLATE);
         if (document == null) {
             return false;
         }
+        // 由 render() 在 super.render 之后手动绘制，禁止 AUI 自动先画一遍，
+        // 否则下拉列表会落在原版槽位物品下面。
+        document.setManuallyRendered(true);
         document.applyViewport(false);
-        ExplorerTheme.apply(document);
         bindElements();
         bindEvents();
         localize();
@@ -370,13 +385,18 @@ final class WorkbenchScreen extends CraftingScreen {
         diskSelect = document.getElementById("wb-disk");
         diskText = document.getElementById("wb-disk-text");
         diskPopup = document.getElementById("wb-disk-popup");
-        sliderLabel = document.getElementById("wb-batch-label");
         sliderValue = document.getElementById("wb-slider-value");
         sliderTrack = document.getElementById("wb-slider");
+        sliderFill = document.getElementById("wb-slider-fill");
+        sliderThumb = document.getElementById("wb-slider-thumb");
         sliderHit = document.getElementById("wb-slider-hit");
         craftButton = document.getElementById("wb-craft");
         statusLine = document.getElementById("wb-status");
-        inventoryLabel = document.getElementById("wb-inv-label");
+        craftTip = document.getElementById("wb-craft-tip");
+        readAllCheckbox = document.getElementById("wb-read-all");
+        readAllLabel = document.getElementById("wb-read-all-label");
+        outInventoryButton = document.getElementById("wb-out-inv");
+        outDiskButton = document.getElementById("wb-out-disk");
         arrow = document.getElementById("wb-arrow");
         buildSlotFrames();
     }
@@ -467,15 +487,63 @@ final class WorkbenchScreen extends CraftingScreen {
                     mouse.consumeNative();
                 }
             });
+            craftButton.addEventListener("mouseenter", event -> {
+                if (craftButton.getClassList().contains("disabled")) {
+                    showCraftTip();
+                }
+            });
+            craftButton.addEventListener("mouseleave", event -> hideCraftTip());
+        }
+        if (readAllCheckbox != null) {
+            readAllCheckbox.addEventListener("click", event -> {
+                event.stopPropagation();
+                if (event instanceof MouseEvent mouse) {
+                    mouse.consumeNative();
+                }
+                readAllDisks = !readAllDisks;
+                syncOptionControls();
+                persistWorkbenchOptions();
+                requestStatus();
+            });
+        }
+        if (outInventoryButton != null) {
+            outInventoryButton.addEventListener("click", event -> {
+                event.stopPropagation();
+                if (event instanceof MouseEvent mouse) {
+                    mouse.consumeNative();
+                }
+                setOutputToDisk(false);
+            });
+        }
+        if (outDiskButton != null) {
+            outDiskButton.addEventListener("click", event -> {
+                event.stopPropagation();
+                if (event instanceof MouseEvent mouse) {
+                    mouse.consumeNative();
+                }
+                setOutputToDisk(true);
+            });
         }
     }
 
     private void localize() {
-        setText("wb-title", FileExplorerText.t("informationera.workbench.title"));
-        setText("wb-inv-label", FileExplorerText.t("informationera.workbench.inventory_label"));
-        if (sliderLabel != null) {
-            sliderLabel.setTextContent(FileExplorerText.t("informationera.workbench.batch_label"));
+        if (craftTip != null) {
+            craftTip.setTextContent(
+                    FileExplorerText.t("informationera.workbench.craft_disabled_tooltip"));
         }
+        if (readAllLabel != null) {
+            readAllLabel.setTextContent(
+                    FileExplorerText.t("informationera.workbench.read_all_disks"));
+        }
+        if (outInventoryButton != null) {
+            outInventoryButton.setTextContent(
+                    FileExplorerText.t("informationera.workbench.output_inventory"));
+        }
+        if (outDiskButton != null) {
+            outDiskButton.setTextContent(
+                    FileExplorerText.t("informationera.workbench.output_disk"));
+        }
+        syncOptionControls();
         updateDiskSelect();
         updateControls();
     }
@@ -512,12 +580,22 @@ final class WorkbenchScreen extends CraftingScreen {
     }
 
     /**
-     * 单栏窗口：宽 176、高 236；标题/供料盘、合成卡、批量卡、物品栏自上而下排列。
+     * 单栏窗口：宽 176、高 205；标题/供料盘、合成卡、批量卡、物品栏自上而下排列。
      * 槽位由 {@link #relocateSlots()} 放在窗口内固定的 GUI 坐标，AUI 槽框按同一坐标绘制。
      */
     private void layoutWindow() {
         if (document == null || window == null) {
             return;
+        }
+        if (width != lastWidth || height != lastHeight) {
+            // 最大化/修改 GUI scale 后，原版槽位按新 scale 绘制；AUI 必须重新解析视口。
+            document.applyViewport(false);
+        }
+        // AUI 的 GUI 文档缩放上限是 5；GUI scale 更高时文档单位会小于真实 GUI 单位，
+        // 卡片与原生槽位错位。把文档缩放归一化到 1，让 1 文档像素始终等于 1 GUI 像素。
+        double renderScale = document.getViewport().renderScale();
+        if (renderScale > 0.0d && Math.abs(renderScale - 1.0d) > 1.0e-4d) {
+            document.setViewportZoom(document.getViewport().zoom() / renderScale);
         }
         lastWidth = width;
         lastHeight = height;
@@ -549,6 +627,7 @@ final class WorkbenchScreen extends CraftingScreen {
             setRect(slotFrames.get(index), (slot.x - 1.0d) / scaleX,
                     (slot.y - 1.0d) / scaleY, 18.0d / scaleX, 18.0d / scaleY);
         }
+        updateSliderVisual(WorkbenchBatchMath.sliderPercent(selectedBatches, maxBatches));
     }
 
     private static void setPosition(Element element, int x, int y, double scaleX, double scaleY) {
@@ -583,6 +662,8 @@ final class WorkbenchScreen extends CraftingScreen {
         var viewport = document.getViewport();
         graphics.pose().pushPose();
         try {
+            // 原版槽位物品在 Z=150 绘制；工作台文档必须高于它，否则下拉列表会被槽位物品盖住。
+            graphics.pose().translate(0.0F, 0.0F, 1000.0F);
             PoseMatrices.scale2D(graphics.pose(), viewport.renderScale(), viewport.renderScale());
             Mask.pushScissorScale(viewport.scissorScale(), graphics.pose());
             try {
@@ -621,7 +702,8 @@ final class WorkbenchScreen extends CraftingScreen {
     }
 
     private void renderHoverTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (!menu.getCarried().isEmpty() || hoveredSlot == null || !hoveredSlot.hasItem()) {
+        if (diskPopupOpen || !menu.getCarried().isEmpty()
+                || hoveredSlot == null || !hoveredSlot.hasItem()) {
             return;
         }
         ItemStack stack = hoveredSlot.getItem();
@@ -635,23 +717,36 @@ final class WorkbenchScreen extends CraftingScreen {
         }
     }
 
+    private void updateSliderVisual(int percent) {
+        if (sliderFill != null) {
+            sliderFill.setInlineStyleProperty("width", percent + "%");
+        }
+        if (sliderThumb != null && sliderTrack != null) {
+            Element.DOMRect rect = sliderTrack.getBoundingClientRect();
+            double usable = Math.max(0.0d, rect.width - 9.0d);
+            sliderThumb.setInlineStyleProperty("left",
+                    FileExplorerController.px(usable * percent / 100.0d));
+        }
+    }
+
     private void updateControls() {
         if (sliderTrack == null || craftButton == null) {
             return;
         }
         boolean hasBatches = maxBatches > 0L && selectedBatches > 0L;
         int percent = WorkbenchBatchMath.sliderPercent(selectedBatches, maxBatches);
-        sliderTrack.setInlineStyleProperty("--value", percent + "%");
         sliderTrack.setAttribute("aria-valuemax", String.valueOf(maxBatches));
         sliderTrack.setAttribute("aria-valuenow", String.valueOf(selectedBatches));
+        updateSliderVisual(percent);
         if (hasBatches) {
             sliderTrack.getClassList().remove("disabled");
         } else {
             sliderTrack.getClassList().add("disabled");
         }
         if (sliderValue != null) {
-            sliderValue.setTextContent(hasBatches
-                    ? selectedBatches + " / " + maxBatches : "0 / 0");
+            sliderValue.setTextContent(maxBatches > 0L
+                    ? maxBatches + FileExplorerText.t("informationera.workbench.batch_short")
+                    : "0");
         }
         if (craftButton != null) {
             craftButton.setTextContent(FileExplorerText.t(busy
@@ -661,9 +756,22 @@ final class WorkbenchScreen extends CraftingScreen {
                     hasBatches && !busy ? "false" : "true");
             if (hasBatches && !busy) {
                 craftButton.getClassList().remove("disabled");
+                hideCraftTip();
             } else {
                 craftButton.getClassList().add("disabled");
             }
+        }
+    }
+
+    private void showCraftTip() {
+        if (craftTip != null) {
+            craftTip.getClassList().add("open");
+        }
+    }
+
+    private void hideCraftTip() {
+        if (craftTip != null) {
+            craftTip.getClassList().remove("open");
         }
     }
 
@@ -675,7 +783,8 @@ final class WorkbenchScreen extends CraftingScreen {
         craftSentAt = System.currentTimeMillis();
         setStatusText(FileExplorerText.t("informationera.workbench.crafting"));
         updateControls();
-        WorkbenchClient.craft(getMenu().containerId, selectedDrive, selectedBatches);
+        WorkbenchClient.craft(getMenu().containerId, selectedDrive, selectedBatches,
+                readAllDisks, outputToDisk);
     }
 
     private void updateSelectionFromPointer(double clientX) {
@@ -711,6 +820,54 @@ final class WorkbenchScreen extends CraftingScreen {
         return true;
     }
 
+    // ------------------------------------------------------------ 工作台选项
+
+    private void requestStatus() {
+        WorkbenchClient.requestStatus(getMenu().containerId, selectedDrive,
+                readAllDisks, outputToDisk);
+    }
+
+    private void setOutputToDisk(boolean disk) {
+        if (outputToDisk == disk) {
+            return;
+        }
+        outputToDisk = disk;
+        syncOptionControls();
+        persistWorkbenchOptions();
+        requestStatus();
+    }
+
+    private void persistWorkbenchOptions() {
+        ExplorerPreferences.saveWorkbenchOptions(readAllDisks,
+                outputToDisk ? "disk" : "inventory", selectedDrive);
+    }
+
+    private void syncOptionControls() {
+        if (readAllCheckbox != null) {
+            if (readAllDisks) {
+                readAllCheckbox.getClassList().add("on");
+            } else {
+                readAllCheckbox.getClassList().remove("on");
+            }
+            readAllCheckbox.setAttribute("aria-checked", readAllDisks ? "true" : "false");
+        }
+        if (outInventoryButton != null) {
+            setSegmentedActive(outInventoryButton, !outputToDisk);
+        }
+        if (outDiskButton != null) {
+            setSegmentedActive(outDiskButton, outputToDisk);
+        }
+    }
+
+    private static void setSegmentedActive(Element button, boolean active) {
+        if (active) {
+            button.getClassList().add("active");
+        } else {
+            button.getClassList().remove("active");
+        }
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+
     // ------------------------------------------------------------ 供料盘下拉
 
     private void updateDiskSelect() {
@@ -720,8 +877,15 @@ final class WorkbenchScreen extends CraftingScreen {
         String label = FileExplorerText.t("informationera.workbench.disk_label");
         diskSelect.setAttribute("aria-label", label);
         refreshDiskButton();
-        if (diskPopupOpen) {
-            rebuildDiskOptions();
+        if (diskPopupOpen && diskPopup != null) {
+            String signature = diskSignature();
+            if (!signature.equals(diskOptionSignature)) {
+                double scroll = diskPopup.getTargetScrollTop();
+                rebuildDiskOptions();
+                diskPopup.setScrollTop(scroll);
+            } else {
+                refreshDiskOptionLabels();
+            }
             positionDiskPopup();
         }
     }
@@ -756,6 +920,7 @@ final class WorkbenchScreen extends CraftingScreen {
             }
             diskSelect.setAttribute("aria-expanded", "true");
             rebuildDiskOptions();
+            scrollDiskToSelected();
             positionDiskPopup();
         }
     }
@@ -782,11 +947,15 @@ final class WorkbenchScreen extends CraftingScreen {
         double top = button.y - win.y + button.height + 1.0d;
         diskPopup.setInlineStyleProperty("left", FileExplorerController.px(left));
         diskPopup.setInlineStyleProperty("top", FileExplorerController.px(top));
-        diskPopup.setInlineStyleProperty("width", FileExplorerController.px(button.width));
+        diskPopup.setInlineStyleProperty("width",
+                FileExplorerController.px(Math.max(button.width, 168.0d - left)));
+    }
+
+    private void scrollDiskToSelected() {
         for (int index = 0; index < diskOptions.size(); index++) {
             if (diskOptions.get(index).drive().equals(selectedDrive)) {
                 diskPopup.setScrollTop(Math.max(0.0d, (index - 2) * 13.0d));
-                break;
+                return;
             }
         }
     }
@@ -796,6 +965,7 @@ final class WorkbenchScreen extends CraftingScreen {
             return;
         }
         diskPopup.setTextContent("");
+        diskOptionSignature = diskSignature();
         for (WorkbenchDiskChoice.Option option : diskOptions) {
             Element row = document.createElement("div");
             row.getClassList().add("wb-disk-option");
@@ -815,7 +985,45 @@ final class WorkbenchScreen extends CraftingScreen {
         }
     }
 
-    /** 候选集合的稳定签名；只关心身份与名称，批次数变化时原地更新文本即可。 */
+    private String diskSignature() {
+        StringBuilder builder = new StringBuilder();
+        for (WorkbenchDiskChoice.Option option : diskOptions) {
+            builder.append(option.drive()).append('').append(option.name()).append('');
+        }
+        return builder.toString();
+    }
+
+    private void refreshDiskOptionLabels() {
+        List<Element> rows = new ArrayList<>();
+        for (Element child : diskPopup.getChildren()) {
+            if (child.getClassList().contains("wb-disk-option")) {
+                rows.add(child);
+            }
+        }
+        if (rows.size() != diskOptions.size()) {
+            rebuildDiskOptions();
+            return;
+        }
+        for (int index = 0; index < rows.size(); index++) {
+            WorkbenchDiskChoice.Option option = diskOptions.get(index);
+            Element row = rows.get(index);
+            String label = diskOptionLabel(option);
+            if (!label.equals(row.getTextContent())) {
+                row.setTextContent(label);
+            }
+            if (option.drive().equals(selectedDrive)) {
+                row.getClassList().add("selected");
+            } else {
+                row.getClassList().remove("selected");
+            }
+        }
+    }
+
+    /** 收集下拉菜单是否打开，供浮动物品层级判断使用。 */
+    boolean isDiskPopupOpen() {
+        return diskPopupOpen;
+    }
+
     /** 下拉项同时显示盘名与该盘对当前配方的可合成批次数（0 也显示）。 */
     private static String diskOptionLabel(WorkbenchDiskChoice.Option option) {
         String name = option.name() == null || option.name().isBlank()
@@ -832,9 +1040,10 @@ final class WorkbenchScreen extends CraftingScreen {
         }
         selectedDrive = drive;
         refreshDiskButton();
+        persistWorkbenchOptions();
         statusDirty = true;
         lastStatusAt = 0L;
-        WorkbenchClient.requestStatus(getMenu().containerId, selectedDrive);
+        requestStatus();
     }
 
     private static boolean isInside(Object target, Element ancestor) {

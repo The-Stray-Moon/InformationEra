@@ -10,9 +10,8 @@
 
     <!-- 单栏 t01-ore 工作台：标题/供料盘 → 合成卡 → 状态 → 批量卡 → 物品栏。 -->
     <div class="wb-root" id="wb-root">
-        <section class="wb-window" id="wb-window" aria-labelledby="wb-title">
+        <section class="wb-window" id="wb-window" >
             <header class="wb-titlebar" id="wb-titlebar">
-                <span class="wb-title" id="wb-title"></span>
                 <div class="wb-disk-row">
                     <button class="wb-disk" id="wb-disk" type="button"
                             aria-haspopup="listbox" aria-expanded="false" aria-label="">
@@ -20,30 +19,40 @@
                         <span class="wb-disk-caret" aria-hidden="true">▾</span>
                     </button>
                 </div>
+                <div class="wb-read-all" id="wb-read-all-row">
+                    <span class="checkbox on" id="wb-read-all" role="checkbox" tabindex="0"
+                          aria-checked="true"></span>
+                    <span class="wb-read-all-label" id="wb-read-all-label"></span>
+                </div>
             </header>
 
-            <div class="wb-card wb-craft-card" id="wb-craft-card"></div>
-            <span class="wb-arrow" id="wb-arrow">→</span>
-            <p class="wb-status text-muted" id="wb-status" role="status" aria-live="polite"></p>
-
-            <div class="wb-card wb-batch-card" id="wb-batch-card">
-                <div class="wb-batch-head">
-                    <span class="wb-batch-label" id="wb-batch-label"></span>
-                    <span class="wb-batch-value" id="wb-slider-value">0 / 0</span>
-                </div>
+            <div class="wb-batch-row" id="wb-batch-row">
+                <span class="wb-batch-value" id="wb-slider-value">0 / 0</span>
                 <div class="wb-slider-hit" id="wb-slider-hit">
-                    <div class="slider" id="wb-slider" role="slider" tabindex="0"
-                         aria-valuemin="1" aria-valuemax="0" aria-valuenow="0" style="--value: 0%"></div>
+                    <div class="wb-slider-track" id="wb-slider" role="slider" tabindex="0"
+                         aria-valuemin="1" aria-valuemax="0" aria-valuenow="0">
+                        <div class="wb-slider-fill" id="wb-slider-fill"></div>
+                        <div class="wb-slider-thumb" id="wb-slider-thumb"></div>
+                    </div>
                 </div>
                 <button class="button button-primary wb-craft" id="wb-craft" type="button"></button>
             </div>
 
-            <div class="wb-inventory-head">
-                <span class="wb-inventory-label" id="wb-inv-label"></span>
+            <div class="wb-card wb-craft-card" id="wb-craft-card"></div>
+            <span class="wb-arrow" id="wb-arrow">→</span>
+            <span class="wb-out-arrow" id="wb-out-arrow">↓</span>
+            <div class="segmented wb-output-seg" id="wb-output-seg">
+                <button class="segmented-item active" id="wb-out-inv" type="button"
+                        aria-pressed="true"></button>
+                <button class="segmented-item" id="wb-out-disk" type="button"
+                        aria-pressed="false"></button>
             </div>
+            <p class="wb-status text-muted" id="wb-status" role="status" aria-live="polite"></p>
+
             <div class="wb-card wb-inventory-card" id="wb-inventory-card"></div>
 
             <div class="wb-disk-popup" id="wb-disk-popup" role="listbox"></div>
+            <div class="wb-craft-tip" id="wb-craft-tip"></div>
         </section>
     </div>
 

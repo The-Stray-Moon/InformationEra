@@ -135,6 +135,21 @@ public final class ExplorerPreferences {
                     + "and ingredient tooltips.")
             .define("showDiskCountInTooltips", false);
 
+    /** 内建工作台：是否从所有本地磁盘取料（默认开启）。 */
+    private static final ModConfigSpec.BooleanValue WORKBENCH_READ_ALL_DISKS = BUILDER
+            .comment("Workbench: read crafting materials from every local disk instead of only the selected disk.")
+            .define("workbenchReadAllDisks", true);
+
+    /** 内建工作台产物去向：inventory 或 disk。 */
+    private static final ModConfigSpec.ConfigValue<String> WORKBENCH_OUTPUT_TARGET = BUILDER
+            .comment("Workbench output target: inventory or disk.")
+            .define("workbenchOutputTarget", "inventory");
+
+    /** 内建工作台上次选择的供料盘稳定 id。 */
+    private static final ModConfigSpec.ConfigValue<String> WORKBENCH_SUPPLY_DISK = BUILDER
+            .comment("Workbench: last selected supply disk id (empty = automatic).")
+            .define("workbenchSupplyDisk", "");
+
     /**
      * 「常用文件夹」的条数上限。
      *
@@ -819,6 +834,45 @@ public final class ExplorerPreferences {
     /** 物品提示框是否追加磁盘数量。 */
     public static boolean showDiskCountInTooltips() {
         return booleanValue(SHOW_DISK_COUNT_IN_TOOLTIPS);
+    }
+
+    // ------------------------------------------------------- 内建工作台记忆
+
+    public static boolean workbenchReadAllDisks() {
+        return booleanValue(WORKBENCH_READ_ALL_DISKS);
+    }
+
+    public static String workbenchOutputTarget() {
+        try {
+            String value = WORKBENCH_OUTPUT_TARGET.get();
+            return "disk".equals(value) ? "disk" : "inventory";
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            return "inventory";
+        }
+    }
+
+    public static String workbenchSupplyDisk() {
+        try {
+            String value = WORKBENCH_SUPPLY_DISK.get();
+            return value == null ? "" : value;
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            return "";
+        }
+    }
+
+    /** 工作台控件变化时立即落盘；只写这三个字段。 */
+    public static void saveWorkbenchOptions(boolean readAllDisks, String outputTarget, String supplyDisk) {
+        if (!SPEC.isLoaded()) {
+            return;
+        }
+        try {
+            WORKBENCH_READ_ALL_DISKS.set(readAllDisks);
+            WORKBENCH_OUTPUT_TARGET.set("disk".equals(outputTarget) ? "disk" : "inventory");
+            WORKBENCH_SUPPLY_DISK.set(supplyDisk == null ? "" : supplyDisk);
+            SPEC.save();
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            // 配置未加载时保留内存值，不写盘。
+        }
     }
 
     /**

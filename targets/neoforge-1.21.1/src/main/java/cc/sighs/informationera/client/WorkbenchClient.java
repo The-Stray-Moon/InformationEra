@@ -63,7 +63,7 @@ public final class WorkbenchClient {
         pendingSince = System.currentTimeMillis();
         pendingPreviousScreen = mc.screen;
         openRequestId = UUID.randomUUID().toString();
-        send(WorkbenchRequestType.OPEN, openRequestId, -1, "", 0L);
+        send(WorkbenchRequestType.OPEN, openRequestId, -1, "", 0L, false, false);
     }
 
     /**
@@ -141,20 +141,24 @@ public final class WorkbenchClient {
         }
     }
 
-    static void requestStatus(int containerId, String drive) {
+    static void requestStatus(int containerId, String drive, boolean readAllDisks,
+                              boolean outputToDisk) {
         if (containerId < 0) {
             return;
         }
         statusRequestId = UUID.randomUUID().toString();
-        send(WorkbenchRequestType.STATUS, statusRequestId, containerId, drive, 0L);
+        send(WorkbenchRequestType.STATUS, statusRequestId, containerId, drive, 0L,
+                readAllDisks, outputToDisk);
     }
 
-    static void craft(int containerId, String drive, long batches) {
+    static void craft(int containerId, String drive, long batches, boolean readAllDisks,
+                      boolean outputToDisk) {
         if (containerId < 0 || batches <= 0L) {
             return;
         }
         craftRequestId = UUID.randomUUID().toString();
-        send(WorkbenchRequestType.CRAFT, craftRequestId, containerId, drive, batches);
+        send(WorkbenchRequestType.CRAFT, craftRequestId, containerId, drive, batches,
+                readAllDisks, outputToDisk);
     }
 
     /** 每 tick 的兜底：超时未到的打开请求不能继续污染之后的界面。 */
@@ -183,9 +187,10 @@ public final class WorkbenchClient {
     }
 
     private static void send(int kind, String requestId, int containerId, String drive,
-                             long batches) {
+                             long batches, boolean readAllDisks, boolean outputToDisk) {
         new WorkbenchRequestPacket(kind, List.of(requestId == null ? "" : requestId,
                 String.valueOf(containerId), drive == null ? "" : drive,
-                String.valueOf(batches))).sendToServer();
+                String.valueOf(batches), readAllDisks ? "1" : "0",
+                outputToDisk ? "disk" : "inventory")).sendToServer();
     }
 }

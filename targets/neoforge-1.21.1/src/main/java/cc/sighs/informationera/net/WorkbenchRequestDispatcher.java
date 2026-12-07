@@ -29,10 +29,12 @@ public final class WorkbenchRequestDispatcher {
             switch (packet.kind()) {
                 case WorkbenchRequestType.OPEN -> WorkbenchService.open(player, requestId);
                 case WorkbenchRequestType.STATUS ->
-                        WorkbenchService.status(player, requestId, containerId, requestedDrive);
+                        WorkbenchService.status(player, requestId, containerId, requestedDrive,
+                                parseBoolean(arg(args, 4, "0")), arg(args, 5, "inventory"));
                 case WorkbenchRequestType.CRAFT ->
                         WorkbenchService.craft(player, requestId, containerId, requestedDrive,
-                                parseLong(arg(args, 3, "0"), 0L));
+                                parseLong(arg(args, 3, "0"), 0L),
+                                parseBoolean(arg(args, 4, "0")), arg(args, 5, "inventory"));
                 default -> {
                     // 未知类型不改变任何状态。
                 }
@@ -57,6 +59,10 @@ public final class WorkbenchRequestDispatcher {
         } catch (NumberFormatException ignored) {
             return fallback;
         }
+    }
+
+    private static boolean parseBoolean(String value) {
+        return "1".equals(value) || "true".equalsIgnoreCase(value);
     }
 
     private static long parseLong(String value, long fallback) {

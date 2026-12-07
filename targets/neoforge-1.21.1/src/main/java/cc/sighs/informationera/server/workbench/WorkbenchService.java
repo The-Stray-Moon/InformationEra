@@ -114,14 +114,14 @@ public final class WorkbenchService {
     // ---------------------------------------------------------------- 查询与合成
 
     public static void status(ServerPlayer player, String requestId, int containerId,
-                              String requestedDrive) {
+                              String requestedDrive, boolean readAllDisks, String outputTarget) {
         CraftingMenu menu = current(player, containerId);
         if (menu == null) {
             send(player, requestId, STATUS, containerId, false,
                     "informationera.workbench.msg.menu_invalid", "", null);
             return;
         }
-        Plan plan = analyse(player, menu, requestedDrive, false);
+        Plan plan = analyse(player, menu, requestedDrive, readAllDisks, outputTarget, false);
         if (plan.failureKey() != null) {
             send(player, requestId, STATUS, containerId, true,
                     plan.failureKey(), plan.failureArg(), plan);
@@ -133,14 +133,15 @@ public final class WorkbenchService {
     }
 
     public static void craft(ServerPlayer player, String requestId, int containerId,
-                             String requestedDrive, long requested) {
+                             String requestedDrive, long requested, boolean readAllDisks,
+                             String outputTarget) {
         CraftingMenu menu = current(player, containerId);
         if (menu == null) {
             send(player, requestId, CRAFT, containerId, false,
                     "informationera.workbench.msg.menu_invalid", "", null);
             return;
         }
-        Plan plan = analyse(player, menu, requestedDrive, true);
+        Plan plan = analyse(player, menu, requestedDrive, readAllDisks, outputTarget, true);
         if (plan.failureKey() != null) {
             send(player, requestId, CRAFT, containerId, false,
                     plan.failureKey(), plan.failureArg(), plan);
@@ -153,7 +154,9 @@ public final class WorkbenchService {
                     "informationera.workbench.msg.no_materials", "", plan);
             return;
         }
-        int fits = fittingBatches(player, plan.perBatch(), (int) wanted);
+        int fits = plan.outputToDisk()
+                ? fittingBatchesToDisk(plan.disk(), plan.perBatch(), (int) wanted)
+                : fittingBatches(player, plan.perBatch(), (int) wanted);
         if (fits <= 0) {
             send(player, requestId, CRAFT, containerId, false,
                     "informationera.workbench.msg.output_full", "", plan);
@@ -167,43 +170,57 @@ public final class WorkbenchService {
         long crafted = 0L;
         boolean materialsChanged = false;
         while (crafted < executed) {
-            List<ItemStack> taken = new ArrayList<>();
+            Map<DiskBackend, List<ItemStack>> taken = new LinkedHashMap<>();
             boolean batchOk = true;
             try {
                 for (Map.Entry<ItemKey, Integer> entry : plan.cellsPerKey().entrySet()) {
                     for (int copy = 0; copy < entry.getValue(); copy++) {
-                        ItemStack stack = plan.disk().extract(entry.getKey(), 1L);
-                        if (stack.isEmpty() || stack.getCount() != 1
-                                || !entry.getKey().equals(ItemStacks.keyOf(stack, owner.registryAccess()))) {
-                            if (!stack.isEmpty()) {
-                                taken.add(stack);
+                        boolean got = false;
+                        for (DiskBackend supply : plan.supplies()) {
+                            ItemStack stack = supply.extract(entry.getKey(), 1L);
+                            if (stack.isEmpty()) {
+                                continue;
                             }
+                            taken.computeIfAbsent(supply, key -> new ArrayList<>()).add(stack);
+                            if (stack.getCount() != 1
+                                    || !entry.getKey().equals(ItemStacks.keyOf(
+                                    stack, owner.registryAccess()))) {
+                                batchOk = false;
+                            }
+                            got = true;
+                            break;
+                        }
+                        if (!batchOk || !got) {
                             batchOk = false;
                             break;
                         }
-                        taken.add(stack);
                     }
                     if (!batchOk) {
                         break;
                     }
                 }
             } catch (RuntimeException | LinkageError failure) {
-                // 磁盘/网络 provider 在批次中途抛错时，必须先退回这一批已经取出的材料，
-                // 不能因为异常把物品留在半途。
-                LOGGER.warn("Workbench extraction failed for player {} on disk {}",
-                        player.getUUID(), plan.disk().driveId(), failure);
+                // 磁盘/网络 provider 在批次中途抛错时，必须先退回这一批已经取出的材料。
+                LOGGER.warn("Workbench extraction failed for player {}", player.getUUID(), failure);
                 batchOk = false;
             }
             if (!batchOk) {
-                returnTaken(player, plan.disk(), taken);
+                returnTaken(player, taken);
                 materialsChanged = true;
                 break;
             }
 
-            ItemStack result = plan.result().copy();
-            give(player, result);
-            for (ItemStack remaining : plan.remaining()) {
-                give(player, remaining.copy());
+            if (plan.outputToDisk()) {
+                if (!deliverToDisk(player, plan.disk(), plan.result(), plan.remaining())) {
+                    returnTaken(player, taken);
+                    materialsChanged = true;
+                    break;
+                }
+            } else {
+                give(player, plan.result().copy());
+                for (ItemStack remaining : plan.remaining()) {
+                    give(player, remaining.copy());
+                }
             }
             // 成就/事件是交付之后的观察点，不能让第三方监听器异常吞掉已经产出的物品。
             try {
@@ -223,11 +240,11 @@ public final class WorkbenchService {
             PathRuleAutomation.resync(player);
         }
         if (crafted > 0L || materialsChanged) {
-            plan.disk().save();
+            savePlan(plan);
             DiskRequestDispatcher.pushState(player);
         }
 
-        Plan after = analyse(player, menu, plan.diskDrive(), true);
+        Plan after = analyse(player, menu, plan.diskDrive(), readAllDisks, outputTarget, true);
         long remainingMax = after.failureKey() == null ? after.maxBatches() : 0L;
         String messageKey;
         String messageArg = "";
@@ -253,7 +270,8 @@ public final class WorkbenchService {
     }
 
     private record Plan(long maxBatches, String failureKey, String failureArg,
-                        DiskBackend disk, String selectedDrive, String selectedName,
+                        DiskBackend disk, List<DiskBackend> supplies, boolean outputToDisk,
+                        String selectedDrive, String selectedName,
                         List<WorkbenchDiskChoice.Option> options,
                         Map<ItemKey, Integer> cellsPerKey,
                         List<ItemStack> perBatch, ItemStack result,
@@ -271,7 +289,7 @@ public final class WorkbenchService {
     private static Plan failWithOptions(String key, String arg,
                                         List<WorkbenchDiskChoice.Option> options,
                                         WorkbenchDiskChoice.Option selected) {
-        return new Plan(0L, key, arg == null ? "" : arg, null,
+        return new Plan(0L, key, arg == null ? "" : arg, null, List.of(), false,
                 selected == null ? "" : selected.drive(),
                 selected == null ? "" : selected.name(),
                 options == null ? List.of() : options,
@@ -280,7 +298,7 @@ public final class WorkbenchService {
 
     /** 重新读取当前菜单、配方、结果槽与真实磁盘数量；不修改任何状态。 */
     private static Plan analyse(ServerPlayer player, CraftingMenu menu, String requestedDrive,
-                                boolean strictRequest) {
+                                boolean readAllDisks, String outputTarget, boolean strictRequest) {
         Level level = player.serverLevel();
         List<WorkbenchDiskChoice.Option> initialOptions = eligibleOptions(player, Map.of());
         WorkbenchDiskChoice.Option initialSelected =
@@ -398,9 +416,21 @@ public final class WorkbenchService {
             return failWithOptions("informationera.workbench.msg.disk_unavailable", "",
                     ordered, selected);
         }
-        return new Plan(selected.max(), null, "", chosen.backend(),
-                selected.drive(), selected.name(), ordered, cellsPerKey, perBatch,
-                assembled, remaining);
+        List<DiskBackend> supplies;
+        long max;
+        if (readAllDisks) {
+            supplies = new ArrayList<>(candidates.size());
+            for (Candidate candidate : candidates) {
+                supplies.add(candidate.backend());
+            }
+            max = combinedMax(supplies, cellsPerKey);
+        } else {
+            supplies = List.of(chosen.backend());
+            max = selected.max();
+        }
+        return new Plan(max, null, "", chosen.backend(), List.copyOf(supplies),
+                "disk".equals(outputTarget), selected.drive(), selected.name(), ordered,
+                cellsPerKey, perBatch, assembled, remaining);
     }
 
     /** 原版结果槽取走时会用到的容器返还物；使用与 ResultSlot 相同的 crafting player 上下文。 */
@@ -466,6 +496,29 @@ public final class WorkbenchService {
         return WorkbenchBatchMath.maxBatches(available, required);
     }
 
+    /** 所有供料盘按物品合计后的最大批次；读不出的盘不计入。 */
+    private static long combinedMax(List<DiskBackend> disks, Map<ItemKey, Integer> cellsPerKey) {
+        if (cellsPerKey.isEmpty()) {
+            return 0L;
+        }
+        long[] available = new long[cellsPerKey.size()];
+        long[] required = new long[cellsPerKey.size()];
+        int index = 0;
+        for (Map.Entry<ItemKey, Integer> entry : cellsPerKey.entrySet()) {
+            long total = 0L;
+            for (DiskBackend disk : disks) {
+                long count = disk.count(entry.getKey());
+                if (count > 0L) {
+                    total = total > Long.MAX_VALUE - count ? Long.MAX_VALUE : total + count;
+                }
+            }
+            available[index] = total;
+            required[index] = entry.getValue();
+            index++;
+        }
+        return WorkbenchBatchMath.maxBatches(available, required);
+    }
+
     private static List<Candidate> eligibleCandidates(ServerPlayer player,
                                                        Map<ItemKey, Integer> cellsPerKey) {
         List<Candidate> result = new ArrayList<>();
@@ -519,6 +572,136 @@ public final class WorkbenchService {
         return fits;
     }
 
+    /** 目标磁盘为槽位型时，模拟还能完整接收多少批；数量型盘按无限容量处理。 */
+    private static int fittingBatchesToDisk(DiskBackend disk, List<ItemStack> perBatch, int wanted) {
+        if (disk == null || wanted <= 0) {
+            return 0;
+        }
+        if (!disk.hasItemHandler()) {
+            return wanted;
+        }
+        var handler = disk.itemHandler();
+        if (handler == null) {
+            return 0;
+        }
+        List<ItemStack> slots = new ArrayList<>(handler.getSlots());
+        List<Integer> limits = new ArrayList<>(handler.getSlots());
+        try {
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                slots.add(handler.getStackInSlot(slot).copy());
+                limits.add(Math.max(1, handler.getSlotLimit(slot)));
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            return 0;
+        }
+        int fits = 0;
+        for (int batch = 0; batch < wanted; batch++) {
+            boolean complete = true;
+            for (ItemStack stack : perBatch) {
+                if (!simulateHandlerAdd(slots, limits, stack.copy())) {
+                    complete = false;
+                    break;
+                }
+            }
+            if (!complete) {
+                break;
+            }
+            fits++;
+        }
+        return fits;
+    }
+
+    private static boolean simulateHandlerAdd(List<ItemStack> slots, List<Integer> limits,
+                                              ItemStack stack) {
+        if (stack.isEmpty()) {
+            return true;
+        }
+        int remaining = stack.getCount();
+        int maxStack = Math.max(1, stack.getMaxStackSize());
+        for (int index = 0; index < slots.size() && remaining > 0; index++) {
+            ItemStack slot = slots.get(index);
+            if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, stack)) {
+                continue;
+            }
+            int room = Math.min(maxStack, limits.get(index)) - slot.getCount();
+            if (room <= 0) {
+                continue;
+            }
+            int moved = Math.min(room, remaining);
+            slot.grow(moved);
+            remaining -= moved;
+        }
+        for (int index = 0; index < slots.size() && remaining > 0; index++) {
+            if (!slots.get(index).isEmpty()) {
+                continue;
+            }
+            int moved = Math.min(Math.min(maxStack, limits.get(index)), remaining);
+            slots.set(index, stack.copyWithCount(moved));
+            remaining -= moved;
+        }
+        return remaining <= 0;
+    }
+
+    /** 单体产物 + 返还物写入目标磁盘；部分接收时尽力回滚。 */
+    private static boolean deliverToDisk(ServerPlayer player, DiskBackend disk, ItemStack result,
+                                         List<ItemStack> remaining) {
+        List<ItemStack> outputs = new ArrayList<>();
+        outputs.add(result.copy());
+        for (ItemStack stack : remaining) {
+            if (stack != null && !stack.isEmpty()) {
+                outputs.add(stack.copy());
+            }
+        }
+        List<ItemStack> inserted = new ArrayList<>();
+        for (ItemStack stack : outputs) {
+            ItemKey key = ItemStacks.keyOf(stack, player.registryAccess());
+            if (key == null) {
+                rollbackInserted(player, disk, inserted);
+                return false;
+            }
+            long accepted = disk.insert(key, stack.getCount(), stack.getHoverName().getString(), null);
+            if (accepted > 0L) {
+                inserted.add(stack.copyWithCount((int) Math.min(accepted, Integer.MAX_VALUE)));
+            }
+            if (accepted < stack.getCount()) {
+                boolean rolledBack = rollbackInserted(player, disk, inserted);
+                return !rolledBack;
+            }
+        }
+        return true;
+    }
+
+    /** 返回 true 表示完全回滚；false 表示已插入但取不回（调用方视为已交付，避免复制）。 */
+    private static boolean rollbackInserted(ServerPlayer player, DiskBackend disk,
+                                            List<ItemStack> inserted) {
+        boolean all = true;
+        for (ItemStack stack : inserted) {
+            ItemKey key = ItemStacks.keyOf(stack, player.registryAccess());
+            if (key == null) {
+                all = false;
+                continue;
+            }
+            ItemStack back = disk.extract(key, stack.getCount());
+            if (back.isEmpty() || back.getCount() < stack.getCount()) {
+                all = false;
+            }
+        }
+        return all;
+    }
+
+    private static void savePlan(Plan plan) {
+        LinkedHashMap<String, DiskBackend> disks = new LinkedHashMap<>();
+        for (DiskBackend disk : plan.supplies()) {
+            disks.put(disk.driveId(), disk);
+        }
+        if (plan.disk() != null) {
+            disks.put(plan.disk().driveId(), plan.disk());
+        }
+        for (DiskBackend disk : disks.values()) {
+            disk.save();
+        }
+    }
+
     /** 与 {@code Inventory.add} 一致：先并入同物品同组件的已有堆叠，再占用空槽。 */
     private static boolean simulateAdd(List<ItemStack> slots, ItemStack stack) {
         if (stack.isEmpty()) {
@@ -570,25 +753,29 @@ public final class WorkbenchService {
     }
 
     /** 取材料失败时把已经取出的物品退回磁盘；退不回去的最后掉给玩家，绝不静默删除。 */
-    private static void returnTaken(ServerPlayer player, DiskBackend disk, List<ItemStack> taken) {
-        for (ItemStack stack : taken) {
-            if (stack == null || stack.isEmpty()) {
-                continue;
-            }
-            long accepted;
-            try {
-                accepted = disk.reinsert(stack);
-            } catch (RuntimeException | LinkageError failure) {
-                accepted = 0L;
-            }
-            if (accepted < stack.getCount()) {
-                int lost = (int) (stack.getCount() - Math.max(0L, accepted));
-                ItemStack remainder = stack.copyWithCount(lost);
-                if (!remainder.isEmpty()) {
-                    player.drop(remainder, false);
+    private static void returnTaken(ServerPlayer player,
+                                    Map<DiskBackend, List<ItemStack>> takenByDisk) {
+        for (Map.Entry<DiskBackend, List<ItemStack>> entry : takenByDisk.entrySet()) {
+            DiskBackend disk = entry.getKey();
+            for (ItemStack stack : entry.getValue()) {
+                if (stack == null || stack.isEmpty()) {
+                    continue;
                 }
-                LOGGER.warn("Workbench could not return {} x{} to disk {}; dropped at player {}",
-                        stack.getItem(), lost, disk.driveId(), player.getUUID());
+                long accepted;
+                try {
+                    accepted = disk.reinsert(stack);
+                } catch (RuntimeException | LinkageError failure) {
+                    accepted = 0L;
+                }
+                if (accepted < stack.getCount()) {
+                    int lost = (int) (stack.getCount() - Math.max(0L, accepted));
+                    ItemStack remainder = stack.copyWithCount(lost);
+                    if (!remainder.isEmpty()) {
+                        player.drop(remainder, false);
+                    }
+                    LOGGER.warn("Workbench could not return {} x{} to disk {}; dropped at player {}",
+                            stack.getItem(), lost, disk.driveId(), player.getUUID());
+                }
             }
         }
     }
