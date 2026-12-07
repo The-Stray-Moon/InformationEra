@@ -27,8 +27,8 @@ import java.util.UUID;
  * 世界中方块实体磁盘的内置来源。
  *
  * <p>磁盘身份只由发生器方块实体里持久化的 UUID 派生；所有者只看发生器记录的 UUID。
- * 每次解析都会重新读取真实锚点（精妙存储控制器、Tom 库存连接器或 Refined Storage
- * 控制器）并重新校验当前网络，不会缓存 handler。网络不完整、锚点缺失、失效索引或
+ * 每次解析都会重新读取真实锚点（AE2/RS/超越维度网络、精妙存储/抽屉控制器或 Tom
+ * 库存连接器）并重新校验当前网络，不会缓存 handler。网络不完整、锚点缺失、失效索引或
  * 非所有者访问一律安全拒绝，绝不把未知网络当成空库存。
  *
  * <p>完整网络的判定不能只看“当前列表全部已加载”：Tom 的网络扫描会跳过未加载节点。
@@ -65,13 +65,16 @@ public final class StorageGeneratorDisks {
     }
 
     public static boolean requiresSneaking(BlockState state) {
-        return Ae2NetworkAccess.isControllerBlock(state);
+        return Ae2NetworkAccess.isControllerBlock(state)
+                || StorageDrawersNetworkAccess.isControllerBlock(state)
+                || BeyondDimensionsNetworkAccess.isAnchorBlock(state);
     }
 
-    /** 支持已注册的控制器与 Tom 库存连接器，不依赖可选模组的方块类型。 */
+    /** 支持已注册的控制器与库存连接器，不依赖可选模组的方块类型。 */
     public static boolean isAnchorBlock(BlockState state) {
         return ControllerNetworkAccess.isControllerBlock(state)
                 || TomNetworkAccess.isConnectorBlock(state)
+                || StorageDrawersNetworkAccess.isControllerBlock(state)
                 || QuantityControllers.isControllerBlock(state);
     }
 
@@ -195,12 +198,15 @@ public final class StorageGeneratorDisks {
     public static void reconcileWorld(MinecraftServer server) {
         boolean ssAvailable = ControllerNetworkAccess.available();
         boolean tomAvailable = TomNetworkAccess.available();
-        boolean rsAvailable = QuantityControllers.available();
-        if (!ssAvailable && !tomAvailable && !rsAvailable) {
+        boolean drawersAvailable = StorageDrawersNetworkAccess.available();
+        boolean quantityAvailable = QuantityControllers.available();
+        if (!ssAvailable && !tomAvailable && !drawersAvailable && !quantityAvailable) {
             // 所有可选联动都缺失时不改动索引/票据，保留给重新安装后的下一次启动。
             return;
         }
-        boolean allModsAvailable = ssAvailable && tomAvailable && QuantityNetwork.RS.available() && QuantityNetwork.AE2.available();
+        boolean allModsAvailable = ssAvailable && tomAvailable && drawersAvailable
+                && QuantityNetwork.RS.available() && QuantityNetwork.AE2.available()
+                && QuantityNetwork.BD.available();
         StorageGeneratorIndex index = StorageGeneratorIndex.get(server);
         if (index == null) {
             return;
@@ -240,8 +246,9 @@ public final class StorageGeneratorDisks {
                 BlockState anchorState = level.getBlockState(entry.controllerPos());
                 boolean ssAnchor = ControllerNetworkAccess.isControllerBlock(anchorState);
                 boolean tomAnchor = TomNetworkAccess.isConnectorBlock(anchorState);
-                boolean rsAnchor = QuantityControllers.isControllerBlock(anchorState);
-                if (!ssAnchor && !tomAnchor && !rsAnchor) {
+                boolean drawersAnchor = StorageDrawersNetworkAccess.isControllerBlock(anchorState);
+                boolean quantityAnchor = QuantityControllers.isControllerBlock(anchorState);
+                if (!ssAnchor && !tomAnchor && !drawersAnchor && !quantityAnchor) {
                     if (!allModsAvailable) {
                         // 缺失模组的锚点方块不可见：保留索引与布局，但撤销附加强加载，
                         // 只留下发生器自身区块。
@@ -256,7 +263,7 @@ public final class StorageGeneratorDisks {
                     continue;
                 }
                 if ((ssAnchor && !ssAvailable) || (tomAnchor && !tomAvailable)
-                        || (rsAnchor && !rsAvailable)) {
+                        || (drawersAnchor && !drawersAvailable) || (quantityAnchor && !quantityAvailable)) {
                     continue;
                 }
                 StorageGeneratorIndex.Entry actual = new StorageGeneratorIndex.Entry(
@@ -455,45 +462,65 @@ public final class StorageGeneratorDisks {
     }
 
     /**
-     * Refined Storage 网络不暴露可由方块位置枚举的成员集合，因此每次直接重新解析控制器
-     * 所在网络：必须已组成、有运行能量且查看者有 OPEN 权限。
+     * 数量型网络每次直接重新解析锚点：AE2/RS 必须在线且满足各自能量与权限要求，
+     * Beyond Dimensions 必须仍存在且查看者是网络成员。
      *
-     * <p>同一个 RS 网络最多挂一台发生器。RS 的 Network 对象在合并/拆分时会更新到所有节点，
-     * 所以比较另一台早期发生器的当前网络身份即可判定“同一网络”；无法解析的另一台只会在
-     * 它自己解析时被更早的记录拒绝，不会让当前盘凭空占用同网第二份视图。
+     * <p>同一个真实网络最多挂一台发生器。网络身份而不是方块位置用于去重；BD 的网络 id
+     * 是跨维度全局身份，因此另一台发生器位于其他维度时也必须读取其真实维度后再比较。
      */
     static Network provenQuantityNetwork(ServerPlayer player, ServerLevel level,
                                            StorageGeneratorIndex.Entry entry,
                                            StorageGeneratorIndex index) {
         BlockPos anchorPos = entry.controllerPos();
-        if (!QuantityControllers.usable(level, anchorPos, player)) {
+        if (!QuantityControllers.usable(level, anchorPos, player)
+                || quantityNetworkConflict(level, entry, index)) {
             return null;
-        }
-        for (StorageGeneratorIndex.Entry other : index.entries()) {
-            if (other.generatorId().equals(entry.generatorId())
-                    || !other.dimension().equals(entry.dimension())
-                    || !index.isEarlier(other.generatorId(), entry.generatorId())) {
-                continue;
-            }
-            if (!entryLive(level.getServer(), other)
-                    || !QuantityControllers.isControllerBlock(
-                    level.getBlockState(other.controllerPos()))) {
-                continue;
-            }
-            if (QuantityControllers.sameNetwork(level, anchorPos, other.controllerPos())) {
-                return null;
-            }
         }
         LinkedHashSet<Long> anchorOnly = new LinkedHashSet<>();
         anchorOnly.add(anchorPos.asLong());
         return new Network(null, new GeneratorTopology.Scan(anchorOnly, Set.of(), true), false, true);
     }
 
+    static boolean quantityNetworkConflict(ServerLevel level, StorageGeneratorIndex.Entry entry,
+                                           StorageGeneratorIndex index) {
+        QuantityNetwork kind = QuantityNetwork.of(level.getBlockState(entry.controllerPos()));
+        if (kind == null) {
+            return true;
+        }
+        Set<String> identities = kind.identities(level, entry.controllerPos());
+        if (identities == null) {
+            return true;
+        }
+        for (StorageGeneratorIndex.Entry other : index.entries()) {
+            if (other.generatorId().equals(entry.generatorId())
+                    || !index.isEarlier(other.generatorId(), entry.generatorId())
+                    || !entryLive(level.getServer(), other)) {
+                continue;
+            }
+            ServerLevel otherLevel = StorageGeneratorIndex.levelOf(level.getServer(), other.dimension());
+            if (otherLevel == null) {
+                continue;
+            }
+            QuantityNetwork otherKind = QuantityNetwork.of(
+                    otherLevel.getBlockState(other.controllerPos()));
+            if (otherKind != kind) {
+                continue;
+            }
+            Set<String> otherIdentities = otherKind.identities(otherLevel, other.controllerPos());
+            if (otherIdentities != null
+                    && !java.util.Collections.disjoint(identities, otherIdentities)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * 读取当前锚点的真实网络。
      *
-     * <p>精妙存储的控制器自己会报告全部储存块位置，任一未加载即失败；Tom 的网络扫描
-     * 会跳过未加载节点，因此额外携带“边界是否完整”，由调用方与基线比较。
+     * <p>精妙存储的控制器自己会报告全部储存块位置，任一未加载即失败；Storage Drawers
+     * 会交叉核对控制器缓存与完整节点扫描；Tom 的网络扫描会跳过未加载节点，因此额外携带
+     * “边界是否完整”，由调用方与基线比较。
      */
     static Network readNetwork(ServerLevel level, StorageGeneratorIndex.Entry entry) {
         BlockPos anchorPos = entry.controllerPos();
@@ -527,6 +554,19 @@ public final class StorageGeneratorDisks {
             }
             return new Network(snapshot.handler(),
                     new GeneratorTopology.Scan(positions, positions, true), false, false);
+        }
+        if (StorageDrawersNetworkAccess.isControllerBlock(state)) {
+            if (!StorageDrawersNetworkAccess.available()) {
+                return null;
+            }
+            StorageDrawersNetworkAccess.Snapshot snapshot =
+                    StorageDrawersNetworkAccess.snapshot(level, anchorPos);
+            if (snapshot == null) {
+                return null;
+            }
+            return new Network(snapshot.handler(),
+                    new GeneratorTopology.Scan(longs(snapshot.nodes()),
+                            longs(snapshot.inventories()), true), false, false);
         }
         if (TomNetworkAccess.isConnectorBlock(state)) {
             if (!TomNetworkAccess.available()) {
@@ -670,6 +710,9 @@ public final class StorageGeneratorDisks {
         if (TomNetworkAccess.isConnectorBlock(state)) {
             return TomNetworkAccess.available();
         }
+        if (StorageDrawersNetworkAccess.isControllerBlock(state)) {
+            return StorageDrawersNetworkAccess.available();
+        }
         if (QuantityControllers.isControllerBlock(state)) {
             return QuantityControllers.available();
         }
@@ -681,7 +724,9 @@ public final class StorageGeneratorDisks {
         if (state == null || state.isAir()) {
             return !ControllerNetworkAccess.available()
                     || !TomNetworkAccess.available()
-                    || !QuantityNetwork.RS.available() || !QuantityNetwork.AE2.available();
+                    || !StorageDrawersNetworkAccess.available()
+                    || !QuantityNetwork.RS.available() || !QuantityNetwork.AE2.available()
+                    || !QuantityNetwork.BD.available();
         }
         return false;
     }

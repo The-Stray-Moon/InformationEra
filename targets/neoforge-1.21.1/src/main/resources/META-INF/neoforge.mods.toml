@@ -69,6 +69,20 @@ ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
+modId = "storagedrawers"
+type = "optional"
+versionRange = "[13.11.4,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "beyonddimensions"
+type = "optional"
+versionRange = "[0.7.30,0.8)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
 modId = "refinedstorage"
 type = "optional"
 versionRange = "[2.0.9,)"

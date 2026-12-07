@@ -9,7 +9,8 @@ final class QuantityControllers {
     private QuantityControllers() {}
 
     static boolean available() {
-        return QuantityNetwork.RS.available() || QuantityNetwork.AE2.available();
+        return QuantityNetwork.RS.available() || QuantityNetwork.AE2.available()
+                || QuantityNetwork.BD.available();
     }
 
     static boolean isControllerBlock(BlockState state) {

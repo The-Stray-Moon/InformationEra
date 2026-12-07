@@ -256,26 +256,16 @@ public final class StorageGeneratorPanel {
                 return invalid("informationera.generator.status.mod_missing");
             }
             if (!network.networkOnline(level, entry.controllerPos())) {
-                return invalid("informationera.generator.status.no_energy");
+                return invalid(network == QuantityNetwork.BD
+                        ? "informationera.generator.status.network_incomplete"
+                        : "informationera.generator.status.no_energy");
             }
             if (requirePermission && viewer != null
                     && !network.usable(level, entry.controllerPos(), viewer)) {
                 return invalid("informationera.generator.status.no_permission");
             }
-            for (StorageGeneratorIndex.Entry other : index.entries()) {
-                if (other.generatorId().equals(entry.generatorId())
-                        || !other.dimension().equals(entry.dimension())
-                        || !index.isEarlier(other.generatorId(), entry.generatorId())) {
-                    continue;
-                }
-                if (!StorageGeneratorDisks.entryLive(level.getServer(), other)) {
-                    continue;
-                }
-                if (QuantityNetwork.of(level.getBlockState(other.controllerPos())) == network
-                        && QuantityControllers.sameNetwork(level, entry.controllerPos(),
-                        other.controllerPos())) {
-                    return invalid("informationera.generator.status.network_duplicate");
-                }
+            if (StorageGeneratorDisks.quantityNetworkConflict(level, entry, index)) {
+                return invalid("informationera.generator.status.network_duplicate");
             }
             return new Check(true, "informationera.generator.status.ok");
         }
@@ -444,12 +434,18 @@ public final class StorageGeneratorPanel {
         if (TomNetworkAccess.isConnectorBlock(state)) {
             return "informationera.generator.anchor.toms_storage";
         }
+        if (StorageDrawersNetworkAccess.isControllerBlock(state)) {
+            return "informationera.generator.anchor.storagedrawers";
+        }
         QuantityNetwork network = QuantityNetwork.of(state);
         if (network == QuantityNetwork.AE2) {
             return "informationera.generator.anchor.ae2";
         }
         if (network == QuantityNetwork.RS) {
             return "informationera.generator.anchor.refinedstorage";
+        }
+        if (network == QuantityNetwork.BD) {
+            return "informationera.generator.anchor.beyonddimensions";
         }
         return "informationera.generator.anchor.unknown";
     }

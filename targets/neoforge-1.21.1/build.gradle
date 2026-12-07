@@ -77,6 +77,14 @@ dependencies {
     compileOnly "maven.modrinth:toms-storage:${tomsstorage_version}"
     runtimeOnly "maven.modrinth:toms-storage:${tomsstorage_version}"
 
+    // Optional Storage Drawers integration. Only StorageDrawersNetworkAccess references its types.
+    compileOnly "maven.modrinth:storagedrawers:${storagedrawers_version}"
+    runtimeOnly "maven.modrinth:storagedrawers:${storagedrawers_version}"
+
+    // Optional Beyond Dimensions integration. Only BeyondDimensionsNetworkAccess references its types.
+    compileOnly "maven.modrinth:beyonddimensions:${beyonddimensions_version}"
+    runtimeOnly "maven.modrinth:beyonddimensions:${beyonddimensions_version}"
+
     // Optional Refined Storage integration. Only RefinedStorageNetworkAccess references its
     // API types, and that adapter is resolved after the mod is loaded. Never bundled.
     compileOnly "maven.modrinth:refined-storage:${refinedstorage_version}"
