@@ -8,7 +8,8 @@ import com.sighs.apricityui.layout.Size;
  * <p>坐标一律是 AUI 的 Document 逻辑像素。资源管理器页面是 {@code mode=browser}
  * 视口：宽度按桌面 CSS 尺寸固定，高度随游戏窗口宽高比变化；GUI 缩放只改变渲染比例，
  * 不改变文档坐标。因此分辨率、GUI 缩放、窗口大小变化在这里统一表现为 {@link Size}
- * 视口变化，窗口只需要保证自己始终落在视口内。
+ * 视口变化。初始位置、恢复、最大化还原和视口变化会把窗口裁回视口；玩家拖动时则允许
+ * 窗口越过屏幕边缘，和桌面窗口的行为保持一致。
  *
  * <p>所有对外方法都返回新值，不修改调用方状态：窗口状态仍由控制器持有。
  */
@@ -73,12 +74,24 @@ final class ExplorerWindowGeometry {
      * <p>视口比最小尺寸还小时以视口为准，保证窗口不会溢出到点不到的位置。
      */
     static Frame fit(Frame frame, Size viewport, double preferredMinWidth, double preferredMinHeight) {
+        Frame sized = move(frame, viewport, preferredMinWidth, preferredMinHeight);
+        Size usable = usable(viewport);
+        double x = clamp(sized.x(), 0, Math.max(0, usable.width() - sized.width()));
+        double y = clamp(sized.y(), 0, Math.max(0, usable.height() - sized.height()));
+        return new Frame(x, y, sized.width(), sized.height());
+    }
+
+    /**
+     * 应用拖动后的目标矩形：尺寸仍按视口和窗口最小尺寸约束，但不夹住左上角坐标。
+     *
+     * <p>只用于玩家主动拖动标题栏，允许像 Windows 窗口一样把窗口拖出屏幕边缘；
+     * 初始位置、恢复、最大化还原和视口变化仍使用 {@link #fit} 保证窗口可再次访问。
+     */
+    static Frame move(Frame frame, Size viewport, double preferredMinWidth, double preferredMinHeight) {
         Size usable = usable(viewport);
         double width = clamp(frame.width(), minWidth(usable, preferredMinWidth), usable.width());
         double height = clamp(frame.height(), minHeight(usable, preferredMinHeight), usable.height());
-        double x = clamp(frame.x(), 0, Math.max(0, usable.width() - width));
-        double y = clamp(frame.y(), 0, Math.max(0, usable.height() - height));
-        return new Frame(x, y, width, height);
+        return new Frame(frame.x(), frame.y(), width, height);
     }
 
     /**

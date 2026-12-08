@@ -197,6 +197,27 @@ class StorageGeneratorDiskTest {
         assertFalse(index.isEarlier(GENERATOR_A, GENERATOR_A));
     }
 
+    @Test
+    void generatorNameMigrationOnlyReplacesLegacyDefault() {
+        assertEquals("ME Controller", StorageGeneratorDisks.migrateGeneratorName(
+                "Quantum Coherence Generator", "ME Controller", "Quantum Coherence Generator"));
+        assertEquals("My Custom Disk", StorageGeneratorDisks.migrateGeneratorName(
+                "My Custom Disk", "ME Controller", "Quantum Coherence Generator"));
+        assertEquals("ME Controller", StorageGeneratorDisks.migrateGeneratorName(
+                null, "ME Controller", "Quantum Coherence Generator"));
+        assertEquals("ME Controller", StorageGeneratorDisks.migrateGeneratorName(
+                "  ", "ME Controller", "Quantum Coherence Generator"));
+        assertEquals("Quantum Coherence Generator",
+                StorageGeneratorDisks.migrateGeneratorName(
+                        "Quantum Coherence Generator", "ME Controller", null));
+        assertEquals("Same", StorageGeneratorDisks.migrateGeneratorName(
+                "Same", "Same", "Quantum Coherence Generator"));
+        assertEquals("Custom", StorageGeneratorDisks.migrateGeneratorName(
+                "Custom", "", "Quantum Coherence Generator"));
+        assertEquals("Custom", StorageGeneratorDisks.migrateGeneratorName(
+                "Custom", "  ", "Quantum Coherence Generator"));
+    }
+
     private static GeneratorTopology.Scan scan(Set<Long> nodes, Set<Long> inventories,
                                                boolean boundaryComplete) {
         return new GeneratorTopology.Scan(nodes, inventories, boundaryComplete);

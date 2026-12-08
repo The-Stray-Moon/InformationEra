@@ -35,12 +35,18 @@ public final class DiskSettingsRequestDispatcher {
                 String storageId = arg(args, 2, "");
                 int revision = parseInt(arg(args, 3, "-1"), -1);
                 boolean keepZero = "1".equals(arg(args, 4, ""));
-                DiskSettingsService.Result result = DiskSettingsService.save(player, drive, storageId,
-                        revision, keepZero);
+                // 旧客户端没有名称参数时按“不改名”处理；新客户端总是显式发送。
+                String name = args.size() > 5 ? arg(args, 5, "") : null;
+                DiskSettingsService.Result result = DiskSettingsService.save(player, drive,
+                        storageId, revision, keepZero, name);
                 if (result.state() != null) {
                     reply(player, requestId, result.state(), result.ok(), result.errorKey(), "");
                 } else {
                     replyError(player, requestId, result.errorKey());
+                }
+                if (result.ok()) {
+                    // 卡上名字副本、设备槽与资源管理器镜像一起回同步；改名后 tooltip 立即更新。
+                    DiskRequestDispatcher.pushState(player);
                 }
                 return;
             }
@@ -51,16 +57,17 @@ public final class DiskSettingsRequestDispatcher {
     }
 
     private static void replyError(ServerPlayer player, String requestId, String key) {
-        NetworkManager.sendToPlayer(DiskSettingsStatePacket.of(requestId, "", "", "", true, 0,
-                0, false, false, key, ""), player);
+        NetworkManager.sendToPlayer(DiskSettingsStatePacket.error(requestId, key), player);
     }
 
     private static void reply(ServerPlayer player, String requestId,
                               DiskSettingsService.State state, boolean ok,
                               String messageKey, String messageArg) {
         NetworkManager.sendToPlayer(DiskSettingsStatePacket.of(requestId, state.storageId(),
-                state.displayName(), state.ownerName(), state.keepZeroStock(), state.revision(),
-                state.zeroFileCount(), state.editable(), ok, messageKey, messageArg), player);
+                state.displayName(), state.ownerName(), state.sourceKind(), state.sourceName(),
+                state.sourceDetail(), state.colorVariant(), state.keepZeroStock(),
+                state.revision(), state.zeroFileCount(), state.editable(), ok, messageKey,
+                messageArg), player);
     }
 
     private static String arg(List<String> args, int index, String fallback) {

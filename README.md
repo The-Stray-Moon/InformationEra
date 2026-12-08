@@ -34,7 +34,7 @@ A Minecraft mod about the Information Era.
 
 运行时调试必须使用 AutoJS，不得仅凭源码推断、临时日志或构建成功宣称游戏行为正确。
 
-每个 target 的 `debug_*` 属性声明来自 Sighs Maven 的 AutoJS、Rhino 及可用的 KubeJS。具体版本和模式以该 target 配置为准；没有 `debug_kubejs` 时仅用 Rhino，不假设存在 KubeJS 事件或 `kubejs_log`。调试依赖仅用于开发游戏运行，不嵌入发布 jar，不成为玩家端必需依赖。
+每个 target 的 `debug_*` 属性声明来自 Sighs Maven 的 AutoJS、Rhino 及可用的 KubeJS。AutoJS 与 Rhino 通过各 target 的 `implementation` 配置接入；KubeJS 和其他扩展仍是仅用于开发游戏运行的调试依赖。具体版本和模式以该 target 配置为准；没有 `debug_kubejs` 时仅用 Rhino，不假设存在 KubeJS 事件或 `kubejs_log`。这些依赖不嵌入发布 jar，不成为玩家端必需依赖。
 
 1. 使用相应 JDK 执行 `verifyHotDebug`，再启动 target 的游戏实例。
 2. 默认 `GET http://127.0.0.1:25585/health` 探活，通过 MCP 客户端连接 `http://127.0.0.1:25585/mcp`，先调用 `status` 确认 side 和引擎模式。

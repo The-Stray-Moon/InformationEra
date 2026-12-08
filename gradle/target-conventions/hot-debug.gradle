@@ -7,6 +7,11 @@ if (!rhino.present || rhino.get().trim().isEmpty()) {
     throw new GradleException("${projectDir.name} must declare a Rhino mod coordinate in debug_rhino.")
 }
 
+dependencies {
+    implementation "com.sighs.autojs:AutoJS-${projectDir.name}:${autojsVersion.get()}"
+    implementation rhino.get()
+}
+
 repositories {
     exclusiveContent {
         forRepository {
@@ -69,9 +74,9 @@ if (plugins.hasPlugin('net.neoforged.moddev.legacyforge')) {
         additionalRuntimeClasspathConfiguration.extendsFrom(debugRuntime)
     }
 } else if (plugins.hasPlugin('net.neoforged.moddev')) {
-    // Opt-in per target. Moddev discovers mods from the runtime classpath; the additional
-    // (legacy) classpath alone makes AutoJS/Rhino libraries only. Keep the old behavior by
-    // default so unverified targets such as neoforge-26.1 are unaffected.
+    // Opt-in per target for the remaining hot-debug mods (KubeJS and extras). AutoJS/Rhino
+    // are regular implementation dependencies above. Keep the old behavior by default so
+    // unverified targets such as neoforge-26.1 are unaffected.
     boolean autojsOnRuntimeClasspath = providers.gradleProperty('debug_autojs_on_runtime_classpath')
             .map { it.toBoolean() }
             .getOrElse(false)
@@ -89,7 +94,7 @@ if (plugins.hasPlugin('net.neoforged.moddev.legacyforge')) {
     configurations.named('runtimeClasspath').configure { extendsFrom(debugRuntime) }
 }
 
-def coordinates = ["com.sighs.autojs:AutoJS-${projectDir.name}:${autojsVersion.get()}", rhino.get()]
+def coordinates = []
 def kubejs = providers.gradleProperty('debug_kubejs').orNull
 if (kubejs != null && !kubejs.trim().isEmpty()) {
     coordinates.add(kubejs)
@@ -104,7 +109,7 @@ providers.gradleProperty('debug_libraries').getOrElse('').split(',').collect { i
 
 tasks.register('verifyHotDebug') {
     group = 'verification'
-    description = 'Resolves the AutoJS hot-debug runtime dependencies without publishing or starting the game.'
+    description = 'Resolves the remaining hot-debug runtime dependencies without publishing or starting the game.'
     inputs.files(debugRuntime)
     doLast {
         debugRuntime.files.each { logger.lifecycle("Hot debug: ${it.name}") }

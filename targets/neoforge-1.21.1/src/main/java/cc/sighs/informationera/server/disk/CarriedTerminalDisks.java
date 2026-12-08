@@ -35,6 +35,44 @@ final class CarriedTerminalDisks {
     private CarriedTerminalDisks() {
     }
 
+    /** 设置页展示终端来源所需信息；详情含终端物品 id 与真实链接/net id。 */
+    record SourceInfo(String name, String detail) {
+    }
+
+    static SourceInfo sourceInfo(ServerPlayer player, DiskId id) {
+        if (player == null || !isTerminalDisk(id)) {
+            return null;
+        }
+        for (Candidate candidate : selected(player)) {
+            if (!id.equals(candidate.id())) {
+                continue;
+            }
+            ItemStack stack = candidate.stack();
+            String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .getKey(stack.getItem()).toString();
+            String detail;
+            if (candidate.kind() == CarriedTerminalDiskId.Kind.BEYOND_DIMENSIONS) {
+                int netId = BeyondDimensionsNetworkAccess.terminalNetId(stack);
+                detail = itemId + " · net " + netId;
+            } else {
+                GlobalPos link = switch (candidate.kind()) {
+                    case REFINED_STORAGE -> RefinedStorageNetworkAccess.terminalLink(stack);
+                    case AE2 -> Ae2NetworkAccess.terminalLink(stack);
+                    case TOMS_ADVANCED -> TomNetworkAccess.terminalLink(stack);
+                    case BEYOND_DIMENSIONS -> null;
+                };
+                if (link == null) {
+                    return null;
+                }
+                detail = itemId + " · " + link.dimension().location() + " @ "
+                        + link.pos().getX() + ", " + link.pos().getY() + ", "
+                        + link.pos().getZ();
+            }
+            return new SourceInfo(stack.getHoverName().getString(), detail);
+        }
+        return null;
+    }
+
     static boolean isTerminalDisk(DiskId id) {
         return id != null && DiskId.NAMESPACE.equals(id.namespace())
                 && id.path().startsWith(PATH_PREFIX);

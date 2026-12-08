@@ -5,6 +5,32 @@
     color: var(--gold);
 }
 
+.ds-name-input {
+    width: 176px;
+    min-height: 34px;
+    padding: 5px 8px;
+    box-sizing: border-box;
+}
+
+/* 来源/标识可能包含维度 id 与坐标，允许在窄控件里换行，不撑破行布局。 */
+#ds-source,
+#ds-source-detail {
+    overflow-wrap: anywhere;
+}
+
+.ds-color-chip {
+    flex: 0 0 auto;
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--edge);
+    box-shadow: inset 2px 2px var(--edge-light);
+}
+
+.st-window.st-narrow .ds-name-input {
+    width: 100%;
+    max-width: 280px;
+}
 
 .ds-confirm-message {
     white-space: pre-wrap;

@@ -108,8 +108,17 @@ final class ItemHandlerDiskBackend implements DiskBackend {
                     || settings.keepZeroStock("drive:" + id.wire());
             disk.syncStock(contents.counts(), contents.names(), DiskFolder.ROOT_ID,
                     !sharedBinding && !keepsZero && !externalNetworkStorage, Map.of());
-            if (name != null && !name.isBlank() && !name.equals(disk.diskName())) {
-                disk.renameDisk(name);
+            String migratedName = disk.diskName();
+            try {
+                String candidate = provider.migrateName(disk.diskName(), name);
+                if (candidate != null && !candidate.isBlank()) {
+                    migratedName = candidate;
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                // 迁移失败时保留已有名称，不能因此覆盖玩家自定义名。
+            }
+            if (!migratedName.equals(disk.diskName())) {
+                disk.renameDisk(migratedName);
             }
         } catch (RuntimeException | LinkageError failure) {
             return null;

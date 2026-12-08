@@ -104,6 +104,12 @@ final class CardDiskBackend implements DiskBackend {
         cc.sighs.informationera.server.share.SharedDiskService.reconcileHolder(player,
                 cc.sighs.informationera.server.share.SharedEntry.KIND_CARD, cardId.toString());
         store.adoptLegacyDisk(player.getUUID(), cardId);
+        DiskSettingsStore settings = DiskSettingsStore.get(player.getServer());
+        if (settings != null) {
+            // 旧卡没有持久所有者时，升级后第一次服务端挂载的持有者成为权威所有者；
+            // 客户端不能提交 owner，已有记录也绝不覆盖。
+            settings.ensureOwner("card:" + cardId, player.getUUID());
+        }
         PlayerDisk disk = store.diskOfCard(cardId, StorageCardItem.defaultDiskName(cardId));
         return new CardDiskBackend(player, store, card, disk, cardId, id);
     }
@@ -160,7 +166,14 @@ final class CardDiskBackend implements DiskBackend {
 
     @Override
     public boolean rename(String name) {
-        return disk.renameDisk(name).isOk();
+        OpResult result = disk.renameDisk(name);
+        if (!result.isOk()) {
+            return false;
+        }
+        // 卡上的名字副本只给 tooltip 看；真名仍在磁盘数据里，这里写回真实卡栈并持久化设备槽。
+        StorageCardItem.applyDiskName(card, disk.diskName());
+        store.markPlayerDirty(player.getUUID());
+        return true;
     }
 
     @Override

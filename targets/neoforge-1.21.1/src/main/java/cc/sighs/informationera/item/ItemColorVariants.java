@@ -27,7 +27,64 @@ public final class ItemColorVariants {
     public static final ResourceLocation VARIANT_PROPERTY =
             ResourceLocation.fromNamespaceAndPath(InformationEraNeoForge121.MOD_ID, "variant");
 
+    /**
+     * 一种储存卡外观：翻译键 + 纹理主色。
+     *
+     * <p>{@code rgb} 取自对应纹理里面积最大的彩色像素，用来在设置页画色块；颜色名与
+     * 变体序号一一对应，默认外观也有自己的名字。数值只做展示，不参与磁盘身份。
+     */
+    public record CardColor(String nameKey, int rgb) {
+    }
+
+    /**
+     * 变体 0..16 的显式颜色映射，顺序由图集切图顺序固定，不能按名称重排。
+     *
+     * <p>16 种颜色里存在相近色（靛蓝/蓝、橙/朱红、淡紫/品红），因此使用各自的
+     * 翻译键而不是复用了原版染料名，避免设置页出现两个无法区分的“蓝色”。
+     */
+    private static final CardColor[] STORAGE_CARD_COLORS = {
+            cardColor("default", 0x288D8D),
+            cardColor("indigo", 0x5D51C2),
+            cardColor("lime", 0x73C40C),
+            cardColor("orange", 0xE09919),
+            cardColor("orchid", 0xC18FC8),
+            cardColor("vermilion", 0xDE6530),
+            cardColor("red", 0xD33936),
+            cardColor("ivory", 0xE7CEAD),
+            cardColor("emerald", 0x48A875),
+            cardColor("blue", 0x3065B6),
+            cardColor("cyan", 0x31CABE),
+            cardColor("purple", 0x7C3AAA),
+            cardColor("yellow", 0xCEC220),
+            cardColor("sky", 0x8BC3CD),
+            cardColor("brown", 0x6F4E37),
+            cardColor("black", 0x474747),
+            cardColor("magenta", 0xD14EC9)
+    };
+
     private ItemColorVariants() {
+    }
+
+    /** 默认 + 16 色，覆盖 {@link #STORAGE_CARD_COUNT} 个合法变体。 */
+    public static int storageCardColorCount() {
+        return STORAGE_CARD_COLORS.length;
+    }
+
+    /**
+     * 变体对应的颜色；越界/损坏值按取模夹回，与 {@link #variantOf(ItemStack)} 的容错一致。
+     */
+    public static CardColor storageCardColor(int variant) {
+        int index = Math.floorMod(variant, STORAGE_CARD_COLORS.length);
+        return STORAGE_CARD_COLORS[index];
+    }
+
+    /** 直接按物品栈读取颜色，供设置页/提示等只读展示使用。 */
+    public static CardColor storageCardColorOf(ItemStack stack) {
+        return storageCardColor(variantOf(stack));
+    }
+
+    private static CardColor cardColor(String name, int rgb) {
+        return new CardColor("informationera.disk_settings.card_color." + name, rgb);
     }
 
     /** 该物品一共有多少种外观；不是这两件物品时返回 1。 */

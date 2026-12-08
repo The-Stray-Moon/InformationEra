@@ -555,7 +555,7 @@ final class DesktopWindow {
                 double viewportWidth = Math.max(1, viewport.width());
                 double anchorX = me.clientX - (me.clientX / viewportWidth) * normal.width();
                 double anchorY = Math.max(0, me.clientY - TITLEBAR_HEIGHT / 2);
-                setFrame(ExplorerWindowGeometry.fit(new ExplorerWindowGeometry.Frame(
+                setFrame(ExplorerWindowGeometry.move(new ExplorerWindowGeometry.Frame(
                         anchorX, anchorY, normal.width(), normal.height()), viewport,
                         kind.minWidth(), kind.minHeight()));
                 applyGeometry();
@@ -567,7 +567,7 @@ final class DesktopWindow {
                 startWinY = y;
                 return;
             }
-            setFrame(ExplorerWindowGeometry.fit(new ExplorerWindowGeometry.Frame(
+            setFrame(ExplorerWindowGeometry.move(new ExplorerWindowGeometry.Frame(
                     startWinX + (me.clientX - startMouseX),
                     startWinY + (me.clientY - startMouseY), width, height), viewport(),
                     kind.minWidth(), kind.minHeight()));

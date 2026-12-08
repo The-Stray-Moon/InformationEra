@@ -358,10 +358,17 @@ public final class StorageGeneratorDisks {
         if (store == null) {
             return null;
         }
-        ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
         ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
         if (level == null) {
             return null;
+        }
+        ItemStack icon = anchorDisplayStack(level, entry.controllerPos());
+        String name = icon.getHoverName().getString();
+        String legacyName = legacyGeneratorName();
+        var disk = store.providerDisk(id.wire(), name);
+        String migratedName = migrateGeneratorName(disk.diskName(), name, legacyName);
+        if (!migratedName.equals(disk.diskName())) {
+            disk.renameDisk(migratedName);
         }
         if (network.quantity()) {
             QuantityNetwork quantity = QuantityNetwork.of(level.getBlockState(entry.controllerPos()));
@@ -371,16 +378,75 @@ public final class StorageGeneratorDisks {
                 return null;
             }
             return NetworkQuantityDiskBackend.mount(player, store, access, id,
-                    icon.getHoverName().getString(), icon,
-                    Set.of("generator:" + entry.generatorId()));
+                    name, icon, Set.of("generator:" + entry.generatorId()));
         }
         GeneratorProvider provider = new GeneratorProvider(
-                id, network.handler(), identities(id, entry, network, level));
+                id, network.handler(), identities(id, entry, network, level),
+                icon.getHoverName(), icon.copyWithCount(1), legacyName);
         try {
             return ItemHandlerDiskBackend.mount(player, store, provider, icon, id, true);
         } catch (RuntimeException | LinkageError failure) {
             return null;
         }
+    }
+
+    /** 设置页展示发生器来源所需的服务端权威信息。 */
+    public record SourceInfo(String name, String detail, UUID owner) {
+    }
+
+    /**
+     * 重新解析发生器磁盘的来源展示信息；不是所有者、索引/维度失效时返回 null。
+     *
+     * <p>名称取真实锚点物品形态，详情包含锚点方块 id、维度与坐标；Beyond Dimensions
+     * 额外带真实网络 id。这里只读展示元数据，不改变任何磁盘或网络状态。
+     */
+    public static SourceInfo sourceInfo(ServerPlayer player, DiskId id) {
+        if (player == null || !isGeneratorDisk(id)) {
+            return null;
+        }
+        UUID generatorId = generatorIdOf(id);
+        if (generatorId == null) {
+            return null;
+        }
+        StorageGeneratorIndex index = StorageGeneratorIndex.get(player.getServer());
+        if (index == null) {
+            return null;
+        }
+        StorageGeneratorIndex.Entry entry = index.find(generatorId);
+        if (entry == null || !entry.owner().equals(player.getUUID())) {
+            return null;
+        }
+        ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
+        if (level == null) {
+            return null;
+        }
+        BlockState anchorState = level.getBlockState(entry.controllerPos());
+        ItemStack icon = anchorDisplayStack(level, entry.controllerPos());
+        String blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(anchorState.getBlock()).toString();
+        BlockPos pos = entry.controllerPos();
+        StringBuilder detail = new StringBuilder(blockId).append(" · ")
+                .append(entry.dimension()).append(" @ ")
+                .append(pos.getX()).append(", ").append(pos.getY()).append(", ").append(pos.getZ());
+        QuantityNetwork network = QuantityNetwork.of(anchorState);
+        if (network == QuantityNetwork.BD) {
+            String netId = beyondDimensionsNetId(network.identities(level, pos));
+            if (netId != null) {
+                detail.append(" · net ").append(netId);
+            }
+        }
+        return new SourceInfo(icon.getHoverName().getString(), detail.toString(), entry.owner());
+    }
+
+    private static String beyondDimensionsNetId(Set<String> identities) {
+        if (identities != null) {
+            for (String identity : identities) {
+                if (identity != null && identity.startsWith("beyonddimensions_net:")) {
+                    return identity.substring("beyonddimensions_net:".length());
+                }
+            }
+        }
+        return null;
     }
 
     /** 全部可用的发生器后端，供路径规则和资源管理器额外磁盘使用。 */
@@ -408,6 +474,43 @@ public final class StorageGeneratorDisks {
 
     // ---------------------------------------------------------------- 内部
 
+    /**
+     * 发生器磁盘的名称/图标来自真实锚点物品形式；没有有效物品形式时才回退到发生器自身。
+     */
+    @SuppressWarnings("deprecation")
+    private static ItemStack anchorDisplayStack(ServerLevel level, BlockPos pos) {
+        if (level != null && pos != null) {
+            try {
+                BlockState state = level.getBlockState(pos);
+                ItemStack clone = state.getBlock().getCloneItemStack(level, pos, state);
+                if (clone != null && !clone.isEmpty()) {
+                    return clone.copyWithCount(1);
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                // 回退到发生器物品，绝不让显示名解析影响磁盘可用性。
+            }
+        }
+        return new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
+    }
+
+    /** 旧存档里发生器磁盘曾以发生器物品名作为默认名；这是唯一可证明的旧默认值。 */
+    static String legacyGeneratorName() {
+        return new ItemStack(ModBlocks.STORAGE_GENERATOR.get()).getHoverName().getString();
+    }
+
+    /**
+     * 只把可证明的旧默认名迁移到锚点默认名；其它名称视为玩家自定义并保留。
+     */
+    static String migrateGeneratorName(String currentName, String anchorName, String legacyName) {
+        if (anchorName == null || anchorName.isBlank()) {
+            return currentName;
+        }
+        if (currentName == null || currentName.isBlank()) {
+            return anchorName;
+        }
+        return legacyName != null && currentName.equals(legacyName) ? anchorName : currentName;
+    }
+
     record Live(ServerLevel level, StorageGeneratorBlockEntity generator) {
     }
 
@@ -421,9 +524,24 @@ public final class StorageGeneratorDisks {
         if (network == null) {
             return null;
         }
-        ItemStack icon = new ItemStack(ModBlocks.STORAGE_GENERATOR.get());
-        icon.setCount(1);
-        Component name = icon.getHoverName();
+        ServerLevel level = StorageGeneratorIndex.levelOf(player.getServer(), entry.dimension());
+        if (level == null) {
+            return null;
+        }
+        ItemStack icon = anchorDisplayStack(level, entry.controllerPos());
+        String anchorName = icon.getHoverName().getString();
+        String displayName = anchorName;
+        PlayerDiskStore store = PlayerDiskStore.get(player.getServer());
+        if (store != null) {
+            var disk = store.providerDisk(diskId(entry.generatorId()).wire(), anchorName);
+            String migratedName = migrateGeneratorName(
+                    disk.diskName(), anchorName, legacyGeneratorName());
+            if (!migratedName.equals(disk.diskName())) {
+                disk.renameDisk(migratedName);
+            }
+            displayName = migratedName;
+        }
+        Component name = Component.literal(displayName);
         Set<DiskCapability> capabilities = network.quantity()
                 ? Set.of(DiskCapability.QUANTITY)
                 : Set.of(DiskCapability.ITEM_HANDLER);
@@ -821,12 +939,28 @@ public final class StorageGeneratorDisks {
     }
 
     /** 只用于把真实锚点 handler 交给通用槽位后端；不向公开 API 暴露可选模组类型。 */
-    private record GeneratorProvider(DiskId id, IItemHandler handler, Set<String> identities)
+    private record GeneratorProvider(DiskId id, IItemHandler handler, Set<String> identities,
+                                     Component displayName, ItemStack icon, String legacyName)
             implements ItemDiskProvider {
 
         @Override
         public DiskId identify(ItemStack stack) {
             return id;
+        }
+
+        @Override
+        public Component displayName(ItemStack stack) {
+            return displayName;
+        }
+
+        @Override
+        public ItemStack icon(ItemStack stack) {
+            return icon.copyWithCount(1);
+        }
+
+        @Override
+        public String migrateName(String currentName, String defaultName) {
+            return migrateGeneratorName(currentName, defaultName, legacyName);
         }
 
         @Override
@@ -841,7 +975,9 @@ public final class StorageGeneratorDisks {
 
         @Override
         public boolean rename(ItemStack stack, String name) {
-            return false;
+            // 只改磁盘元数据/显示名，不改锚点物品或方块；真实改名由 ItemHandlerDiskBackend
+            // 写回 PlayerDisk，重新挂载时 migrateName 会保留这个自定义名。
+            return true;
         }
 
         @Override

@@ -46,14 +46,15 @@ public final class DiskSettingsClient {
         request(DiskSettingsRequestType.GET, pendingDrive, requestId);
     }
 
-    public static void save(boolean keepZeroStock) {
+    public static void save(boolean keepZeroStock, String displayName) {
         if (state == null || !state.editable() || state.storageId().isEmpty()) {
             return;
         }
         saving = true;
         requestId = UUID.randomUUID().toString();
         request(DiskSettingsRequestType.SAVE, pendingDrive, requestId, state.storageId(),
-                String.valueOf(state.revision()), keepZeroStock ? "1" : "0");
+                String.valueOf(state.revision()), keepZeroStock ? "1" : "0",
+                displayName == null ? "" : displayName);
     }
 
     public static DiskSettingsStatePacket state() {

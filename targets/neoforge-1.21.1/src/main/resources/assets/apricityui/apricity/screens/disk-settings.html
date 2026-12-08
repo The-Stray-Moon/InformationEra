@@ -41,12 +41,30 @@
             <p class="st-section-desc" id="ds-disk-section-desc"></p>
             <div class="st-rows">
                 <div class="st-row">
-                    <div class="st-row-text"><span class="st-label" id="ds-disk-label"></span></div>
-                    <div class="st-control"><span class="st-info-value" id="ds-disk-name"></span></div>
+                    <div class="st-row-text"><span class="st-label" id="ds-name-label"></span></div>
+                    <div class="st-control">
+                        <input class="form-input-2 ds-name-input" id="ds-name-input" type="text"
+                               maxlength="64" autocomplete="off" spellcheck="false">
+                    </div>
                 </div>
                 <div class="st-row">
                     <div class="st-row-text"><span class="st-label" id="ds-owner-label"></span></div>
                     <div class="st-control"><span class="st-info-value" id="ds-owner"></span></div>
+                </div>
+                <div class="st-row">
+                    <div class="st-row-text"><span class="st-label" id="ds-source-label"></span></div>
+                    <div class="st-control"><span class="st-info-value" id="ds-source"></span></div>
+                </div>
+                <div class="st-row">
+                    <div class="st-row-text"><span class="st-label" id="ds-detail-label"></span></div>
+                    <div class="st-control"><span class="st-info-value" id="ds-source-detail"></span></div>
+                </div>
+                <div class="st-row" id="ds-color-row" style="display:none;">
+                    <div class="st-row-text"><span class="st-label" id="ds-color-label"></span></div>
+                    <div class="st-control">
+                        <span class="ds-color-chip" id="ds-color-chip"></span>
+                        <span class="st-info-value" id="ds-color-name"></span>
+                    </div>
                 </div>
             </div>
         </section>

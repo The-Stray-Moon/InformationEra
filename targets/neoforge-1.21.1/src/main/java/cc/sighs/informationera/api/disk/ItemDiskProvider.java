@@ -39,6 +39,16 @@ public interface ItemDiskProvider {
         return stack.copy();
     }
 
+    /**
+     * 挂载已有磁盘时如何决定显示名。
+     *
+     * <p>默认保留已有名称，避免每次挂载都把玩家自定义名称覆盖成物品当前名称。
+     * 需要把旧默认名迁移到新默认名的 provider 可以覆写此方法；不得凭猜测覆盖自定义名。
+     */
+    default String migrateName(String currentName, String defaultName) {
+        return currentName == null || currentName.isBlank() ? defaultName : currentName;
+    }
+
     /** 该物品栈当前真实、完整的库存 handler；无法安全访问时返回 null。 */
     IItemHandler itemHandler(ItemStack stack);
 

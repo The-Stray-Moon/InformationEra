@@ -60,6 +60,15 @@ public class ExplorerWindowGeometryTest {
     }
 
     @Test
+    public void moveKeepsOffscreenPositionWhileClampingSize() {
+        ExplorerWindowGeometry.Frame aboveLeft = new ExplorerWindowGeometry.Frame(-240, -160, 2000, 2000);
+        assertFrame(ExplorerWindowGeometry.move(aboveLeft, DESKTOP, 480, 320), -240, -160, 1463, 822);
+
+        ExplorerWindowGeometry.Frame belowRight = new ExplorerWindowGeometry.Frame(1500, 900, 900, 500);
+        assertFrame(ExplorerWindowGeometry.move(belowRight, DESKTOP, 480, 320), 1500, 900, 900, 500);
+    }
+
+    @Test
     public void cascadeOffsetsNewWindowsButKeepsThemInside() {
         ExplorerWindowGeometry.Frame base = new ExplorerWindowGeometry.Frame(100, 100, 900, 500);
         assertFrame(ExplorerWindowGeometry.cascade(base, DESKTOP, 0), 100, 100, 900, 500);

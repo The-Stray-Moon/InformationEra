@@ -87,6 +87,14 @@ class DiskProviderTableTest {
         assertSame(working, match.provider());
     }
 
+    @Test
+    void itemDiskProviderPreservesExistingNamesByDefault() {
+        ItemDiskProvider provider = providerFor("example:name");
+        assertEquals("My Custom", provider.migrateName("My Custom", "Item Name"));
+        assertEquals("Item Name", provider.migrateName(null, "Item Name"));
+        assertEquals("Item Name", provider.migrateName("  ", "Item Name"));
+    }
+
     private static ItemDiskProvider providerFor(String id) {
         DiskId diskId = DiskId.parse(id);
         // 测试只验证注册表顺序，不触碰 Minecraft 物品注册表；provider 忽略传入的栈。
