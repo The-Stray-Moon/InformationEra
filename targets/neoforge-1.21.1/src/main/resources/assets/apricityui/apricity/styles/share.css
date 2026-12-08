@@ -451,3 +451,15 @@
     line-height: 1.5;
     white-space: pre-wrap;
 }
+
+.sh-col-level {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.sh-level-help {
+    padding: 0 2px;
+    font-size: 10px;
+    line-height: 1.2;
+}

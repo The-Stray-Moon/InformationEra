@@ -431,3 +431,22 @@
 .gd-body .gd-window .gd-nav-btn.is-disabled {
     opacity: 0.4;
 }
+
+/* 窄窗口：固定 252px 目录会挤压正文，缩到 168px 并让出页码位置。 */
+.gd-body .gd-window.gd-narrow .gd-sidebar {
+    flex: 0 0 168px;
+    width: 168px;
+    min-width: 168px;
+}
+
+.gd-body .gd-window.gd-narrow .gd-page-indicator {
+    display: none;
+}
+
+.gd-body .gd-window.gd-narrow .gd-toolbar {
+    padding: 0 6px;
+}
+
+.gd-body .gd-window.gd-narrow .gd-content {
+    padding: 14px 12px 24px;
+}

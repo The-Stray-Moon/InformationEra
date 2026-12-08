@@ -454,3 +454,13 @@
 .wb-output-seg .segmented-item + .segmented-item {
     border-left-width: 1px;
 }
+
+.wb-disk-sep {
+    height: 1px;
+    margin: 1px 2px;
+    background: var(--edge, #1c1c1d);
+}
+
+.wb-disk-option.wb-disk-help {
+    color: var(--gold, #e8c87a);
+}

@@ -154,6 +154,7 @@ final class PathRulesWindowController {
     void mount(Document document) {
         this.document = document;
         this.window = document.getElementById("pr-window");
+        GuideHelp.install(document);
         this.folderPicker = new ExplorerFolderPicker(document);
         windowSession = new DesktopWindow(DesktopWindowKind.PATH_RULES, new DesktopWindow.Delegate() {
             @Override
@@ -537,6 +538,7 @@ final class PathRulesWindowController {
         setTitle("pr-open", t("informationera.rules.open_tooltip"));
         setTitle("pr-save-as", t("informationera.rules.save_as_tooltip"));
         setTitle("pr-cancel", t("informationera.rules.discard_tooltip"));
+        GuideHelp.localize(document);
     }
 
     private void bindStatic() {

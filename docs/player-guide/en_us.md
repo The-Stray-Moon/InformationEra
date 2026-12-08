@@ -13,6 +13,10 @@ Using this guide:
 - Enter a name, action, keyboard shortcut, or problem keyword in the search box. Search supports both consecutive text and fuzzy queries whose characters appear in order.
 - Search for terms such as “quick start,” “deposit,” “sharing,” or “power” to quickly find related pages.
 
+Many windows put help inside the relevant menu: sorting, grouping, views, columns, and filters in File Explorer; disk and file context menus; and related entries in Sharing, Settings, and the Start menu all open the matching section of this guide. Only windows without a suitable menu show a help button in the title bar. A help item never changes sorting, grouping, or file operations; it only opens the guide.
+
+The storage generator is an exception: it uses a separate native screen and cannot host the desktop guide directly. The footer help first leaves the generator panel for the inventory screen, then opens the guide. Closing the guide leaves you in the inventory screen.
+
 Complete gameplay is currently available on NeoForge 1.21.1. The required dependencies are ApricityUI 1.2.7 or later and Curios 9.0.0 or later. Other storage-network integrations are optional and only appear when the corresponding mods are installed.
 
 ## 02 Five-Minute Quick Start
@@ -44,6 +48,8 @@ Taskbar apps:
 - Disk Settings and Sharing: normally opened from a disk or folder context menu in File Explorer. After a window has been opened, the taskbar displays its corresponding group.
 
 Windows support title-bar dragging, minimizing, maximizing, and resizing from their edges. Their positions and sizes are saved in the client configuration. All desktop windows close when you leave the world.
+
+Each window puts help at the bottom of the most relevant menu first. The help button in the Start menu title bar opens this page, and the no-card hint can open the core-items page. The storage generator does not show the desktop: its footer help leaves the panel for the inventory screen, then opens the generator chapter; closing the guide leaves you in the inventory screen.
 
 To exchange items with a device slot, click the device slot and then click an inventory slot. The locator anchor has only one slot; multiple memory cards and path-rule chips can be installed. The reserved function-module slots currently have no installable modules or corresponding interface.
 
@@ -215,9 +221,23 @@ Filters are divided into four categories: item tags, source mods, creative-mode 
 
 ### Sorting, grouping, and views
 
-Click column headers to sort. You can also configure folders-first ordering, visible columns, column order, and column widths. Grouping options include name, date, type, size, author, source mod, rarity, durability, stack size, enchantment state, and containing folder.
+Sorting, grouping, views, and columns each use a separate menu. Every menu ends with a help item that closes the menu and opens the matching section of this page.
 
-File Explorer provides details, content, list, tiles, slots, and several icon-size views. View settings can be saved separately for each folder, used as a default template, or restored to their defaults.
+#### Sorting
+
+Click column headers to sort, or use the sorting menu in the toolbar. The menu can sort by name, date, type, size, author, source mod, rarity, durability, stack size, enchantment state, containing folder, and other columns, and can toggle folders-first ordering and ascending/descending order. The “Sorting help” item at the bottom does not change the sort order.
+
+#### Grouping
+
+Grouping options include name, date, type, size, author, source mod, rarity, durability, stack size, enchantment state, and containing folder. The grouping menu can also reverse group order, expand or collapse all groups, and open “More grouping options.” The “Grouping help” item at the bottom does not change the grouping.
+
+#### Views
+
+File Explorer provides details, content, list, tiles, slots, and several icon-size views. View settings can be saved separately for each folder, used as a default template, or restored to their defaults. The help link at the bottom of the view menu returns to this section.
+
+#### Column configuration
+
+The column-header context menu can fit this column or all columns, show or hide common columns, reset column widths, and group by that column. The “Column help” item at the bottom returns to this section.
 
 ## 09 Path Rules and Automatic Sorting
 

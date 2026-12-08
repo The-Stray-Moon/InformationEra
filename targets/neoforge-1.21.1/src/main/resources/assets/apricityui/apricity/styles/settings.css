@@ -239,3 +239,7 @@
     max-width: 100%;
     text-align: left;
 }
+
+.st-section-head .st-section-help {
+    align-self: center;
+}

@@ -89,6 +89,7 @@ public final class StartMenuController {
         }
         document.setReloadPersistent(true);
         ExplorerTheme.apply(document);
+        GuideHelp.install(document);
         contentHost = document.getElementById("sm-content");
         windowTitle = document.getElementById("sm-title");
         windowDisk = document.getElementById("sm-disk");
@@ -195,6 +196,7 @@ public final class StartMenuController {
             sb.append("</div>");
         }
         host.setInnerHTML(sb.toString());
+        GuideHelp.localize(document);
         if (compact) {
             host.getClassList().add("fe-start-content-compact-host");
         } else {
@@ -239,7 +241,12 @@ public final class StartMenuController {
 
         if (device.cardCount() == 0) {
             sb.append("<div class=\"fe-start-hint\">")
-              .append(escape(FileExplorerText.t("informationera.start.no_card_hint"))).append("</div>");
+              .append(escape(FileExplorerText.t("informationera.start.no_card_hint")))
+              .append(" <button class=\"guide-help-link\" type=\"button\" data-guide-topic=\"")
+              .append(GuideTopic.STORAGE_CARD.token()).append("\" data-guide-label-key=\"")
+              .append(GuideTopic.STORAGE_CARD.labelKey()).append("\" data-guide-text=\"1\">")
+              .append(escape(FileExplorerText.t(GuideTopic.STORAGE_CARD.labelKey())))
+              .append("</button></div>");
         }
         if (device.chipCount() > 0 && !PathRulesController.lastInitialized()) {
             sb.append("<button class=\"fe-start-chip-init button button-normal button-small\" type=\"button\">")

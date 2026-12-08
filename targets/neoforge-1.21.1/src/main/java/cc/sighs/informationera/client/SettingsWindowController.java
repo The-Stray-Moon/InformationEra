@@ -62,6 +62,7 @@ public final class SettingsWindowController {
         }
         document.setReloadPersistent(true);
         ExplorerTheme.apply(document);
+        GuideHelp.install(document);
         window = document.getElementById("st-window");
         content = document.getElementById("st-content");
         status = document.getElementById("st-status");
@@ -155,6 +156,7 @@ public final class SettingsWindowController {
         setText("st-reset", t("informationera.settings.restore_defaults"));
         setText("st-cancel", t("informationera.settings.cancel"));
         setText("st-save", t("informationera.settings.save"));
+        GuideHelp.localize(document);
     }
 
     private static void renderContent() {
@@ -178,7 +180,7 @@ public final class SettingsWindowController {
 
         sb.append("<section class=\"st-section\">");
         appendSectionHead(sb, "informationera.settings.section.cross_drive",
-                "informationera.settings.section.cross_drive_desc");
+                "informationera.settings.section.cross_drive_desc", GuideTopic.CROSS_DRIVE);
         sb.append("<div class=\"st-rows\">");
         appendSelect(sb, "crossDriveQuantity", "informationera.settings.label.cross_quantity",
                 "informationera.settings.help.cross_quantity", QUANTITY);
@@ -205,7 +207,7 @@ public final class SettingsWindowController {
 
         sb.append("<section class=\"st-section\">");
         appendSectionHead(sb, "informationera.settings.section.chip",
-                "informationera.settings.section.chip_desc");
+                "informationera.settings.section.chip_desc", GuideTopic.PATH_RULES);
         sb.append("<div class=\"st-rows\">");
         appendSelect(sb, "chipInit", "informationera.settings.label.chip_init",
                 "informationera.settings.help.chip_init", DECISION);
@@ -219,14 +221,31 @@ public final class SettingsWindowController {
 
         content.setInnerHTML(sb.toString());
         content.setScrollTop(scroll);
+        GuideHelp.localize(document);
         refreshControls(true);
         updateValidationStatus();
     }
 
     private static void appendSectionHead(StringBuilder sb, String titleKey, String descKey) {
+        appendSectionHead(sb, titleKey, descKey, null);
+    }
+
+    private static void appendSectionHead(StringBuilder sb, String titleKey, String descKey,
+                                          GuideTopic helpTopic) {
         sb.append("<div class=\"st-section-head\"><span class=\"st-section-title\">")
-                .append(escape(t(titleKey))).append("</span></div>")
+                .append(escape(t(titleKey))).append("</span>");
+        if (helpTopic != null) {
+            appendGuideLink(sb, helpTopic, "st-section-help");
+        }
+        sb.append("</div>")
                 .append("<p class=\"st-section-desc\">").append(escape(t(descKey))).append("</p>");
+    }
+
+    private static void appendGuideLink(StringBuilder sb, GuideTopic topic, String cssClass) {
+        sb.append("<button class=\"").append(cssClass).append(" guide-help-link\" type=\"button\" data-guide-topic=\"")
+                .append(topic.token()).append("\" data-guide-label-key=\"")
+                .append(topic.labelKey()).append("\" data-guide-text=\"1\">")
+                .append(escape(t(topic.labelKey()))).append("</button>");
     }
 
     private static void appendBoolean(StringBuilder sb, String field, String labelKey, String helpKey) {

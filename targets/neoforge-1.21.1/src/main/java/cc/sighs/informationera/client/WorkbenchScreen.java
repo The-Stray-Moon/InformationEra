@@ -983,6 +983,31 @@ final class WorkbenchScreen extends CraftingScreen {
             });
             diskPopup.appendChild(row);
         }
+        Element separator = document.createElement("div");
+        separator.getClassList().add("wb-disk-sep");
+        diskPopup.appendChild(separator);
+        Element help = document.createElement("div");
+        help.getClassList().add("wb-disk-option");
+        help.getClassList().add("wb-disk-help");
+        help.setTextContent(FileExplorerText.t(GuideTopic.WORKBENCH.labelKey()));
+        help.setAttribute("title", FileExplorerText.t(GuideTopic.WORKBENCH.labelKey()));
+        help.setAttribute("aria-label", FileExplorerText.t(GuideTopic.WORKBENCH.labelKey()));
+        help.setAttribute("data-guide-topic", GuideTopic.WORKBENCH.token());
+        help.addEventListener("mousedown", event -> {
+            if (event instanceof MouseEvent mouse) {
+                mouse.consumeNative();
+            }
+            event.stopPropagation();
+        });
+        help.addEventListener("click", event -> {
+            event.stopPropagation();
+            if (event instanceof MouseEvent mouse) {
+                mouse.consumeNative();
+            }
+            closeDiskPopup();
+            GuideHelp.open(GuideTopic.WORKBENCH);
+        });
+        diskPopup.appendChild(help);
     }
 
     private String diskSignature() {
@@ -996,7 +1021,8 @@ final class WorkbenchScreen extends CraftingScreen {
     private void refreshDiskOptionLabels() {
         List<Element> rows = new ArrayList<>();
         for (Element child : diskPopup.getChildren()) {
-            if (child.getClassList().contains("wb-disk-option")) {
+            if (child.getClassList().contains("wb-disk-option")
+                    && child.hasAttribute("data-drive")) {
                 rows.add(child);
             }
         }
@@ -1015,6 +1041,14 @@ final class WorkbenchScreen extends CraftingScreen {
                 row.getClassList().add("selected");
             } else {
                 row.getClassList().remove("selected");
+            }
+        }
+        for (Element child : diskPopup.getChildren()) {
+            if (child.getClassList().contains("wb-disk-help")) {
+                String label = FileExplorerText.t(GuideTopic.WORKBENCH.labelKey());
+                child.setTextContent(label);
+                child.setAttribute("title", label);
+                child.setAttribute("aria-label", label);
             }
         }
     }

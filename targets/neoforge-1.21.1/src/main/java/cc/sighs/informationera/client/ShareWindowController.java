@@ -92,6 +92,7 @@ public final class ShareWindowController {
         }
         document.setReloadPersistent(true);
         ExplorerTheme.apply(document);
+        GuideHelp.install(document);
         window = document.getElementById("sh-window");
         content = document.getElementById("sh-content");
         status = document.getElementById("sh-status");
@@ -312,6 +313,7 @@ public final class ShareWindowController {
             close.setAttribute("title", t("informationera.fe.close"));
         }
         setTitle("sh-stop", t("informationera.share.stop_tooltip"));
+        GuideHelp.localize(document);
     }
 
     private static void bindStatic() {
@@ -386,6 +388,7 @@ public final class ShareWindowController {
                 : (state.diskName + (state.ownerName.isBlank() ? "" : " · " + state.ownerName)));
         renderFooter();
         content.setInnerHTML(leftHtml() + rightHtml());
+        GuideHelp.localize(document);
         bindContent();
     }
 
@@ -475,7 +478,12 @@ public final class ShareWindowController {
         }
         sb.append("<div class=\"sh-table-head\"><span class=\"sh-col-subject\">")
           .append(escape(t("informationera.share.subjects"))).append("</span>")
-          .append("<span class=\"sh-col-level\">").append(escape(t("informationera.share.level")))
+          .append("<span class=\"sh-col-level\">")
+          .append(escape(t("informationera.share.level")))
+          .append("<button class=\"guide-help-link sh-level-help\" type=\"button\" data-guide-topic=\"")
+          .append(GuideTopic.PERMISSIONS.token()).append("\" data-guide-label-key=\"")
+          .append(GuideTopic.PERMISSIONS.labelKey()).append("\" data-guide-text=\"1\">")
+          .append(escape(t(GuideTopic.PERMISSIONS.labelKey()))).append("</button>")
           .append("</span><span class=\"sh-col-actions\"></span></div>");
         for (int i = 0; i < draft.size(); i++) {
             appendRuleRow(sb, i);

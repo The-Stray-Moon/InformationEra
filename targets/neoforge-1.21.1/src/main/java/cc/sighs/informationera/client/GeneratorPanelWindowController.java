@@ -382,6 +382,7 @@ final class GeneratorPanelWindowController {
 
         bindClick("sg-window-close", GeneratorPanelClient::close);
         bindClick("sg-footer-close", GeneratorPanelClient::close);
+        bindClick("sg-guide", GeneratorPanelWindowController::openGuide);
         bindClick("sg-refresh", GeneratorPanelClient::requestRefresh);
         bindClick("sg-zoom-in", () -> setZoom(zoom + ZOOM_STEP));
         bindClick("sg-zoom-out", () -> setZoom(zoom - ZOOM_STEP));
@@ -463,6 +464,23 @@ final class GeneratorPanelWindowController {
         element.addEventListener("click", e -> {
             e.stopPropagation();
             action.run();
+        });
+    }
+
+    /**
+     * 发生器是独立 ApricityScreen，手册不能直接叠在面板上。先明确离开面板，切到物品栏，
+     * 再打开桌面手册；保存中禁止离开，避免丢掉正在提交的区块选择。
+     */
+    private static void openGuide() {
+        if (saving) {
+            return;
+        }
+        Minecraft.getInstance().execute(() -> {
+            if (saving) {
+                return;
+            }
+            GeneratorPanelClient.close();
+            GuideWindowController.openTopicFromPanel(GuideTopic.GENERATOR);
         });
     }
 
@@ -965,6 +983,7 @@ final class GeneratorPanelWindowController {
         setText("sg-map-title", t("informationera.generator.section.map"));
         setText("sg-zoom-reset", t("informationera.generator.zoom.reset"));
         setText("sg-refresh", t("informationera.generator.refresh"));
+        setText("sg-guide", t(GuideTopic.GENERATOR.labelKey()));
         setText("sg-footer-close", t("informationera.fe.close"));
         Element close = document.getElementById("sg-window-close");
         if (close != null) {
@@ -1032,6 +1051,21 @@ final class GeneratorPanelWindowController {
         }
         renderMap(state == null);
         renderStatus();
+        updateGuideButton();
+    }
+
+    private static void updateGuideButton() {
+        Element guide = document == null ? null : document.getElementById("sg-guide");
+        if (guide == null) {
+            return;
+        }
+        guide.setDisabled(saving);
+        guide.setAttribute("aria-disabled", saving ? "true" : "false");
+        if (saving) {
+            guide.getClassList().add("is-disabled");
+        } else {
+            guide.getClassList().remove("is-disabled");
+        }
     }
 
     private static void renderStatus() {

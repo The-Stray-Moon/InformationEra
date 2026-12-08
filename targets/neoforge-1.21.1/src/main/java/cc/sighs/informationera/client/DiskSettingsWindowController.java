@@ -55,6 +55,7 @@ public final class DiskSettingsWindowController {
         }
         document.setReloadPersistent(true);
         ExplorerTheme.apply(document);
+        GuideHelp.install(document);
         window = document.getElementById("ds-window");
         content = document.getElementById("ds-content");
         checkbox = document.getElementById("ds-keep-zero");
@@ -323,6 +324,7 @@ public final class DiskSettingsWindowController {
             close.setAttribute("aria-label", t("informationera.fe.close"));
             close.setAttribute("title", t("informationera.fe.close"));
         }
+        GuideHelp.localize(document);
     }
 
     // ------------------------------------------------------------ 渲染

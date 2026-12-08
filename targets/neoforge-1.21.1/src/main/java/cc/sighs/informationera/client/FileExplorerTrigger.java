@@ -55,6 +55,8 @@ public final class FileExplorerTrigger {
     private static boolean suppressTaskbarContextMenu;
     /** 上一 tick 的界面，用来判断「刚打开了容器界面」。 */
     private static Screen lastScreen;
+    /** 影响任务栏命中区域的显隐/几何签名；只在真正变化时标脏命中缓存。 */
+    private static final TaskbarHitSignature hitSignature = new TaskbarHitSignature();
 
     /** 右键按住某个任务栏按钮后的候选拖动；超过阈值才移动整组。 */
     private static final class TaskbarDrag {
@@ -411,9 +413,7 @@ public final class FileExplorerTrigger {
 
     private static void showJumpList(double x, double y) {
         FileExplorerWindow.showJumpList(document, x, y);
-        if (capture != null) {
-            capture.setInlineStyleProperty("display", "block");
-        }
+        setHitDisplay(capture, "block");
     }
 
     // ------------------------------------------------------------ 应用预览
@@ -520,11 +520,9 @@ public final class FileExplorerTrigger {
         }
         previewApp = app;
         renderPreview(app);
-        preview.setInlineStyleProperty("display", "block");
+        setHitDisplay(preview, "block");
         positionAboveTaskbar(preview, 4, 200, 80);
-        if (capture != null) {
-            capture.setInlineStyleProperty("display", "block");
-        }
+        setHitDisplay(capture, "block");
     }
 
     private static long hidePreviewAt = 0L;
@@ -557,9 +555,7 @@ public final class FileExplorerTrigger {
     }
 
     public static void hidePreview() {
-        if (preview != null) {
-            preview.setInlineStyleProperty("display", "none");
-        }
+        setHitDisplay(preview, "none");
         hideCaptureIfIdle();
         hidePreviewAt = 0L;
         showPreviewAt = 0L;
@@ -570,9 +566,7 @@ public final class FileExplorerTrigger {
 
     /** 打开任意任务栏面板时铺上全屏拦截层，避免点击穿透到游戏里。 */
     static void showCapture() {
-        if (capture != null) {
-            capture.setInlineStyleProperty("display", "block");
-        }
+        setHitDisplay(capture, "block");
     }
 
     /** 预览与 Jump List 都收起后才撤掉全屏拦截层；开始菜单已是独立窗口，不再占用拦截层。 */
@@ -586,7 +580,7 @@ public final class FileExplorerTrigger {
         boolean jumpVisible = jumpList != null
                 && "block".equals(jumpList.getInlineStylePropertyValue("display"));
         if (!previewVisible && !jumpVisible) {
-            capture.setInlineStyleProperty("display", "none");
+            setHitDisplay(capture, "none");
         }
     }
 
@@ -671,6 +665,50 @@ public final class FileExplorerTrigger {
                 badge.setInlineStyleProperty("display", "none");
             }
         }
+        refreshHitSignature();
+    }
+
+    /**
+     * 按钮显隐/组位置变化后重建一次命中缓存。
+     *
+     * <p>任务栏文档创建时按钮还是 {@code display:none}，AUI 的命中条目只建出根元素；
+     * 之后显示按钮不会自动补条目，必须显式标脏，下一次 hitTest 才会按当前 DOM 重建。
+     */
+    private static void refreshHitSignature() {
+        if (document == null || document.isDisposed()) {
+            return;
+        }
+        StringBuilder signature = new StringBuilder();
+        for (Map.Entry<DesktopWindowKind, Element> entry : appButtons.entrySet()) {
+            signature.append(entry.getKey().id()).append('=')
+                    .append(entry.getValue().getInlineStylePropertyValue("display")).append(';');
+        }
+        if (taskbarGroup != null) {
+            signature.append("group=")
+                    .append(taskbarGroup.getInlineStylePropertyValue("left")).append(',')
+                    .append(taskbarGroup.getInlineStylePropertyValue("bottom")).append(',')
+                    .append(taskbarGroup.getChildElementCount());
+        }
+        if (hitSignature.update(signature.toString())) {
+            markHitTestDirty();
+        }
+    }
+
+    /** 任务栏文档的命中区域变化后标脏；只影响下一次 hitTest，不触发重排或重绘。 */
+    static void markHitTestDirty() {
+        if (document != null && !document.isDisposed()) {
+            document.markHitTestDirtyAll();
+        }
+    }
+
+    /** 只在实际改变时写 display，并同步标脏命中缓存；返回是否发生了改变。 */
+    private static boolean setHitDisplay(Element element, String display) {
+        if (element == null || display.equals(element.getInlineStylePropertyValue("display"))) {
+            return false;
+        }
+        element.setInlineStyleProperty("display", display);
+        markHitTestDirty();
+        return true;
     }
 
     private static void localizeButtons() {

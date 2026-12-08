@@ -197,8 +197,19 @@ public final class DesktopScreenGate {
     }
 
     private static void showDocument(Document document) {
+        boolean rebuildHitTest = needsHitTestRebuild(
+                document.isManuallyRendered(), document.isReloadPersistent());
         document.setReloadPersistent(true);
         document.setManuallyRendered(false);
+        if (rebuildHitTest) {
+            // 隐藏期间 AUI 不更新命中条目；重新显示时若沿用旧缓存，任务栏按钮会全部点不到。
+            document.markHitTestDirtyAll();
+        }
+    }
+
+    /** 文档从隐藏转为显示时是否需要重建命中缓存。 */
+    static boolean needsHitTestRebuild(boolean manuallyRendered, boolean reloadPersistent) {
+        return manuallyRendered || !reloadPersistent;
     }
 
     private static Set<Document> desktopDocuments() {

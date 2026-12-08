@@ -256,6 +256,8 @@ public final class FileExplorerController {
     private boolean rubberAdditive = false;
     private double scrollTop = 0.0;
     private boolean contextMenuOpen = false;
+    private boolean contextKeyboardBound;
+    private List<Runnable> contextMenuActions = List.of();
     private int contextFocusIndex = -1;
     private String resizeColumnId;
     private double colResizeStartX;
@@ -421,6 +423,7 @@ public final class FileExplorerController {
         this.selectionRect = document.getElementById("fe-selection-rect");
         this.tooltip = document.getElementById("fe-tooltip");
         this.dragGhost = document.getElementById("fe-drag-ghost");
+        GuideHelp.install(document);
 
         tabs.clear();
         tabs.add(new Tab());
@@ -1115,6 +1118,10 @@ public final class FileExplorerController {
     private void bindKeyboard() {
         document.addEventListener("keydown", e -> {
             if (!(e instanceof KeyEvent ke)) {
+                return;
+            }
+            // 右键菜单打开时，方向键/Enter 归菜单自己的键盘处理，不能同时移动文件选择或打开文件。
+            if (contextMenuOpen) {
                 return;
             }
             // 列选择 / 筛选条件 / 模板命名 / 分组依据 / 取出确认是模态对话框：键盘操作不能再落到背后的文件列表。
@@ -2443,6 +2450,13 @@ public final class FileExplorerController {
         entries.add(CtxEntry.separator());
         entries.add(CtxEntry.action(t("informationera.fe.cancel"), () -> {
         }));
+        entries.add(CtxEntry.separator());
+        // 帮助条目按真实拖拽来源和目标判定跨盘，而不是按窗口最后停留的目录。
+        String sourceDrive = DriveKey.driveIdOf(rightDragSourceKey);
+        String targetDrive = DriveKey.driveIdOf(currentKey);
+        GuideTopic helpTopic = !sourceDrive.equals(targetDrive)
+                ? GuideTopic.CROSS_DRIVE : GuideTopic.FILE_ACTIONS;
+        entries.add(CtxEntry.help(helpTopic));
         openContextMenu(x, y, entries);
     }
 
@@ -2545,6 +2559,11 @@ public final class FileExplorerController {
         static CtxEntry submenu(String label, List<CtxEntry> children) {
             return new CtxEntry(3, label, "", false, false, null, children);
         }
+
+        static CtxEntry help(GuideTopic topic) {
+            return new CtxEntry(2, GuideHelp.menuLabel(topic), "", false, false,
+                    () -> GuideHelp.open(topic), null);
+        }
     }
 
     private void showWindowContextMenu(double x, double y) {
@@ -2558,6 +2577,23 @@ public final class FileExplorerController {
         openContextMenu(x, y, entries);
     }
 
+    private boolean isSharedContext(String key) {
+        return fs != null && fs.isWithinSharedOwner(key);
+    }
+
+    private GuideTopic contentHelpTopic() {
+        if (DriveKey.isRecycleKey(currentKey)) {
+            return GuideTopic.RECYCLE_BIN;
+        }
+        if (fs != null && fs.isDriveRoot(currentKey)) {
+            return GuideTopic.DISKS;
+        }
+        if (isSharedContext(currentKey)) {
+            return GuideTopic.SHARING;
+        }
+        return GuideTopic.FILE_ACTIONS;
+    }
+
     private void showContentContextMenu(double x, double y) {
         List<CtxEntry> entries = new ArrayList<>();
         if ("recyclebin".equals(currentKey)) {
@@ -2567,6 +2603,8 @@ public final class FileExplorerController {
             entries.add(CtxEntry.action(t("informationera.fe.refresh"), this::renderContent));
             entries.add(CtxEntry.separator());
             entries.add(CtxEntry.action(t("informationera.fe.properties"), "Alt+Enter", this::showProperties));
+            entries.add(CtxEntry.separator());
+            entries.add(CtxEntry.help(contentHelpTopic()));
             openContextMenu(x, y, entries);
             return;
         }
@@ -2589,6 +2627,8 @@ public final class FileExplorerController {
                     () -> DiskSettingsClient.open(settingsDrive)));
         }
         entries.add(CtxEntry.action(t("informationera.fe.properties"), "Alt+Enter", this::showProperties));
+        entries.add(CtxEntry.separator());
+        entries.add(CtxEntry.help(contentHelpTopic()));
         openContextMenu(x, y, entries);
     }
 
@@ -2666,6 +2706,13 @@ public final class FileExplorerController {
             }
         }
         entries.add(CtxEntry.action(t("informationera.fe.properties"), "Alt+Enter", this::showProperties));
+        entries.add(CtxEntry.separator());
+        GuideTopic helpTopic = entry.isRecycleEntry() || DriveKey.isRecycleKey(entry.parentFolderKey)
+                ? GuideTopic.RECYCLE_BIN
+                : entry.isDriveRoot() ? GuideTopic.DISKS
+                : isSharedContext(entry.id) ? GuideTopic.SHARING
+                : GuideTopic.FILE_ACTIONS;
+        entries.add(CtxEntry.help(helpTopic));
         openContextMenu(x, y, entries);
     }
 
@@ -2696,6 +2743,8 @@ public final class FileExplorerController {
         entries.add(CtxEntry.actionChecked(t("informationera.fe.folders_first"), foldersFirst, this::toggleFoldersFirst));
         entries.add(CtxEntry.separator());
         entries.add(CtxEntry.submenu(t("informationera.fe.group_by"), groupMenuEntries()));
+        entries.add(CtxEntry.separator());
+        entries.add(CtxEntry.help(GuideTopic.SORTING));
         openContextMenu(x, y, entries);
     }
 
@@ -2726,6 +2775,8 @@ public final class FileExplorerController {
         entries.add(CtxEntry.action(t("informationera.fe.group_expand_all"), this::expandAllGroups));
         entries.add(CtxEntry.action(t("informationera.fe.group_collapse_all"), this::collapseAllGroups));
         entries.add(CtxEntry.action(t("informationera.fe.group_more"), this::showGroupDialog));
+        entries.add(CtxEntry.separator());
+        entries.add(CtxEntry.help(GuideTopic.GROUPING));
         return entries;
     }
 
@@ -2758,6 +2809,8 @@ public final class FileExplorerController {
         entries.add(CtxEntry.action(t("informationera.fe.set_default_view"), this::setCurrentViewAsDefault));
         entries.add(CtxEntry.action(t("informationera.fe.restore_default_view"), this::restoreCurrentViewDefault));
         entries.add(CtxEntry.action(t("informationera.fe.reset_all_views"), this::resetAllFolderViews));
+        entries.add(CtxEntry.separator());
+        entries.add(CtxEntry.help(GuideTopic.VIEWS));
         openContextMenu(x, y, entries);
     }
 
@@ -2803,7 +2856,6 @@ public final class FileExplorerController {
         menu.setInlineStyleProperty("display", "block");
         contextMenuOpen = true;
         contextFocusIndex = -1;
-        bindContextKeyboard(menu, actions);
 
         for (Element item : menu.querySelectorAll(".menu-item[data-i]")) {
             item.addEventListener("click", e -> {
@@ -2824,6 +2876,13 @@ public final class FileExplorerController {
                 } catch (NumberFormatException ignored) {
                 }
             });
+        }
+        // 文档级键盘监听只装一次：菜单元素会被 setInnerHTML 复用，若每次打开都追加
+        // 监听，闭包里的旧 actions 会截获后续菜单的 Enter。
+        contextMenuActions = actions;
+        if (!contextKeyboardBound) {
+            contextKeyboardBound = true;
+            bindContextKeyboard(menu);
         }
         // 子菜单默认向右下展开；靠近视口底部/右边时会在悬停后翻到上/左侧，
         // 避免“更多分组依据…”这类较长的子菜单被窗口裁掉。
@@ -2863,7 +2922,7 @@ public final class FileExplorerController {
         }
     }
 
-    private void bindContextKeyboard(Element menu, List<Runnable> actions) {
+    private void bindContextKeyboard(Element menu) {
         document.addEventListener("keydown", e -> {
             if (!contextMenuOpen || !(e instanceof KeyEvent ke)) {
                 return;
@@ -2883,13 +2942,16 @@ public final class FileExplorerController {
                 if (contextFocusIndex >= 0 && contextFocusIndex < items.size()) {
                     Element item = items.get(contextFocusIndex);
                     String idx = item.getAttribute("data-i");
-                    closeContextMenu();
+                    int index = -1;
                     try {
-                        int index = Integer.parseInt(idx);
-                        if (index >= 0 && index < actions.size() && actions.get(index) != null) {
-                            actions.get(index).run();
-                        }
+                        index = idx == null ? -1 : Integer.parseInt(idx);
                     } catch (NumberFormatException ignored) {
+                    }
+                    Runnable action = index >= 0 && index < contextMenuActions.size()
+                            ? contextMenuActions.get(index) : null;
+                    closeContextMenu();
+                    if (action != null) {
+                        action.run();
                     }
                 }
                 return;
@@ -2961,6 +3023,7 @@ public final class FileExplorerController {
 
     void closeContextMenu() {
         contextMenuOpen = false;
+        contextMenuActions = List.of();
         Element menu = document.getElementById("fe-context-menu");
         if (menu != null) {
             menu.setInnerHTML("");
@@ -5258,6 +5321,8 @@ public final class FileExplorerController {
                     active ? t("informationera.fe.cancel_group_by") : t("informationera.fe.group_by_column"),
                     () -> setGroupBy(active ? null : headerGroupId)));
         }
+        entries.add(CtxEntry.separator());
+        entries.add(CtxEntry.help(GuideTopic.COLUMNS));
         openContextMenu(x, y, entries);
     }
 

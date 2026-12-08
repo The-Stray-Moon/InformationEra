@@ -5,6 +5,9 @@ import com.sighs.apricityui.event.KeyEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.loader.ClientLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * 使用手册窗口：静态 HTML 正文 + Java 驱动的目录/翻页/历史/搜索。
@@ -27,6 +31,7 @@ public final class GuideWindowController {
     private static final String TEMPLATE = "screens/guide.html";
     private static final long SEARCH_DEBOUNCE_MS = 150L;
     private static final int SEARCH_RESULT_LIMIT = GuideSearch.DEFAULT_LIMIT;
+    private static final double NARROW_WIDTH = 620.0;
     private static final Logger LOGGER = LoggerFactory.getLogger(GuideWindowController.class);
 
     private static Document document;
@@ -47,13 +52,16 @@ public final class GuideWindowController {
     private static DesktopWindow windowSession;
 
     private static List<GuidePage> pages;
-    private static final List<Integer> history = new ArrayList<>();
-    private static int historyCursor = -1;
+    private static final GuideHistory history = new GuideHistory();
     private static int currentPage = -1;
+    private static String currentSection = "";
     private static int languageVersion = -1;
     private static String pendingQuery = "";
     private static long pendingSearchAt;
     private static String activeQuery = "";
+    private static GuideTopic pendingTopic;
+    private static String pendingSection = "";
+    private static int pendingSectionAttempts;
 
     private GuideWindowController() {
     }
@@ -68,6 +76,50 @@ public final class GuideWindowController {
             }
             return;
         }
+        openDocument(GuideTopic.HANDBOOK);
+    }
+
+    /**
+     * 打开手册并定位到稳定主题。已打开或最小化时恢复并聚焦；原窗口保持打开。
+     * 页面不存在的主题回首页，小节不存在时停在页顶，并记录 warning。
+     */
+    public static void openTopic(GuideTopic topic) {
+        if (topic == null || !DesktopScreenGate.isVisible()) {
+            return;
+        }
+        pendingTopic = null;
+        if (document == null) {
+            openDocument(topic);
+            return;
+        }
+        if (windowSession != null) {
+            DesktopWindowManager.restore(windowSession);
+        }
+        clearSearch();
+        applyTopic(topic);
+    }
+
+    /**
+     * 发生器面板专用：面板是独立 ApricityScreen，不能把桌面手册直接叠上去。
+     * 先切到物品栏承载桌面，再打开手册；关闭手册后停留在物品栏，与原界面保持一致。
+     */
+    public static void openTopicFromPanel(GuideTopic topic) {
+        Minecraft mc = Minecraft.getInstance();
+        if (topic == null || mc.player == null || mc.level == null) {
+            return;
+        }
+        pendingTopic = topic;
+        if (!(mc.screen instanceof InventoryScreen)
+                && !(mc.screen instanceof CreativeModeInventoryScreen)) {
+            mc.setScreen(new InventoryScreen(mc.player));
+        }
+        if (DesktopScreenGate.isVisible()) {
+            pendingTopic = null;
+            openTopic(topic);
+        }
+    }
+
+    private static void openDocument(GuideTopic initialTopic) {
         document = ApricityUI.createDocument(TEMPLATE);
         if (document == null) {
             return;
@@ -126,19 +178,20 @@ public final class GuideWindowController {
         bind();
         localizeStatic();
         renderDirectory();
-        navigateTo(0, true);
+        navigateTo(0, "", true);
+        if (initialTopic != GuideTopic.HANDBOOK) {
+            applyTopic(initialTopic);
+        }
     }
 
     public static void close() {
         DesktopWindow session = windowSession;
         if (session != null) {
             session.closeNow();
-            return;
-        }
-        if (document != null) {
+        } else if (document != null) {
             document.remove();
+            resetFields();
         }
-        resetFields();
     }
 
     public static boolean isOpen() {
@@ -153,23 +206,44 @@ public final class GuideWindowController {
 
     /** 每客户端 tick：处理搜索防抖，并在语言切换后刷新按钮与目录文案。 */
     public static void tick() {
+        if (pendingTopic != null && DesktopScreenGate.isVisible()) {
+            GuideTopic topic = pendingTopic;
+            pendingTopic = null;
+            openTopic(topic);
+        }
         if (document == null || windowSession == null) {
             return;
         }
+        applyNarrowLayout();
         int version = ExplorerKeywordIndex.languageVersion();
         if (version != languageVersion) {
             languageVersion = version;
             int preservedPage = currentPage;
+            String preservedSection = currentSection;
             loadPages();
             localizeStatic();
             renderDirectory();
             if (preservedPage >= 0) {
-                navigateTo(preservedPage, false);
+                navigateTo(preservedPage, preservedSection, false);
             }
             if (!activeQuery.isEmpty()) {
                 runSearch(activeQuery);
             }
             updateControls();
+        }
+        if (pendingSectionAttempts > 0 && !pendingSection.isEmpty()) {
+            // 新窗口/首次 setInnerHTML 的页面高度会在后续帧继续增长，滚动上限也跟着变；
+            // 在固定窗口内每 tick 重新对齐，最后几次会落在稳定布局上。
+            if (!pageHasSection(currentPage, pendingSection)) {
+                pendingSection = "";
+                pendingSectionAttempts = 0;
+            } else {
+                scrollToSection(pendingSection, false);
+                pendingSectionAttempts--;
+                if (pendingSectionAttempts <= 0) {
+                    pendingSection = "";
+                }
+            }
         }
         if (pendingSearchAt != 0L && System.currentTimeMillis() >= pendingSearchAt) {
             pendingSearchAt = 0L;
@@ -195,12 +269,31 @@ public final class GuideWindowController {
         forwardButton = null;
         windowSession = null;
         history.clear();
-        historyCursor = -1;
         currentPage = -1;
+        currentSection = "";
         languageVersion = -1;
         pendingQuery = "";
         pendingSearchAt = 0L;
         activeQuery = "";
+        pendingSection = "";
+        pendingSectionAttempts = 0;
+        pendingTopic = null;
+    }
+
+    private static void applyNarrowLayout() {
+        if (window == null) {
+            return;
+        }
+        boolean narrow = window.getClientWidth() > 0 && window.getClientWidth() < NARROW_WIDTH;
+        boolean marked = window.getClassList().contains("gd-narrow");
+        if (narrow == marked) {
+            return;
+        }
+        if (narrow) {
+            window.getClassList().add("gd-narrow");
+        } else {
+            window.getClassList().remove("gd-narrow");
+        }
     }
 
     // ------------------------------------------------------------ 目录与翻页
@@ -256,22 +349,29 @@ public final class GuideWindowController {
         }
     }
 
-    private static void navigateTo(int index, boolean recordHistory) {
+    private static void navigateTo(int index, String sectionId, boolean recordHistory) {
         if (pages == null || pages.isEmpty()) {
             return;
         }
         int target = Math.max(0, Math.min(pages.size() - 1, index));
-        if (recordHistory && target != currentPage) {
-            while (history.size() > historyCursor + 1) {
-                history.remove(history.size() - 1);
-            }
-            history.add(target);
-            historyCursor = history.size() - 1;
+        String section = sectionId == null ? "" : sectionId;
+        if (recordHistory) {
+            history.visit(target, section);
         }
         currentPage = target;
+        currentSection = section;
         renderPage();
         updateDirectorySelection();
         updateControls();
+        if (!section.isEmpty()) {
+            scrollToSection(section, false);
+            // AUI 在 setInnerHTML 后会继续补几何；由 tick 在后续若干 tick 内反复对齐。
+            pendingSection = section;
+            pendingSectionAttempts = 20;
+        } else {
+            pendingSection = "";
+            pendingSectionAttempts = 0;
+        }
     }
 
     private static void renderPage() {
@@ -288,31 +388,104 @@ public final class GuideWindowController {
         }
     }
 
-    private static void goBack() {
-        if (historyCursor <= 0) {
+    /**
+     * 用 AUI 的布局矩形和滚动 API 定位小节；不调用浏览器 scrollIntoView，也不依赖锚点。
+     */
+    private static boolean scrollToSection(String sectionId, boolean allowRetry) {
+        if (content == null || pageContainer == null || sectionId == null || sectionId.isEmpty()) {
+            if (content != null) {
+                content.setScrollTop(0);
+            }
+            return true;
+        }
+        Element target = pageContainer.querySelector("[data-guide-section=\"" + sectionId + "\"]");
+        if (target == null) {
+            LOGGER.warn("Guide section is missing: page {}, section {}", currentPage, sectionId);
+            content.setScrollTop(0);
+            return true;
+        }
+        Element.DOMRect targetRect = target.getBoundingClientRect();
+        Element.DOMRect contentRect = content.getBoundingClientRect();
+        if (targetRect == null || contentRect == null || targetRect.height <= 0 || contentRect.height <= 0) {
+            if (!allowRetry) {
+                return false;
+            }
+            content.setScrollTop(0);
+            return true;
+        }
+        double top = content.getScrollTop() + targetRect.top - contentRect.top - 8;
+        content.setScrollTop(Math.max(0, top));
+        return true;
+    }
+
+    private static void applyTopic(GuideTopic topic) {
+        int index = pageIndexFor(topic.pageId());
+        if (index < 0) {
+            LOGGER.warn("Guide page is missing for topic {}: {}", topic, topic.pageId());
+            navigateTo(0, "", true);
             return;
         }
-        historyCursor--;
-        navigateTo(history.get(historyCursor), false);
+        String section = topic.sectionId() == null ? "" : topic.sectionId();
+        if (!section.isEmpty() && !pageHasSection(index, section)) {
+            LOGGER.warn("Guide section is missing for topic {}: page {}, section {}",
+                    topic, topic.pageId(), section);
+            section = "";
+        }
+        GuideHistory.Entry current = history.current();
+        if (current != null && current.pageIndex() == index
+                && Objects.equals(current.sectionId(), section)) {
+            scrollToSection(section, false);
+            if (!section.isEmpty()) {
+                pendingSection = section;
+                pendingSectionAttempts = 20;
+            }
+            return;
+        }
+        navigateTo(index, section, true);
+    }
+
+    private static int pageIndexFor(String pageId) {
+        if (pages == null || pageId == null) {
+            return -1;
+        }
+        for (int index = 0; index < pages.size(); index++) {
+            if (pageId.equals(pages.get(index).id())) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean pageHasSection(int index, String sectionId) {
+        if (pages == null || index < 0 || index >= pages.size() || sectionId == null) {
+            return false;
+        }
+        return pages.get(index).html().contains("data-guide-section=\"" + sectionId + "\"");
+    }
+
+    private static void goBack() {
+        GuideHistory.Entry entry = history.back();
+        if (entry != null) {
+            navigateTo(entry.pageIndex(), entry.sectionId(), false);
+        }
     }
 
     private static void goForward() {
-        if (historyCursor < 0 || historyCursor >= history.size() - 1) {
-            return;
+        GuideHistory.Entry entry = history.forward();
+        if (entry != null) {
+            navigateTo(entry.pageIndex(), entry.sectionId(), false);
         }
-        historyCursor++;
-        navigateTo(history.get(historyCursor), false);
     }
 
     private static void goPreviousPage() {
         if (currentPage > 0) {
-            navigateTo(currentPage - 1, true);
+            navigateTo(currentPage - 1, "", true);
         }
     }
 
     private static void goNextPage() {
         if (pages != null && currentPage < pages.size() - 1) {
-            navigateTo(currentPage + 1, true);
+            navigateTo(currentPage + 1, "", true);
         }
     }
 
@@ -324,8 +497,8 @@ public final class GuideWindowController {
             pageIndicator.setTextContent(t("informationera.guide.page_indicator",
                     currentPage + 1, pages.size()));
         }
-        applyDisabled(backButton, historyCursor > 0);
-        applyDisabled(forwardButton, historyCursor >= 0 && historyCursor < history.size() - 1);
+        applyDisabled(backButton, history.canGoBack());
+        applyDisabled(forwardButton, history.canGoForward());
         applyDisabled(prevButton, currentPage > 0);
         applyDisabled(nextButton, currentPage < pages.size() - 1);
     }
@@ -405,6 +578,10 @@ public final class GuideWindowController {
         }
     }
 
+    private static void clearSearch() {
+        clearSearch(false);
+    }
+
     private static void clearSearch(boolean focusSearch) {
         if (search != null) {
             search.setValue("");
@@ -440,7 +617,7 @@ public final class GuideWindowController {
             toc.addEventListener("click", event -> {
                 int index = parseIndex(dataIndex(event.target));
                 if (index >= 0) {
-                    navigateTo(index, true);
+                    navigateTo(index, "", true);
                 }
             });
         }
@@ -448,7 +625,7 @@ public final class GuideWindowController {
             results.addEventListener("click", event -> {
                 int index = parseIndex(dataIndex(event.target));
                 if (index >= 0) {
-                    navigateTo(index, true);
+                    navigateTo(index, "", true);
                 }
             });
         }

@@ -224,6 +224,8 @@ public final class FileExplorerWindow {
         if (triggerDoc.body != null) {
             triggerDoc.body.setInlineStyleProperty("pointer-events", "auto");
         }
+        // 菜单与 body 的 pointer-events 都改变了任务栏文档的命中区域。
+        FileExplorerTrigger.markHitTestDirty();
 
         for (Element item : menu.querySelectorAll(".fe-jump-item")) {
             String path = item.getAttribute("data-path");
@@ -245,12 +247,16 @@ public final class FileExplorerWindow {
     /** 关闭任务栏 Jump List。 */
     public static void hideJumpList(Document triggerDoc) {
         Element menu = triggerDoc.getElementById("fe-jump-list");
+        boolean wasOpen = menu != null && "block".equals(menu.getInlineStylePropertyValue("display"));
         if (menu != null) {
             menu.setInlineStyleProperty("display", "none");
         }
         // 恢复 body 的穿透，避免影响其它点击。
         if (triggerDoc.body != null) {
             triggerDoc.body.removeInlineStyleProperty("pointer-events");
+        }
+        if (wasOpen) {
+            FileExplorerTrigger.markHitTestDirty();
         }
     }
 

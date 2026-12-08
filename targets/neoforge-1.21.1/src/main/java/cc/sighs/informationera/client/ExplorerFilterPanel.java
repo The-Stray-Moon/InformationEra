@@ -230,6 +230,10 @@ final class ExplorerFilterPanel {
         sb.append("<div class=\"fe-filter-scroll\">");
         sb.append("<div class=\"fe-filter-head\">");
         sb.append("<span class=\"fe-filter-title\">").append(escape(t("informationera.fe.filter"))).append("</span>");
+        sb.append("<button class=\"guide-help-link fe-filter-help\" id=\"fe-filter-help\" type=\"button\" data-guide-topic=\"")
+          .append(GuideTopic.FILTERS.token()).append("\" data-guide-label-key=\"")
+          .append(GuideTopic.FILTERS.labelKey()).append("\" data-guide-text=\"1\">")
+          .append(escape(t(GuideTopic.FILTERS.labelKey()))).append("</button>");
         sb.append("<button class=\"fe-filter-clear button button-normal button-small\" id=\"fe-filter-clear\" type=\"button\">")
           .append(escape(t("informationera.fe.filter_clear"))).append("</button>");
         sb.append("</div>");
@@ -261,6 +265,7 @@ final class ExplorerFilterPanel {
             scrollPane.setScrollTop(scroll);
         }
         bindFilterPane();
+        GuideHelp.localize(host.document());
         updateClearButton();
         if (!filterDialogOpen && focusedKind != null) {
             for (Element input : pane.querySelectorAll(".fe-filter-input")) {

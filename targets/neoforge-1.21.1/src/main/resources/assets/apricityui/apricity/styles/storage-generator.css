@@ -348,3 +348,8 @@
         min-height: 320px;
     }
 }
+
+#sg-guide.is-disabled {
+    opacity: 0.45;
+    cursor: default;
+}
