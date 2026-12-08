@@ -32,6 +32,7 @@ public final class InformationEraClientTick {
             PathRulesController.close();
             StartMenuController.close();
             SettingsWindowController.close();
+            GuideWindowController.close();
             DiskSettingsWindowController.close();
             ShareWindowController.close();
             GeneratorPanelClient.close();
@@ -58,6 +59,7 @@ public final class InformationEraClientTick {
         FileExplorerWindow.tooltipTick();
         PathRulesController.tick();
         SettingsWindowController.tick();
+        GuideWindowController.tick();
         DiskSettingsWindowController.tick();
         ShareWindowController.tick();
         GeneratorPanelWindowController.tick();

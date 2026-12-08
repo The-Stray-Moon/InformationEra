@@ -21,6 +21,7 @@ enum DesktopWindowKind {
     START_MENU("start-menu", "informationera.start.title", 760, 560, 420, 340, true),
     PATH_RULES("rules", "informationera.rules.window_title", 1120, 700, 520, 360, false),
     SETTINGS("settings", "informationera.settings.title", 680, 600, 420, 360, true),
+    GUIDE("guide", "informationera.guide.title", 960, 640, 560, 380, true),
     DISK_SETTINGS("disk-settings", "informationera.disk_settings.title", 680, 600, 420, 360, true),
     SHARE("share", "informationera.share.title", 900, 620, 640, 420, true);
 

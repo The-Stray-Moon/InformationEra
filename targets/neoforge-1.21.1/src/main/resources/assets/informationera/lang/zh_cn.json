@@ -969,5 +969,20 @@
   "informationera.workbench.msg.materials_changed": "磁盘材料已变化，未完成任何批次。",
   "informationera.workbench.msg.timeout": "服务端没有响应，请重试。",
   "informationera.workbench.msg.crafted": "已合成 %s 批。",
-  "informationera.workbench.msg.crafted_partial": "实际完成 %s 批（请求 %s 批）。"
+  "informationera.workbench.msg.crafted_partial": "实际完成 %s 批（请求 %s 批）。",
+  "informationera.guide.title": "使用手册",
+  "informationera.guide.toc": "目录",
+  "informationera.guide.prev": "上一页",
+  "informationera.guide.next": "下一页",
+  "informationera.guide.back": "后退",
+  "informationera.guide.forward": "前进",
+  "informationera.guide.search_placeholder": "搜索名称、操作或关键词",
+  "informationera.guide.search_clear": "清除搜索",
+  "informationera.guide.page_indicator": "第 %s / %s 页",
+  "informationera.guide.results": "%s 个结果",
+  "informationera.guide.results_hint": "点击结果跳转到对应页面",
+  "informationera.guide.no_results": "没有匹配的内容",
+  "informationera.guide.page_status": "共 %s 篇",
+  "informationera.guide.missing_page": "第 %s 页",
+  "informationera.guide.missing_content": "这一页的内容没有随资源加载。"
 }

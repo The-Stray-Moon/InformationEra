@@ -1,0 +1,19 @@
+<article class="gd-doc" data-guide-page="11" data-guide-title="11 储存网络与无线终端">
+<h1 class="gd-doc-title">11 储存网络与无线终端</h1>
+<p class="gd-p">安装支持的模组后，相应网络或随身终端可以出现在磁盘列表中。同一物理网络只显示一块磁盘；如果发生器已经暴露该网络，随身终端不会重复提供另一块盘。</p>
+<p class="gd-p">支持的随身终端：</p>
+<ul class="gd-list">
+<li class="gd-li">AE2：无线终端、无线合成终端。需要有效网络链接、网络供电和终端电量。</li>
+<li class="gd-li">Refined Storage：无线网络终端、创造无线网络终端。需要网络在线、供电和相应权限。</li>
+<li class="gd-li">Tom's Simple Storage：仅高级无线终端。</li>
+<li class="gd-li">Beyond Dimensions：网络终端物品。</li>
+</ul>
+<p class="gd-p">网络存取仍遵守原模组规则：</p>
+<ul class="gd-list">
+<li class="gd-li">AE2 / Refined Storage：网络必须在线并供电；RS 还分别检查浏览、存入和取出权限。</li>
+<li class="gd-li">Beyond Dimensions：方块网络访问要求查看者是网络成员；物品终端的可用性遵循当前联动实现。</li>
+<li class="gd-li">Storage Drawers、精妙存储和 Tom：只暴露实现所支持的真实物品库存。</li>
+</ul>
+<p class="gd-p">本模组不会读取或写入这些网络中的流体和能量，也不会绕过网络原有的过滤、优先级或安全设置。</p>
+<p class="gd-p">精妙背包联动默认开启，可由服务端在 <code class="gd-inline-code">config/informationera-common.toml</code> 中通过 <code class="gd-inline-code">backpackIntegration.enabled</code> 关闭。关闭后不再扫描背包、建立布局或移动背包物品。</p>
+</article>

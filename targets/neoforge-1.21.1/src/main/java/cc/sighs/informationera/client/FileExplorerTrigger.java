@@ -387,6 +387,7 @@ public final class FileExplorerTrigger {
             case START_MENU -> StartMenuController.open();
             case PATH_RULES -> PathRulesController.openNew();
             case SETTINGS -> SettingsWindowController.open();
+            case GUIDE -> GuideWindowController.open();
             case SHARE -> ShareWindowController.open();
             case DISK_SETTINGS -> DiskSettingsWindowController.open();
         }
@@ -636,6 +637,7 @@ public final class FileExplorerTrigger {
         }
         if (!inWorld) {
             SettingsWindowController.close();
+            GuideWindowController.close();
         }
 
         for (Map.Entry<DesktopWindowKind, Element> entry : appButtons.entrySet()) {
@@ -646,7 +648,7 @@ public final class FileExplorerTrigger {
                 case EXPLORER -> hasDrive;
                 case WORKBENCH -> hasDrive;
                 case PATH_RULES -> hasRuleContainer;
-                case SETTINGS -> inWorld;
+                case SETTINGS, GUIDE -> inWorld;
                 // 共享/磁盘设置没有固定入口，只在已经打开过窗口时出现按钮。
                 case SHARE, DISK_SETTINGS -> !DesktopWindowManager.windows(app).isEmpty();
             };
@@ -677,6 +679,7 @@ public final class FileExplorerTrigger {
         setButtonLabel(DesktopWindowKind.WORKBENCH, "informationera.workbench.title");
         setButtonLabel(DesktopWindowKind.PATH_RULES, "informationera.rules.window_title");
         setButtonLabel(DesktopWindowKind.SETTINGS, "informationera.settings.title");
+        setButtonLabel(DesktopWindowKind.GUIDE, "informationera.guide.title");
         setButtonLabel(DesktopWindowKind.SHARE, "informationera.share.title");
         setButtonLabel(DesktopWindowKind.DISK_SETTINGS, "informationera.disk_settings.title");
     }

@@ -31,6 +31,9 @@ public class DesktopWindowKindTest {
             assertEquals(kind.id(), kind.geometrySlot());
         }
         assertEquals(DesktopWindowKind.SETTINGS, DesktopWindowKind.byId("settings"));
+        assertEquals(DesktopWindowKind.GUIDE, DesktopWindowKind.byId("guide"));
+        assertEquals("informationera.guide.title", DesktopWindowKind.GUIDE.titleKey());
+        assertTrue(DesktopWindowKind.GUIDE.singleton());
         assertEquals(null, DesktopWindowKind.byId("missing"));
     }
 

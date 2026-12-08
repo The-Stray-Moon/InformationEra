@@ -1,0 +1,22 @@
+<article class="gd-doc" data-guide-page="10" data-guide-title="10 量子相干发生器与区块强加载">
+<h1 class="gd-doc-title">10 量子相干发生器与区块强加载</h1>
+<p class="gd-p">量子相干发生器把受支持的第三方储存网络暴露为个人网络磁盘。</p>
+<h2 class="gd-h2">放置</h2>
+<p class="gd-p">发生器必须放在受支持锚点的正上方，并点击锚点顶面放置。对 AE2、Refined Storage、Storage Drawers 和 Beyond Dimensions 的锚点，需要潜行放置，以免触发原方块的右键交互。</p>
+<p class="gd-p">支持的锚点：</p>
+<ul class="gd-list">
+<li class="gd-li">精妙存储：控制器。</li>
+<li class="gd-li">Tom's Simple Storage：库存连接器；终端或线缆代理不代表完整网络。</li>
+<li class="gd-li">Storage Drawers：控制器或框架控制器；控制器输入输出不算锚点。</li>
+<li class="gd-li">Refined Storage：普通、染色或创造控制器。</li>
+<li class="gd-li">Applied Energistics 2：ME 控制器。</li>
+<li class="gd-li">Beyond Dimensions：网络接口或网络终端方块；网络控制方块没有可用的持久网络身份。</li>
+</ul>
+<p class="gd-p">同一真实网络最多只能由一台发生器暴露。重复发生器会显示网络冲突。拆除锚点会使发生器掉落，并释放其强加载票据。</p>
+<h2 class="gd-h2">打开和访问</h2>
+<p class="gd-p">右键发生器可打开状态面板，最大交互距离为 16 格，只有放置者可以操作。发生器磁盘只对所有者可见，并且设备中必须安装量子纠缠定位锚。发生器磁盘不能共享。</p>
+<h2 class="gd-h2">强加载</h2>
+<p class="gd-p">区块地图以发生器所在区块为中心，显示半径 8 区块的 17×17 区域。发生器自身区块始终强加载，最多再选择 24 个额外区块，总计最多 25 个。</p>
+<p class="gd-p">额外区块必须通过上下左右与当前强加载区域连通，不能只按对角线接触，也不能选择隔空孤岛。保存失败时，强加载计划会回退到只保留发生器自身区块。</p>
+<p class="gd-p">发生器不会替网络供能。AE2 和 Refined Storage 网络仍需在线并满足自身供电与权限要求；网络加载不完整时，发生器不会把它误报为空库存。</p>
+</article>

@@ -43,6 +43,7 @@ final class ExplorerTheme {
             for (FileExplorerController window : FileExplorerWindow.getWindows()) apply(window.document());
             PathRulesController.applyTheme();
             SettingsWindowController.applyTheme();
+            GuideWindowController.applyTheme();
             DiskSettingsWindowController.applyTheme();
             ShareWindowController.applyTheme();
             GeneratorPanelWindowController.applyTheme();

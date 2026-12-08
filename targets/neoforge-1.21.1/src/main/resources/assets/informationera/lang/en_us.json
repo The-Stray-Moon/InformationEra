@@ -969,5 +969,20 @@
   "informationera.workbench.msg.materials_changed": "Disk materials changed; no batch completed.",
   "informationera.workbench.msg.timeout": "No server response; try again.",
   "informationera.workbench.msg.crafted": "Crafted %s batches.",
-  "informationera.workbench.msg.crafted_partial": "Crafted %s of %s batches."
+  "informationera.workbench.msg.crafted_partial": "Crafted %s of %s batches.",
+  "informationera.guide.title": "User Guide",
+  "informationera.guide.toc": "Contents",
+  "informationera.guide.prev": "Previous page",
+  "informationera.guide.next": "Next page",
+  "informationera.guide.back": "Back",
+  "informationera.guide.forward": "Forward",
+  "informationera.guide.search_placeholder": "Search names, actions, or keywords",
+  "informationera.guide.search_clear": "Clear search",
+  "informationera.guide.page_indicator": "Page %s of %s",
+  "informationera.guide.results": "%s results",
+  "informationera.guide.results_hint": "Select a result to open that page",
+  "informationera.guide.no_results": "No matching content",
+  "informationera.guide.page_status": "%s pages",
+  "informationera.guide.missing_page": "Page %s",
+  "informationera.guide.missing_content": "This page was not loaded from the mod resources."
 }

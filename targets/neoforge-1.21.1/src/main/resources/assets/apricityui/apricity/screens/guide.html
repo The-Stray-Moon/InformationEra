@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="aui-viewport" content="mode=browser">
+    <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
+    <link rel="stylesheet" href="/styles/file-explorer.css">
+    <link rel="stylesheet" href="/styles/guide.css">
+</head>
+<body class="t01-ore-theme fe-ui gd-body" style="background-color:transparent;background-image:none;">
+
+    <div class="fe gd-window" id="gd-window">
+        <div class="fe-titlebar gd-titlebar" id="gd-titlebar">
+            <div class="fe-titlebar-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#e8c87a" stroke-width="1.7">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v17H6.5A2.5 2.5 0 0 0 4 22V5.5z"/>
+                    <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v17h4.5A2.5 2.5 0 0 1 20 22V5.5z"/>
+                    <path d="M7 7h2M7 10h2M15 7h2M15 10h2"/>
+                </svg>
+            </div>
+            <div class="gd-title" id="gd-title"></div>
+            <div class="fe-window-controls">
+                <button class="fe-window-btn icon-button" id="gd-min" type="button" aria-label="Minimize">
+                    <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12" stroke="#e8e8e8" stroke-width="2"/></svg>
+                </button>
+                <button class="fe-window-btn icon-button" id="gd-max" type="button" aria-label="Maximize">
+                    <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="none" stroke="#e8e8e8" stroke-width="2"/></svg>
+                </button>
+                <button class="fe-window-btn fe-window-close icon-button" id="gd-close" type="button" aria-label="Close">
+                    <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18" stroke="#e8e8e8" stroke-width="2"/><line x1="18" y1="6" x2="6" y2="18" stroke="#e8e8e8" stroke-width="2"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="gd-toolbar" id="gd-toolbar">
+            <button class="icon-button gd-tool-btn" id="gd-back" type="button" aria-label="Back">
+                <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="#e8e8e8" stroke-width="2"/></svg>
+            </button>
+            <button class="icon-button gd-tool-btn" id="gd-forward" type="button" aria-label="Forward">
+                <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="#e8e8e8" stroke-width="2"/></svg>
+            </button>
+            <div class="gd-search-wrap">
+                <input class="form-input-2 gd-search" id="gd-search" type="text" autocomplete="off" spellcheck="false">
+                <button class="icon-button gd-search-clear" id="gd-search-clear" type="button" style="display:none;">
+                    <svg viewBox="0 0 24 24"><line x1="7" y1="7" x2="17" y2="17" stroke="#e8e8e8" stroke-width="2"/><line x1="17" y1="7" x2="7" y2="17" stroke="#e8e8e8" stroke-width="2"/></svg>
+                </button>
+            </div>
+            <span class="gd-page-indicator" id="gd-page-indicator"></span>
+        </div>
+
+        <div class="gd-main" id="gd-main">
+            <aside class="gd-sidebar" id="gd-sidebar">
+                <div class="gd-sidebar-heading" id="gd-toc-heading"></div>
+                <nav class="gd-toc" id="gd-toc" role="navigation"></nav>
+                <div class="gd-results" id="gd-results"></div>
+            </aside>
+            <main class="gd-content" id="gd-content">
+                <div class="gd-page" id="gd-page"></div>
+            </main>
+        </div>
+
+        <footer class="gd-footer" id="gd-footer">
+            <span class="gd-footer-status" id="gd-footer-status"></span>
+            <button class="button button-normal button-small gd-nav-btn" id="gd-prev" type="button"></button>
+            <button class="button button-primary button-small gd-nav-btn" id="gd-next" type="button"></button>
+        </footer>
+
+        <div class="fe-resize fe-resize-n" data-resize="n"></div>
+        <div class="fe-resize fe-resize-s" data-resize="s"></div>
+        <div class="fe-resize fe-resize-e" data-resize="e"></div>
+        <div class="fe-resize fe-resize-w" data-resize="w"></div>
+        <div class="fe-resize fe-resize-ne" data-resize="ne"></div>
+        <div class="fe-resize fe-resize-nw" data-resize="nw"></div>
+        <div class="fe-resize fe-resize-se" data-resize="se"></div>
+        <div class="fe-resize fe-resize-sw" data-resize="sw"></div>
+    </div>
+</body>
+</html>
