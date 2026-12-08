@@ -1,0 +1,28 @@
+<article class="gd-doc" data-guide-page="09" data-guide-title="09 Path Rules and Automatic Sorting">
+<h1 class="gd-doc-title">09 Path Rules and Automatic Sorting</h1>
+<p class="gd-p">Path rules automatically transfer items that newly enter your main inventory into matching disks and folders.</p>
+<p class="gd-p">The most important distinction: a rule chip is an editing workspace. Automatic sorting is performed by a disk that contains the saved rules and has “Auto Sort” enabled. Saving rules only to a chip does not make a disk sort items.</p>
+<h2 class="gd-h2">Basic setup</h2>
+<ol class="gd-list">
+<li class="gd-li">Craft an Orbital Quantization Chip and install it in the device.</li>
+<li class="gd-li">Open Path Rules from the taskbar.</li>
+<li class="gd-li">Create or edit a rule, including its matching conditions, destination path, priority, and enabled state.</li>
+<li class="gd-li">Save the rules to the destination memory-card disk or another disk container that supports automation.</li>
+<li class="gd-li">Enable “Auto Sort” on that disk.</li>
+<li class="gd-li">Keep a Quantum Collapse Reactor in your inventory and allow new items to enter main-inventory slots 9–35.</li>
+</ol>
+<p class="gd-p">Each container supports up to 16 user rules, plus a special rule and a root fallback rule. User priorities range from <code class="gd-inline-code">-10000</code> to <code class="gd-inline-code">10000</code>. The root fallback always runs last. It cannot be deleted, copied, or reprioritized, but its destination can be changed.</p>
+<h2 class="gd-h2">Trigger scope and failure behavior</h2>
+<p class="gd-p">The system checks every 10 ticks and only processes quantities newly added to main-inventory slots 9–35. Existing items, new items in the hotbar, and movement between inventory slots do not trigger transfers.</p>
+<p class="gd-p">If a destination folder is missing, access is denied, or the destination cannot accept the items, the system tries other matching rules or disks. If every attempt fails, the items remain in your inventory. When automatic directory creation is disabled, a missing path makes the rule fail safely. If the root fallback destination is unavailable, the executing disk's root directory is used instead.</p>
+<h2 class="gd-h2">Special categorization</h2>
+<p class="gd-p">The special rule supports four categorization methods:</p>
+<ul class="gd-list">
+<li class="gd-li">Tag: generates directories from the item-tag hierarchy.</li>
+<li class="gd-li">Mod: groups items by their registry namespace.</li>
+<li class="gd-li">Creative tab: uses the creative tab that contains the fewest items among those associated with the item.</li>
+<li class="gd-li">Initial: groups by the first character of the item name. Chinese names can use the pinyin initial; if no letter is available, the default destination is used.</li>
+</ul>
+<p class="gd-p">The category tree can be placed in the disk root or under a common <code class="gd-inline-code">Auto Categorization</code> folder. That folder name remains in English so that changing languages does not invalidate existing paths.</p>
+<p class="gd-p">The editor supports creating, copying, deleting, reordering, enabling and disabling, undo, redo, reload, save, and save as. Rule previews are client-side estimates; registry or language differences on dedicated servers can cause minor differences.</p>
+</article>

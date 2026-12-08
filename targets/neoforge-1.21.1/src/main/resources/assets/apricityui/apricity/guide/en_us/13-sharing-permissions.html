@@ -1,0 +1,25 @@
+<article class="gd-doc" data-guide-page="13" data-guide-title="13 Shared Disks and Access Permissions">
+<h1 class="gd-doc-title">13 Shared Disks and Access Permissions</h1>
+<p class="gd-p">Sharing requires a Quantum Entanglement Locator Anchor. It does not copy inventory; instead, it gives other players a controlled view of the same real disk.</p>
+<h2 class="gd-h2">Share subjects and permissions</h2>
+<p class="gd-p">You can create rules for:</p>
+<ul class="gd-list">
+<li class="gd-li">All players.</li>
+<li class="gd-li">A specific player.</li>
+<li class="gd-li">A vanilla scoreboard team, whose membership is read in real time.</li>
+</ul>
+<p class="gd-p">Permission levels are No Access, Read Only, Read/Write, and Manage. The disk owner always has Manage permission.</p>
+<h2 class="gd-h2">Folder rules and inheritance</h2>
+<p class="gd-p">Access control is stored per folder and evaluated from the root toward the target. Within each level, rules are checked from top to bottom, and the last matching rule overrides the inherited value. You can therefore allow reading in a parent folder while explicitly denying it in a child folder.</p>
+<p class="gd-p">Recipients only see nodes to which they have read access. Names of inaccessible ancestors are not disclosed, and neither the Recycle Bin nor hidden aliases appear in the shared projection.</p>
+<p class="gd-p">A folder manager can manage its child folders but cannot manage the root directory. Only the disk owner can stop sharing the entire disk. When a memory card or shared entity changes hands, the old access-control entries become invalid, and the new holder does not inherit the old management rights.</p>
+<h2 class="gd-h2">Limits and offline access</h2>
+<ul class="gd-list">
+<li class="gd-li">Generator disks and carried terminals cannot be shared.</li>
+<li class="gd-li">Shared disks have no Recycle Bin.</li>
+<li class="gd-li">Shared disks do not participate in automatic sorting and cannot supply the Built-in Workbench.</li>
+<li class="gd-li">While the owner is offline, memory-card disks can be read from the saved world. Other third-party disks are available only if their integration supports persistent offline access.</li>
+<li class="gd-li">An unavailable offline disk is explicitly marked unavailable rather than being displayed as an empty disk.</li>
+</ul>
+<p class="gd-p">Shared write operations modify the real inventory. Before granting Read/Write or Manage access, protect important folders with stricter child-directory rules.</p>
+</article>

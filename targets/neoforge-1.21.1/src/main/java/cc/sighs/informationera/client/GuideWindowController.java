@@ -17,7 +17,8 @@ import java.util.Locale;
 /**
  * 使用手册窗口：静态 HTML 正文 + Java 驱动的目录/翻页/历史/搜索。
  *
- * <p>正文片段位于 AUI 资源根 {@code guide/zh_cn/NN-*.html}，这里只负责读取并塞进
+ * <p>正文片段位于 AUI 资源根 {@code guide/<language>/NN-*.html}，语言由
+ * {@link GuideCatalog} 按游戏语言选择（中文、英文，其他语言回退英文），这里只负责读取并塞进
  * {@code #gd-page}，不在 Java 中拼装玩法内容。搜索索引从同一份 HTML 提取，
  * 交互与键盘处理都留在这个控制器里，因此不依赖页面脚本、Rhino 或 KubeJS。
  */
@@ -94,6 +95,7 @@ public final class GuideWindowController {
             return;
         }
 
+        languageVersion = ExplorerKeywordIndex.languageVersion();
         loadPages();
         windowSession = new DesktopWindow(DesktopWindowKind.GUIDE, new DesktopWindow.Delegate() {
             @Override
@@ -121,7 +123,6 @@ public final class GuideWindowController {
                 document.getElementById("gd-close"));
         DesktopWindowManager.register(windowSession);
 
-        languageVersion = ExplorerKeywordIndex.languageVersion();
         bind();
         localizeStatic();
         renderDirectory();
@@ -158,8 +159,13 @@ public final class GuideWindowController {
         int version = ExplorerKeywordIndex.languageVersion();
         if (version != languageVersion) {
             languageVersion = version;
+            int preservedPage = currentPage;
+            loadPages();
             localizeStatic();
             renderDirectory();
+            if (preservedPage >= 0) {
+                navigateTo(preservedPage, false);
+            }
             if (!activeQuery.isEmpty()) {
                 runSearch(activeQuery);
             }
@@ -545,11 +551,9 @@ public final class GuideWindowController {
     // ------------------------------------------------------------ 资源与文案
 
     private static void loadPages() {
-        if (pages != null) {
-            return;
-        }
+        String language = GuideCatalog.resolveLanguage(ExplorerKeywordIndex.selectedLanguage());
         List<GuidePage> loaded = new ArrayList<>();
-        for (GuideCatalog.Entry entry : GuideCatalog.entries()) {
+        for (GuideCatalog.Entry entry : GuideCatalog.entries(language)) {
             String html = readResource(entry.resource());
             if (html == null || html.isBlank()) {
                 String title = t("informationera.guide.missing_page", entry.id());
@@ -600,7 +604,9 @@ public final class GuideWindowController {
         }
         if (footerStatus != null) {
             footerStatus.setTextContent(t("informationera.guide.page_status",
-                    pages == null ? GuideCatalog.entries().size() : pages.size()));
+                    pages == null
+                            ? GuideCatalog.entries(ExplorerKeywordIndex.selectedLanguage()).size()
+                            : pages.size()));
         }
         if (tocHeading != null) {
             tocHeading.setTextContent(t("informationera.guide.toc"));

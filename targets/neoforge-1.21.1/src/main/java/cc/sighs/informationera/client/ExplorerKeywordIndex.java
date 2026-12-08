@@ -54,6 +54,12 @@ final class ExplorerKeywordIndex {
         return languageVersion;
     }
 
+    /** 当前选择语言代码，例如 {@code zh_cn} 或 {@code en_us}；语言管理器不可用时为空串。 */
+    static String selectedLanguage() {
+        syncLanguage();
+        return languageCode == null ? "" : languageCode;
+    }
+
     /** 物品 id 的默认本地化名称；不读取磁盘文件名或 NBT 自定义名。 */
     static String localizedName(String itemId) {
         syncLanguage();

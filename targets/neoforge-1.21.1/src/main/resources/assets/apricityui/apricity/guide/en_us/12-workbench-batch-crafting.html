@@ -1,0 +1,15 @@
+<article class="gd-doc" data-guide-page="12" data-guide-title="12 Built-in Workbench and Batch Crafting">
+<h1 class="gd-doc-title">12 Built-in Workbench and Batch Crafting</h1>
+<p class="gd-p">The Built-in Workbench uses the real vanilla crafting system while drawing ingredients from disks and crafting in batches.</p>
+<h2 class="gd-h2">Basic operation</h2>
+<ol class="gd-list">
+<li class="gd-li">Open Workbench from the taskbar.</li>
+<li class="gd-li">Arrange a recipe template in the 3×3 crafting grid.</li>
+<li class="gd-li">Select one supply disk or enable “Read all disks.”</li>
+<li class="gd-li">Choose whether the output goes to your inventory or a disk.</li>
+<li class="gd-li">Adjust the batch count and start crafting.</li>
+</ol>
+<p class="gd-p">Items in the crafting grid are templates and are not consumed by batch crafting. Each batch withdraws one corresponding ingredient for every non-empty grid slot from the supply source and handles container items returned by the recipe.</p>
+<p class="gd-p">A single request performs at most 1,024 actual batches. The available count shown by the interface is also limited by the real ingredient quantities. If execution fails partway through, only completed batches are committed, and ingredients already withdrawn for the unfinished batch are rolled back.</p>
+<p class="gd-p">Supplying ingredients from a personal memory-card disk requires a Quantum Collapse Reactor. Real slot-based or network inventories do not require that reactor, but their own network conditions still apply. Shared disks cannot supply the Built-in Workbench and are not used as supplies by “Read all disks.”</p>
+</article>

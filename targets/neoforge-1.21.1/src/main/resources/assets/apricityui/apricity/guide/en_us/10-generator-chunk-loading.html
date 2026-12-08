@@ -1,0 +1,22 @@
+<article class="gd-doc" data-guide-page="10" data-guide-title="10 Quantum Coherence Generator and Chunk Loading">
+<h1 class="gd-doc-title">10 Quantum Coherence Generator and Chunk Loading</h1>
+<p class="gd-p">The Quantum Coherence Generator exposes a supported third-party storage network as a personal network disk.</p>
+<h2 class="gd-h2">Placement</h2>
+<p class="gd-p">The generator must be placed directly above a supported anchor by clicking the anchor's top face. You must sneak while placing it on AE2, Refined Storage, Storage Drawers, or Beyond Dimensions anchors to avoid triggering the original block's right-click interaction.</p>
+<p class="gd-p">Supported anchors:</p>
+<ul class="gd-list">
+<li class="gd-li">Sophisticated Storage: Controller.</li>
+<li class="gd-li">Tom's Simple Storage: Inventory Connector; terminals and cable proxies do not represent the complete network.</li>
+<li class="gd-li">Storage Drawers: Controller or Framed Controller; the Controller IO is not an anchor.</li>
+<li class="gd-li">Refined Storage: normal, colored, or creative Controller.</li>
+<li class="gd-li">Applied Energistics 2: ME Controller.</li>
+<li class="gd-li">Beyond Dimensions: Network Interface or Network Terminal block; the Network Control block has no persistent network identity suitable for this purpose.</li>
+</ul>
+<p class="gd-p">One physical network can be exposed by at most one generator. A duplicate generator reports a network conflict. Removing the anchor drops the generator and releases its chunk-loading tickets.</p>
+<h2 class="gd-h2">Opening and access</h2>
+<p class="gd-p">Right-click the generator to open its status panel. The maximum interaction distance is 16 blocks, and only the player who placed it can operate it. Its disk is visible only to the owner, and the device must contain a Quantum Entanglement Locator Anchor. Generator disks cannot be shared.</p>
+<h2 class="gd-h2">Force-loading chunks</h2>
+<p class="gd-p">The chunk map is centered on the generator's chunk and displays a 17×17 area with a radius of 8 chunks. The generator's own chunk is always force-loaded. You can select up to 24 additional chunks, for a maximum total of 25.</p>
+<p class="gd-p">Additional chunks must connect to the current force-loaded region through their four cardinal edges. Diagonal contact and disconnected islands are not allowed. If saving fails, the plan rolls back to only the generator's own chunk.</p>
+<p class="gd-p">The generator does not power the network. AE2 and Refined Storage networks must still be online and satisfy their own power and permission requirements. If a network is not fully loaded, the generator does not misreport it as an empty inventory.</p>
+</article>

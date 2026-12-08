@@ -1,0 +1,19 @@
+<article class="gd-doc" data-guide-page="11" data-guide-title="11 Storage Networks and Wireless Terminals">
+<h1 class="gd-doc-title">11 Storage Networks and Wireless Terminals</h1>
+<p class="gd-p">With supported mods installed, their networks or carried terminals can appear in the disk list. A physical network is shown as only one disk. If a generator already exposes that network, a carried terminal does not provide a duplicate disk.</p>
+<p class="gd-p">Supported carried terminals:</p>
+<ul class="gd-list">
+<li class="gd-li">AE2: Wireless Terminal and Wireless Crafting Terminal. These require a valid network link, network power, and terminal charge.</li>
+<li class="gd-li">Refined Storage: Wireless Grid and Creative Wireless Grid. These require an online, powered network and the relevant permissions.</li>
+<li class="gd-li">Tom's Simple Storage: Advanced Wireless Terminal only.</li>
+<li class="gd-li">Beyond Dimensions: Network Terminal item.</li>
+</ul>
+<p class="gd-p">Network access continues to follow the original mods' rules:</p>
+<ul class="gd-list">
+<li class="gd-li">AE2 / Refined Storage: the network must be online and powered. RS also checks viewing, inserting, and extracting permissions separately.</li>
+<li class="gd-li">Beyond Dimensions: block-network access requires the viewer to be a network member; item-terminal availability follows the current integration implementation.</li>
+<li class="gd-li">Storage Drawers, Sophisticated Storage, and Tom's Simple Storage: only the real item inventories supported by each integration are exposed.</li>
+</ul>
+<p class="gd-p">This mod does not read or write fluids or energy in these networks, and it does not bypass their filtering, priority, or security settings.</p>
+<p class="gd-p">Sophisticated Backpacks integration is enabled by default. A server can disable it with <code class="gd-inline-code">backpackIntegration.enabled</code> in <code class="gd-inline-code">config/informationera-common.toml</code>. When disabled, the mod no longer scans backpacks, creates layouts, or moves backpack items.</p>
+</article>

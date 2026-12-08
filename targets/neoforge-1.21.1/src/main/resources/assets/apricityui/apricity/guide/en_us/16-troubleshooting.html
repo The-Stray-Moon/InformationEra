@@ -1,0 +1,30 @@
+<article class="gd-doc" data-guide-page="16" data-guide-title="16 Troubleshooting">
+<h1 class="gd-doc-title">16 Troubleshooting</h1>
+<h2 class="gd-h2">The taskbar does not appear</h2>
+<p class="gd-p">Press <code class="gd-inline-code">E</code> to open your inventory, or open a vanilla container screen such as a chest or crafting table. The mod taskbar does not appear during normal world view. Also confirm that you are using NeoForge 1.21.1 and have installed ApricityUI and Curios.</p>
+<h2 class="gd-h2">Pressing K does nothing</h2>
+<p class="gd-p"><code class="gd-inline-code">K</code> only works while the desktop is visible. Open a vanilla container screen first and confirm that at least one disk is available. Otherwise, install a memory card through the Start menu first.</p>
+<h2 class="gd-h2">The Start menu or disk entry does not appear</h2>
+<p class="gd-p">The Start menu requires a Quantum Collapse Reactor in your inventory or Curios slots. File Explorer requires at least one available disk. Check that the memory card is installed in the device and that the reactor is still on your person.</p>
+<h2 class="gd-h2">You cannot deposit into or withdraw from a personal disk</h2>
+<p class="gd-p">Confirm that the Quantum Collapse Reactor is still in your inventory or a Curios slot, the destination disk is available, your inventory has enough room, and the destination folder is writable. For network disks, also check the original network's power, range, permissions, and terminal state.</p>
+<h2 class="gd-h2">Automatic sorting does not work</h2>
+<p class="gd-p">Check the following in order:</p>
+<ol class="gd-list">
+<li class="gd-li">Is a Quantum Collapse Reactor on your person?</li>
+<li class="gd-li">Are the rules saved to the executing disk rather than only to the chip?</li>
+<li class="gd-li">Is “Auto Sort” enabled on that disk?</li>
+<li class="gd-li">Is the rule enabled, and are its conditions and priority correct?</li>
+<li class="gd-li">Did the items newly enter main-inventory slots 9–35 rather than the hotbar or an existing slot through internal movement?</li>
+<li class="gd-li">Does the destination path exist, allow writes, and accept the items?</li>
+<li class="gd-li">Is the disk a shared or terminal disk that does not support this automation?</li>
+</ol>
+<h2 class="gd-h2">The generator reports offline, conflict, or unavailable</h2>
+<p class="gd-p">Check that the anchor is still a supported block, the generator is directly above it, you are the owner, and a locator anchor is installed in the device. Confirm that no other generator exposes the same physical network, then check AE2/RS power, online state, and permissions. If the network is not fully loaded, wait for the relevant chunks to load rather than treating an empty list as evidence of item loss.</p>
+<h2 class="gd-h2">The force-loaded region cannot be saved</h2>
+<p class="gd-p">Additional chunks must connect to the current region through cardinal edges, and the total including the generator's chunk cannot exceed 25. Remove diagonal or disconnected selections and try again.</p>
+<h2 class="gd-h2">The workbench has no ingredients or cannot craft</h2>
+<p class="gd-p">Confirm that the correct supply disk is selected, template items exactly match the real items' components, and the disks contain enough ingredients. A personal disk also requires the reactor for conversion. Shared disks cannot provide supplies, and one request performs at most 1,024 batches.</p>
+<h2 class="gd-h2">You cannot see or modify a shared disk</h2>
+<p class="gd-p">Confirm that a locator anchor is installed in the device, the share is still active, and you have read or write permission for the relevant folder. Check every rule from the root to the target, because a later child-directory rule can override a parent allow rule. Some third-party network disks cannot be read while their owner is offline.</p>
+</article>
