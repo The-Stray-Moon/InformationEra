@@ -57,6 +57,16 @@ public final class FileExplorerTrigger {
     private static Screen lastScreen;
     /** 影响任务栏命中区域的显隐/几何签名；只在真正变化时标脏命中缓存。 */
     private static final TaskbarHitSignature hitSignature = new TaskbarHitSignature();
+    /** 上一 tick 已经写进 DOM 的按钮/文案/徽标/位置；未变化时不再写。 */
+    private static final TaskbarVisualState visualState = new TaskbarVisualState();
+    /** 按钮组尺寸缓存：只有显隐/子元素数量/视口变化时才重新量一次。 */
+    private static double taskbarWidth = -1;
+    private static double taskbarHeight = -1;
+    private static double measuredViewportWidth = -1;
+    private static double measuredViewportHeight = -1;
+    private static int measuredTaskbarChildren = -1;
+    /** 预览面板内容或任务栏位置变化后需要重新贴边一次。 */
+    private static boolean previewPositionDirty;
 
     /** 右键按住某个任务栏按钮后的候选拖动；超过阈值才移动整组。 */
     private static final class TaskbarDrag {
@@ -303,26 +313,61 @@ public final class FileExplorerTrigger {
         taskbarBottom = displayTaskbarBottom;
     }
 
-    private static void applyTaskbarPosition() {
+    /**
+     * 把整组按钮摆到视口内的显示位置。
+     *
+     * <p>组尺寸只在按钮显隐、组内子元素/视口变化时重新量；位置没变就不写样式。这样每 tick
+     * 调用不会额外触发 {@code getBoundingClientRect} 的同步布局提交。
+     *
+     * @return 显示位置或视口是否发生了变化（预览面板需要据此重新贴边）
+     */
+    private static boolean applyTaskbarPosition() {
         if (taskbarGroup == null || document == null) {
-            return;
+            return false;
         }
         var viewport = document.getViewportSize();
+        boolean viewportChanged = viewport.width() != measuredViewportWidth
+                || viewport.height() != measuredViewportHeight;
+        if (viewportChanged) {
+            measuredViewportWidth = viewport.width();
+            measuredViewportHeight = viewport.height();
+        }
         if (viewport.width() <= 0 || viewport.height() <= 0) {
             // 文档刚创建时视口可能还没提交；先按期望位置摆放，不修改它。
             displayTaskbarLeft = taskbarLeft;
             displayTaskbarBottom = taskbarBottom;
         } else {
-            Element.DOMRect rect = taskbarGroup.getBoundingClientRect();
-            double width = rect.width > 0 ? rect.width : 44;
-            double height = rect.height > 0 ? rect.height : 44;
+            if (viewportChanged || taskbarWidth <= 0 || taskbarHeight <= 0
+                    || measuredTaskbarChildren != taskbarGroup.getChildElementCount()) {
+                measureTaskbarSize();
+            }
+            double width = taskbarWidth > 0 ? taskbarWidth : 44;
+            double height = taskbarHeight > 0 ? taskbarHeight : 44;
             double maxLeft = Math.max(4, viewport.width() - width - 4);
             double maxBottom = Math.max(4, viewport.height() - height - 4);
             displayTaskbarLeft = clamp(taskbarLeft, 4, maxLeft);
             displayTaskbarBottom = clamp(taskbarBottom, 4, maxBottom);
         }
-        taskbarGroup.setInlineStyleProperty("left", FileExplorerController.px(displayTaskbarLeft));
-        taskbarGroup.setInlineStyleProperty("bottom", FileExplorerController.px(displayTaskbarBottom));
+        boolean changed = visualState.updatePosition(displayTaskbarLeft, displayTaskbarBottom);
+        if (changed) {
+            taskbarGroup.setInlineStyleProperty("left", FileExplorerController.px(displayTaskbarLeft));
+            taskbarGroup.setInlineStyleProperty("bottom", FileExplorerController.px(displayTaskbarBottom));
+        }
+        return changed || viewportChanged;
+    }
+
+    /** 只在按钮显隐/子元素数量/视口变化后量一次整组尺寸。 */
+    private static void measureTaskbarSize() {
+        Element.DOMRect rect = taskbarGroup.getBoundingClientRect();
+        if (rect != null && rect.width > 0 && rect.height > 0) {
+            taskbarWidth = rect.width;
+            taskbarHeight = rect.height;
+        } else {
+            // 布局还没就绪：保留未知，下一次 tick 再量。
+            taskbarWidth = -1;
+            taskbarHeight = -1;
+        }
+        measuredTaskbarChildren = taskbarGroup.getChildElementCount();
     }
 
     /** 菜单/预览贴着按钮组上沿显示，并保证整块仍在视口内。 */
@@ -332,8 +377,7 @@ public final class FileExplorerTrigger {
             return;
         }
         var viewport = document.getViewportSize();
-        Element.DOMRect groupRect = taskbarGroup == null ? null : taskbarGroup.getBoundingClientRect();
-        double groupHeight = groupRect != null && groupRect.height > 0 ? groupRect.height : 44;
+        double groupHeight = taskbarHeight > 0 ? taskbarHeight : 44;
         Element.DOMRect panelRect = panel.getBoundingClientRect();
         double width = panelRect.width > 0 ? panelRect.width : fallbackWidth;
         double height = panelRect.height > 0 ? panelRect.height : fallbackHeight;
@@ -469,6 +513,7 @@ public final class FileExplorerTrigger {
         }
         sb.append("</div>");
         preview.setInnerHTML(sb.toString());
+        previewPositionDirty = true;
 
         Element newButton = preview.querySelector(".fe-taskbar-preview-new");
         if (newButton != null) {
@@ -522,6 +567,7 @@ public final class FileExplorerTrigger {
         renderPreview(app);
         setHitDisplay(preview, "block");
         positionAboveTaskbar(preview, 4, 200, 80);
+        previewPositionDirty = false;
         setHitDisplay(capture, "block");
     }
 
@@ -562,6 +608,7 @@ public final class FileExplorerTrigger {
         previewPinned = false;
         previewApp = null;
         pendingPreviewApp = null;
+        previewPositionDirty = false;
     }
 
     /** 打开任意任务栏面板时铺上全屏拦截层，避免点击穿透到游戏里。 */
@@ -646,26 +693,50 @@ public final class FileExplorerTrigger {
                 // 共享/磁盘设置没有固定入口，只在已经打开过窗口时出现按钮。
                 case SHARE, DISK_SETTINGS -> !DesktopWindowManager.windows(app).isEmpty();
             };
-            applyWindowButtonState(button, app, visible);
+            DesktopTaskbarModel.Group group = DesktopWindowManager.taskbarGroup(app);
+            boolean focused = group.focused() != null;
+            boolean minimized = !group.isEmpty() && group.allMinimized();
+            TaskbarVisualState.Button state = new TaskbarVisualState.Button(
+                    visible, focused, minimized, group.count());
+            if (visualState.updateButton(app, state)) {
+                applyWindowButtonState(button, app, state);
+                // 显隐可能改变整组宽高；下一 tick 量一次再夹取位置。
+                taskbarWidth = -1;
+                taskbarHeight = -1;
+            }
         }
         localizeButtons();
 
         // 视口变大/变小时只影响显示位置，配置里的期望位置保留，窗口恢复后按钮会回到原处。
-        applyTaskbarPosition();
-        if (preview != null && "block".equals(preview.getInlineStylePropertyValue("display"))) {
+        boolean geometryChanged = applyTaskbarPosition();
+        if (preview != null && "block".equals(preview.getInlineStylePropertyValue("display"))
+                && (previewPositionDirty || geometryChanged)) {
             positionAboveTaskbar(preview, 4, 200, 80);
+            previewPositionDirty = false;
         }
 
         if (badge != null) {
             int count = DesktopWindowManager.count(DesktopWindowKind.EXPLORER);
-            if (count > 1) {
-                badge.setTextContent(String.valueOf(count));
-                badge.setInlineStyleProperty("display", "block");
-            } else {
-                badge.setInlineStyleProperty("display", "none");
+            boolean badgeShown = count > 1;
+            if (visualState.updateBadge(count, badgeShown)) {
+                if (badgeShown) {
+                    badge.setTextContent(String.valueOf(count));
+                    badge.setInlineStyleProperty("display", "block");
+                } else {
+                    badge.setInlineStyleProperty("display", "none");
+                }
+                taskbarWidth = -1;
+                taskbarHeight = -1;
             }
         }
         refreshHitSignature();
+    }
+
+    /** 主题切换可能改变按钮/预览尺寸；下一次 tick 重新量一次组尺寸并贴边。 */
+    static void invalidateTaskbarGeometry() {
+        taskbarWidth = -1;
+        taskbarHeight = -1;
+        previewPositionDirty = true;
     }
 
     /**
@@ -724,33 +795,36 @@ public final class FileExplorerTrigger {
 
     private static void setButtonLabel(DesktopWindowKind app, String key) {
         Element button = appButtons.get(app);
-        if (button != null) {
-            String label = FileExplorerText.t(key);
-            button.setAttribute("aria-label", label);
-            button.setAttribute("title", label);
-        }
-    }
-
-    private static void applyWindowButtonState(Element button, DesktopWindowKind app, boolean visible) {
         if (button == null) {
             return;
         }
-        button.setInlineStyleProperty("display", visible ? "flex" : "none");
-        DesktopTaskbarModel.Group group = DesktopWindowManager.taskbarGroup(app);
-        boolean focused = group.focused() != null;
-        boolean minimized = !group.isEmpty() && group.allMinimized();
-        if (minimized) {
+        String label = FileExplorerText.t(key);
+        if (!visualState.updateLabel(app, label)) {
+            return;
+        }
+        button.setAttribute("aria-label", label);
+        button.setAttribute("title", label);
+    }
+
+    /** 只写状态快照判定为变化过的按钮；调用方负责在变化时让组尺寸缓存失效。 */
+    private static void applyWindowButtonState(Element button, DesktopWindowKind app,
+                                               TaskbarVisualState.Button state) {
+        if (button == null || state == null) {
+            return;
+        }
+        button.setInlineStyleProperty("display", state.visible() ? "flex" : "none");
+        if (state.minimized()) {
             button.getClassList().add("fe-taskbar-minimized");
         } else {
             button.getClassList().remove("fe-taskbar-minimized");
         }
-        if (focused) {
+        if (state.active()) {
             button.getClassList().add("fe-taskbar-active");
         } else {
             button.getClassList().remove("fe-taskbar-active");
         }
-        button.setAttribute("aria-pressed", focused ? "true" : "false");
-        button.setAttribute("data-count", String.valueOf(group.count()));
+        button.setAttribute("aria-pressed", state.active() ? "true" : "false");
+        button.setAttribute("data-count", String.valueOf(state.count()));
         button.setAttribute("data-app", app.id());
     }
 

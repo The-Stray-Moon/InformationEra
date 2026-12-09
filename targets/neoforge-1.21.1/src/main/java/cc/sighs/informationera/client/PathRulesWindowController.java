@@ -2286,7 +2286,16 @@ final class PathRulesWindowController {
     private void bindContainerDialog() {
         bindClick("pr-container-cancel", this::hideContainerDialog);
         Element overlay = document.getElementById("pr-container-overlay");
-        if (overlay != null) overlay.addEventListener("mousedown", e -> hideContainerDialog());
+        if (overlay != null) {
+            // 遮罩在 mousedown 里隐藏自己，AUI 的事件末尾命中判定已看不到它；显式消费，
+            // 避免关闭弹窗的同一击穿透到下方槽位。
+            overlay.addEventListener("mousedown", e -> {
+                if (e instanceof MouseEvent me) {
+                    me.consumeNative();
+                }
+                hideContainerDialog();
+            });
+        }
         Element dialog = document.getElementById("pr-container-dialog");
         if (dialog != null) dialog.addEventListener("mousedown", e -> e.stopPropagation());
         bindClick("pr-container-confirm", this::confirmContainerDialog);
@@ -2442,7 +2451,15 @@ final class PathRulesWindowController {
             if (action != null) action.run();
         });
         Element overlay = document.getElementById("pr-confirm-overlay");
-        if (overlay != null) overlay.addEventListener("mousedown", e -> hideConfirmDialog());
+        if (overlay != null) {
+            // 同上：先消费原生事件，再隐藏遮罩。
+            overlay.addEventListener("mousedown", e -> {
+                if (e instanceof MouseEvent me) {
+                    me.consumeNative();
+                }
+                hideConfirmDialog();
+            });
+        }
         Element dialog = document.getElementById("pr-confirm-dialog");
         if (dialog != null) dialog.addEventListener("mousedown", e -> e.stopPropagation());
     }

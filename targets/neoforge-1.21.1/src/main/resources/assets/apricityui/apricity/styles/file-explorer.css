@@ -1530,6 +1530,8 @@
 /* ---------- 悬停元数据提示（跟随鼠标，多行） ---------- */
 .fe-tooltip {
     position: absolute;
+    left: 0;
+    top: 0;
     z-index: 650;
     /* 同右键菜单：抬 2px 的 Z，避免被同文档里的物品图标盖住。 */
     transform: translateZ(2px);

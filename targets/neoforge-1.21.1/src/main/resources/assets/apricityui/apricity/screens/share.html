@@ -3,9 +3,17 @@
 <head>
     <meta charset="utf-8">
     <meta name="aui-viewport" content="mode=browser">
+    <meta name="aui-mouse-events" content="intercept">
     <link rel="stylesheet" data-theme-css="1" href="/apricityui/theme/t01-ore/t01-ore.css">
     <link rel="stylesheet" href="/styles/file-explorer.css">
     <link rel="stylesheet" href="/styles/share.css">
+    <style>
+        /* 本页是铺满整屏的 Overlay：页面根退出命中，只让窗口本体和模态遮罩消费原生输入，
+           窗口外的槽位才能继续收到点击。pointer-events 不继承，窗口保持 auto。 */
+        html {
+            pointer-events: none;
+        }
+    </style>
 </head>
 <body class="t01-ore-theme fe-ui sh-body" style="background-color:transparent;background-image:none;">
 

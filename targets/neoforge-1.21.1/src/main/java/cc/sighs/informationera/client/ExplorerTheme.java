@@ -47,6 +47,7 @@ final class ExplorerTheme {
             DiskSettingsWindowController.applyTheme();
             ShareWindowController.applyTheme();
             GeneratorPanelWindowController.applyTheme();
+            FileExplorerTrigger.invalidateTaskbarGeometry();
         });
         Element group = taskbar.getElementById("fe-taskbar-group");
         if (group != null) {

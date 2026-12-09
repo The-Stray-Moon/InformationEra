@@ -113,6 +113,12 @@ public final class FileExplorerController {
     private Element tooltip;
     /** 提示框当前是否可见。用来让 {@link #tickTooltip()} 只在需要时做校验。 */
     private boolean tooltipVisible;
+    /** 上一次写进提示框的 transform 取整位置；未变化时不再写样式。 */
+    private double tooltipLastLeft = Double.NaN;
+    private double tooltipLastTop = Double.NaN;
+    /** 提示框显示时量一次尺寸，移动时只做视口夹取，不再读布局。 */
+    private double tooltipWidth;
+    private double tooltipHeight;
     private Element dragGhost;
 
     final List<Tab> tabs = new ArrayList<>();
@@ -132,6 +138,7 @@ public final class FileExplorerController {
     private final Set<VirtualFileSystem.Entry> checkedSet = new HashSet<>();
     private int lastCheckedIndex = -1;
     private final List<VirtualFileSystem.Entry> renderedEntryList = new ArrayList<>();
+    private final RenderedEntryIndex renderedIndex = new RenderedEntryIndex();
     // 最上层那个「玩家名」目录默认展开，一进来就能看到里面的磁盘。
     private final Set<String> expandedSidebar = new HashSet<>(Set.of(DiskFolder.HOST_ID));
     // 「固定到快速访问」的状态存在客户端配置里（ExplorerPreferences），不放在窗口实例上——
@@ -997,17 +1004,17 @@ public final class FileExplorerController {
         }
     }
 
-    /** 去掉页面级 intercept meta 后，手动拦截窗口上的原生输入。 */
     /**
-     * 阻止原生鼠标事件穿透到游戏。
+     * 阻止窗口上的原生鼠标事件穿透到游戏。
      *
-     * <h2>为什么不用 {@code aui-mouse-events: intercept}</h2>
-     * 那个 meta 是**整页开关**：打开后凡是命中页面的输入都被消费。而资源管理器是铺满
-     * 整屏的 Overlay（{@code 100vw × 100vh}），于是整个屏幕的点击都不再传给底下的容器，
-     * 槽位就完全点不到了。
+     * <p>页面 meta 已开启 {@code aui-mouse-events: intercept}：AUI 命中页面元素后会消费
+     * 原生输入，从而先于 JEI 和原版 Screen 生效。资源管理器是铺满整屏的 Overlay，
+     * 所以页面把 {@code html} 根的 {@code pointer-events} 设为 {@code none}：AUI 的命中
+     * 测试逐个元素判断，窗口本体与模态遮罩保持 {@code auto}，窗口外的槽位不再命中页面，
+     * 点击仍能落到容器。
      *
-     * <p>所以这里改成**逐事件判断**：只有当事件确实落在窗口本体上时才消费，
-     * 落在窗口之外（铺满屏幕但透明的页面根）就放行给原版界面。
+     * <p>这里保留逐事件消费作为页面侧兜底：只有事件确实落在窗口本体上时才消费，
+     * 与 meta 的命中范围一致。
      *
      * <p>判定用 {@code e.target}——AUI 的事件派发已经按层级命中测试选好了目标元素，
      * 直接问「这个目标是不是窗口的一部分」比再做一次坐标换算更准。
@@ -1024,7 +1031,7 @@ public final class FileExplorerController {
                 if (!(me.target instanceof Element target)) {
                     return;
                 }
-                // 输入框需要原生鼠标事件来定位光标，不拦截。
+                // 输入框的焦点与光标由 AUI 自身处理，这里不重复消费。
                 if (target.closest("input") != null) {
                     return;
                 }
@@ -2418,6 +2425,7 @@ public final class FileExplorerController {
         selected.clear();
         checkedSet.clear();
         renderedEntryList.clear();
+        renderedIndex.clear();
         ExplorerSession.refreshClipboard(this.fs);
         afterMutation();
         selectExactSearchHit();
@@ -3423,7 +3431,7 @@ public final class FileExplorerController {
     }
 
     private int indexOfEntry(VirtualFileSystem.Entry entry) {
-        return renderedEntryList.indexOf(entry);
+        return renderedIndex.indexOf(entry);
     }
 
     private void moveSelection(int delta, boolean extend) {
@@ -4522,6 +4530,7 @@ public final class FileExplorerController {
         renderedGroups = data.groups();
         renderedEntryList.clear();
         renderedEntryList.addAll(entries);
+        renderedIndex.rebuild(renderedEntryList);
         filterPanel.invalidateCandidates();
         lastClickedIndex = -1;
 
@@ -4648,7 +4657,7 @@ public final class FileExplorerController {
                 sb.append(groupHeaderDiv(row.section(), collapsedGroups.contains(row.section().key())));
             } else {
                 VirtualFileSystem.Entry entry = row.entry();
-                int i = renderedEntryList.indexOf(entry);
+                int i = renderedIndex.indexOf(entry);
                 if (details) {
                     sb.append("<div class=\"fe-item fe-vrow\" data-id=\"e").append(i).append("\"")
                       .append(" data-folder=\"").append(entry.folder ? "1" : "0").append("\"")
@@ -5150,7 +5159,7 @@ public final class FileExplorerController {
     }
 
     private void renderTableRow(StringBuilder sb, VirtualFileSystem.Entry entry) {
-        int index = renderedEntryList.indexOf(entry);
+        int index = renderedIndex.indexOf(entry);
         if (index < 0) {
             return;
         }
@@ -6552,7 +6561,7 @@ public final class FileExplorerController {
 
     /** 图标视图单条目片段（供普通渲染与虚拟滚动复用）。 */
     private String gridItemHtml(VirtualFileSystem.Entry entry) {
-        int index = renderedEntryList.indexOf(entry);
+        int index = renderedIndex.indexOf(entry);
         StringBuilder sb = new StringBuilder();
         sb.append("<div class=\"fe-item ").append("slots".equals(viewMode) ? "slot" : "fe-grid-item")
           .append("\" data-id=\"e").append(index).append("\"")
@@ -6571,7 +6580,7 @@ public final class FileExplorerController {
 
     /** 平铺视图单条目片段（供普通渲染与虚拟滚动复用）。 */
     private String tileItemHtml(VirtualFileSystem.Entry entry) {
-        int index = renderedEntryList.indexOf(entry);
+        int index = renderedIndex.indexOf(entry);
         StringBuilder sb = new StringBuilder();
         sb.append("<div class=\"fe-item fe-tile-item\" data-id=\"e").append(index).append("\"")
           .append(" data-folder=\"").append(entry.folder ? "1" : "0").append("\"")
@@ -6605,7 +6614,7 @@ public final class FileExplorerController {
     private String buildList(List<VirtualFileSystem.Entry> entries) {
         StringBuilder sb = new StringBuilder();
         appendEntriesWithGroups(sb, "fe-list", entries, entry -> {
-            int index = renderedEntryList.indexOf(entry);
+            int index = renderedIndex.indexOf(entry);
             sb.append("<div class=\"fe-item fe-list-item\" data-id=\"e").append(index).append("\"")
               .append(" data-folder=\"").append(entry.folder ? "1" : "0").append("\"")
               .append(folderPathAttr(entry)).append(">");
@@ -6934,18 +6943,64 @@ public final class FileExplorerController {
             }
         }
         ExplorerItemTooltip.hide(document);
-        tooltip.setTextContent(location == null ? metadataText(entry) : metadataText(entry) + '\n' + location);
-        moveTooltip(x, y);
+        String text = location == null ? metadataText(entry) : metadataText(entry) + '\n' + location;
+        if (!text.equals(tooltip.getTextContent())) {
+            tooltip.setTextContent(text);
+        }
         tooltip.setInlineStyleProperty("display", "block");
         tooltipVisible = true;
+        measureTooltip();
+        moveTooltip(x, y);
     }
 
+    /**
+     * 提示框跟随鼠标。
+     *
+     * <p>位置只写 {@code transform: translate(...)}：AUI 对 left/top 变化会走完整布局提交，
+     * transform 只走轻量的变换提交。隐藏时完全不写位置，避免鼠标划过物品行（用原版提示框）
+     * 仍然让 800 行的表格每帧重排。
+     */
     private void moveTooltip(double x, double y) {
+        if (!tooltipVisible || tooltip == null) {
+            return;
+        }
+        positionTooltip(x + 14, y + 18);
+    }
+
+    /** 显示时量一次尺寸，之后只按缓存尺寸夹取视口，避免每次移动都读布局。 */
+    private void measureTooltip() {
+        Element.DOMRect rect = tooltip.getBoundingClientRect();
+        if (rect == null) {
+            tooltipWidth = 0;
+            tooltipHeight = 0;
+        } else {
+            tooltipWidth = Math.max(0, rect.width);
+            tooltipHeight = Math.max(0, rect.height);
+        }
+    }
+
+    private void positionTooltip(double left, double top) {
         if (tooltip == null) {
             return;
         }
-        tooltip.setInlineStyleProperty("left", px(x + 14));
-        tooltip.setInlineStyleProperty("top", px(y + 18));
+        Size viewport = document == null ? null : document.getViewportSize();
+        if (viewport != null && viewport.width() > 0 && viewport.height() > 0) {
+            if (tooltipWidth > 0) {
+                left = Math.min(left, viewport.width() - tooltipWidth - 4);
+            }
+            if (tooltipHeight > 0) {
+                top = Math.min(top, viewport.height() - tooltipHeight - 4);
+            }
+        }
+        double roundedLeft = Math.max(4, Math.round(left));
+        double roundedTop = Math.max(4, Math.round(top));
+        if (roundedLeft == tooltipLastLeft && roundedTop == tooltipLastTop) {
+            return;
+        }
+        tooltipLastLeft = roundedLeft;
+        tooltipLastTop = roundedTop;
+        tooltip.setInlineStyleProperty("transform",
+                "translateZ(2px) translate(" + px(roundedLeft) + ", " + px(roundedTop) + ")");
     }
 
     private String metadataText(VirtualFileSystem.Entry entry) {
@@ -6994,7 +7049,9 @@ public final class FileExplorerController {
     /** 只收起窗口内的文本提示；物品的原版提示框由 {@link #hideTooltip()} 一并收起。 */
     private void hideDomTooltip() {
         tooltipVisible = false;
-        if (tooltip != null) {
+        tooltipLastLeft = Double.NaN;
+        tooltipLastTop = Double.NaN;
+        if (tooltip != null && !"none".equals(tooltip.getInlineStylePropertyValue("display"))) {
             tooltip.setInlineStyleProperty("display", "none");
         }
     }
@@ -7094,11 +7151,15 @@ public final class FileExplorerController {
             return;
         }
         ExplorerItemTooltip.hide(document);
-        tooltip.setTextContent(text);
+        if (!text.equals(tooltip.getTextContent())) {
+            tooltip.setTextContent(text);
+        }
         Element.DOMRect rect = button.getBoundingClientRect();
-        tooltip.setInlineStyleProperty("left", px(rect.left));
-        tooltip.setInlineStyleProperty("top", px(rect.bottom + 6));
         tooltip.setInlineStyleProperty("display", "block");
+        measureTooltip();
+        if (rect != null) {
+            positionTooltip(rect.left, rect.bottom + 6);
+        }
     }
 
     // ---------- 状态栏 / 按钮 ----------
@@ -7370,12 +7431,7 @@ public final class FileExplorerController {
 
     /** 按节点 id 找到当前渲染列表里的条目。 */
     private VirtualFileSystem.Entry entryById(String nodeId) {
-        for (VirtualFileSystem.Entry entry : renderedEntryList) {
-            if (entry.id.equals(nodeId)) {
-                return entry;
-            }
-        }
-        return null;
+        return renderedIndex.entryById(nodeId);
     }
 
     private static String escapeAttr(String value) {
