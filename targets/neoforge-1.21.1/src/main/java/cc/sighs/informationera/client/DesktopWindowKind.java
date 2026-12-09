@@ -48,9 +48,18 @@ enum DesktopWindowKind {
         return id;
     }
 
-    /** 任务栏应用分组键；一个应用只有一个按钮和一个预览列表。 */
+    /**
+     * 任务栏应用分组键；一个应用只有一个按钮和一个预览列表。
+     *
+     * <p>共享窗口没有独立的任务栏按钮：它并入资源管理器分组，从资源管理器的
+     * “共享…”入口打开，最小化/恢复/预览都由资源管理器按钮统一驱动。
+     */
+    DesktopWindowKind taskbarApp() {
+        return this == SHARE ? EXPLORER : this;
+    }
+
     String appId() {
-        return id;
+        return taskbarApp().id;
     }
 
     String titleKey() {

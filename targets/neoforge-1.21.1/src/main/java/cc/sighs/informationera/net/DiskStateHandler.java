@@ -40,11 +40,13 @@ public final class DiskStateHandler {
         // 网络回调不保证在客户端线程上，碰 UI 前先切回客户端线程。
         Minecraft.getInstance().execute(() -> {
             device = DeviceSlots.decode(packet.device(), DiskClient.registryProvider());
-            if (!device.locatorAnchor().is(ModItems.LOCATOR_ANCHOR.get())) {
-                // 锚已卸下：共享编辑器与发生器面板不能继续展示旧能力。
+            boolean anchorInstalled = device.locatorAnchor().is(ModItems.LOCATOR_ANCHOR.get());
+            if (!anchorInstalled) {
+                // 锚已卸下：发生器面板不能继续展示旧能力。共享窗口保留，改为显示安装前置，
+                // 让玩家在窗口内直接看到缺什么，而不是只在服务端请求后收到报错。
                 cc.sighs.informationera.client.GeneratorPanelClient.close();
-                ShareWindowController.close();
             }
+            ShareWindowController.onLocatorAnchorChanged(anchorInstalled);
             // 空白芯片插入后的初始化提示必须独立于规则窗口：先按当前状态包决定是否弹出，
             // 再让规则窗口接收同一份快照（避免重复弹窗）。
             PathRuleChipInitPrompt.onServerState(packet.chipId(), packet.chipInitialized(), packet.ok(),

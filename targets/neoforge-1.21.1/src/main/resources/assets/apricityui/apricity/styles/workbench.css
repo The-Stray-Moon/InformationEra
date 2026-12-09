@@ -1,7 +1,9 @@
 /* 内建工作台：单栏 t01-ore 窗口（176×236 GUI px）。
    窗口位置由 Java 写入；卡片的边框/文字/控件在这里排布，卡片底色由 GuiGraphics 画在
    原生槽位物品之后，槽框只在物品外围画 1px 边，不遮挡图标。 */
+/* 工作台是纯操作界面：标题栏、按钮、列表、状态文字都不参与文本选择。 */
 .wb-body {
+    user-select: none;
     margin: 0;
     overflow: hidden;
     font-size: 8px;

@@ -45,7 +45,8 @@ Taskbar apps:
 - Path Rules: opens only after a rule chip is installed. The taskbar entry is visible when a rule chip or disk is available; use it to edit automatic-sorting rules. Multiple windows are supported. Clicking it without a chip asks you to install one first.
 - User Guide: visible while you are in a world; this is the guide app.
 - Settings: visible while you are in a world. Use it to adjust client preferences and the desktop appearance.
-- Disk Settings and Sharing: normally opened from a disk or folder context menu in File Explorer. After a window has been opened, the taskbar displays its corresponding group.
+- Disk Settings: normally opened from a disk context menu in File Explorer. After a window has been opened, the taskbar displays it as its own group.
+- Sharing: opened from a disk or folder context menu in File Explorer via Share…. Sharing has no taskbar button of its own; its window (including when minimized) belongs to the File Explorer button, and the badge shows the combined count of File Explorer and sharing windows.
 
 Windows support title-bar dragging, minimizing, maximizing, and resizing from their edges. Their positions and sizes are saved in the client configuration. All desktop windows close when you leave the world.
 
@@ -59,7 +60,7 @@ All of the following are shaped crafting-table recipes. Each line represents one
 
 ### Quantum Self-Trapping Memory Card
 
-Purpose: provides a personal disk and binds it to the disk identity stored on the card. The memory card no longer limits the disk's item quantity; it only determines which disk you access. A card has a maximum stack size of 1. Right-click while holding it to cycle through its appearance colors; this does not change its disk identity or contents.
+Purpose: provides a personal disk and binds it to the disk identity stored on the card. Insert it from the Start Menu card slot; the first insert creates its own disk. The memory card no longer limits the disk's item quantity; it only determines which disk you access. A card has a maximum stack size of 1. Right-click while holding it to cycle through its appearance colors; this does not change its disk identity or contents.
 
 ```text
 I I
@@ -73,7 +74,7 @@ I I
 
 ### Orbital Quantization Chip
 
-Purpose: edits and stores path rules. A chip has a maximum stack size of 1. Right-click to cycle through its appearance colors.
+Purpose: edits and stores path rules. The chip itself never sorts items; rules must be saved to a disk and Auto Sort enabled there. A chip has a maximum stack size of 1. Right-click to cycle through its appearance colors.
 
 ```text
 RPR
@@ -116,7 +117,7 @@ RER
 
 ### Quantum Coherence Generator
 
-Purpose: place it above a supported storage-network anchor to expose that network's inventory as a disk and optionally force-load related chunks.
+Purpose: place it above a supported storage-network anchor to expose that network's inventory as a disk and optionally force-load related chunks. Accessing its network disks requires a Locator Anchor; crafting consumes a Reactor and an Anchor, so keep a Reactor for personal-disk access.
 
 ```text
 OQO
@@ -153,6 +154,8 @@ The “Allow items with 0 stock” option in Disk Settings controls whether zero
 
 On a vanilla container screen such as your inventory or a chest, press `Alt + left-click` on a real item slot. The items go directly into a disk without passing through the mouse cursor.
 
+You can also hold the left button on a real slot and drag onto a folder row, an address breadcrumb, or empty space in the File Explorer content area, then release to deposit into that folder. Releasing on a file row does not deposit.
+
 The destination is determined in this order:
 
 1. A destination explicitly specified by the current operation.
@@ -167,7 +170,7 @@ Pick items up onto the cursor using the normal vanilla controls, then click a de
 
 ### Withdraw into your inventory
 
-Press `Alt + left-click` on an item file in File Explorer. If your inventory does not have enough room, only part of the stack is withdrawn; the remainder stays in the disk inventory.
+Press `Alt + left-click` on an item file in File Explorer. If your inventory does not have enough room, only part of the stack is withdrawn; the remainder stays in the disk inventory. You can also drag an item file directly onto an inventory slot.
 
 ### Withdraw into a specific slot
 
@@ -348,6 +351,8 @@ Supplying ingredients from a personal memory-card disk requires a Quantum Collap
 ## 13 Shared Disks and Access Permissions
 
 Sharing requires a Quantum Entanglement Locator Anchor. It does not copy inventory; instead, it gives other players a controlled view of the same real disk.
+
+Open the sharing window from the Share… item in the File Explorer context menu for a disk or folder. The left side lists shares available to you; the right side edits access rules for the current folder. Rules are edited in a local draft and submitted together by Apply or OK, while the effective-access preview is evaluated locally from inherited rules and the draft. The sharing window shares the File Explorer taskbar button; minimizing, restoring, and closing are handled by the File Explorer group.
 
 ### Share subjects and permissions
 

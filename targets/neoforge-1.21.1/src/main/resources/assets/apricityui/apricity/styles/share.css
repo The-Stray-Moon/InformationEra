@@ -1,3 +1,7 @@
+/* 共享窗口：左「共享给我」、右访问规则编辑器。
+ * 皮肤全部来自 AUI t01-ore 主题（panel/list-group/table/modal/toolbar 等），
+ * 这里只保留窗口几何、滚动、列宽和文本截断；颜色一律走主题 token，换主题时自动跟随。 */
+
 .sh-body {
     margin: 0;
     width: 100vw;
@@ -14,452 +18,479 @@
     flex-direction: column;
     min-width: 640px;
     min-height: 420px;
-    border-radius: 10px;
     overflow: hidden;
     pointer-events: auto;
-    background: #f7f8fa;
-    border: 1px solid rgba(0, 0, 0, 0.22);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
-}
-
-.sh-titlebar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    flex: 0 0 40px;
-    padding: 0 8px 0 10px;
-    cursor: move;
 }
 
 .sh-titleblock {
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    min-width: 0;
-    flex: 1;
+    justify-content: center;
+    gap: 1px;
+    padding: 0 6px;
 }
 
 .sh-title {
-    font-size: 13px;
-    font-weight: 600;
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .sh-subtitle {
-    font-size: 11px;
-    opacity: 0.66;
+    color: var(--ink-muted);
+    font-size: var(--font-sm);
+    line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .sh-content {
-    flex: 1;
-    display: flex;
+    flex: 1 1 auto;
     min-height: 0;
-    gap: 1px;
-    background: rgba(0, 0, 0, 0.08);
+    display: flex;
+    gap: 8px;
+    padding: 8px;
+    overflow: hidden;
+    background: var(--canvas);
+}
+
+/* ---------- 左右面板 ---------- */
+
+.sh-left,
+.sh-right {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .sh-left {
-    width: 280px;
-    flex: 0 0 280px;
-    background: #fbfcfd;
-    overflow-y: auto;
-    padding: 10px;
+    flex: 0 0 292px;
+    width: 292px;
 }
 
 .sh-right {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
-    background: #ffffff;
-    overflow-y: auto;
-    padding: 12px 14px;
 }
 
-.sh-section-title {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    opacity: 0.56;
-    margin: 8px 2px;
-}
-
-.sh-group {
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    border-radius: 7px;
-    margin-bottom: 8px;
-    overflow: hidden;
-    background: #fff;
-}
-
-.sh-group-head {
-    padding: 6px 8px;
-    font-size: 12px;
-    font-weight: 600;
-    background: rgba(0, 0, 0, 0.035);
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.sh-share-item {
+.sh-left > .panel-header,
+.sh-right > .panel-header {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 7px 8px;
-    border-top: 1px solid rgba(0, 0, 0, 0.06);
+    min-width: 0;
+}
+
+.sh-panel-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sh-left-body,
+.sh-right-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+.sh-left-body {
+    padding: 12px;
+}
+
+.sh-right-body {
+    padding: 12px 14px 16px;
+}
+
+/* ---------- 左侧：共享给我 ---------- */
+
+.sh-prereq {
+    margin: 0 0 10px;
+}
+
+.sh-empty {
+    padding: 18px 12px;
+}
+
+.sh-empty-text {
+    margin: 0;
+}
+
+.sh-share-group {
+    margin-bottom: 12px;
+}
+
+.sh-share-group:last-child {
+    margin-bottom: 0;
+}
+
+.sh-share-group .divider-label {
+    margin: 6px 0;
+}
+
+.sh-group-name {
+    min-width: 0;
+    max-width: 62%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sh-share-list {
+    margin: 0;
+}
+
+.sh-share-list .sh-share-item {
+    gap: 8px;
     cursor: pointer;
 }
 
-.sh-share-item:hover {
-    background: rgba(50, 110, 220, 0.08);
+.sh-share-item[tabindex]:focus-visible,
+.sh-subject-cell[tabindex]:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
 }
 
 .sh-share-name {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
-    font-size: 12px;
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.sh-access {
-    font-size: 10px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: rgba(50, 110, 220, 0.12);
-    white-space: nowrap;
+.sh-share-item .badge,
+.sh-right-body .badge {
+    flex: 0 0 auto;
 }
 
 .sh-offline {
-    opacity: 0.5;
+    color: var(--ink-muted);
 }
+
+/* ---------- 右侧：规则编辑器 ---------- */
 
 .sh-editor-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 4px;
+    justify-content: flex-start;
 }
 
-.sh-editor-title {
-    font-size: 16px;
-    font-weight: 650;
+.sh-right-body .sh-path {
+    height: auto;
+    min-height: 30px;
+    margin: 0 0 10px;
+    padding: 0 0 6px;
+    border-bottom: 2px solid var(--edge);
+}
+
+.sh-path span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.sh-badge {
-    font-size: 10px;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.07);
-    white-space: nowrap;
-}
-
-.sh-badge.owner {
-    background: rgba(35, 140, 80, 0.14);
-}
-
-.sh-path {
-    font-size: 11px;
-    opacity: 0.6;
-    margin-bottom: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .sh-note {
-    font-size: 11px;
-    opacity: 0.66;
-    line-height: 1.45;
-    margin: 6px 0 10px;
+    margin: 0 0 10px;
 }
 
-.sh-table-head {
-    display: flex;
-    gap: 6px;
-    padding: 0 4px 4px;
-    font-size: 11px;
-    opacity: 0.6;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+.sh-inherited-title {
+    margin: 12px 0 6px;
 }
 
-.sh-col-subject {
-    flex: 1;
+.sh-inherited-list {
+    margin-bottom: 12px;
+}
+
+.sh-inherited-list .list-group-item {
+    min-height: 34px;
+    padding: 6px 10px;
+    gap: 8px;
+}
+
+.sh-inherited-list .list-group-item > span:first-child {
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---------- 规则表 ---------- */
+
+.sh-rule-table {
+    margin: 8px 0 12px;
+}
+
+.sh-rule-table .table {
+    min-width: 420px;
+}
+
+.sh-rule-table th,
+.sh-rule-table td {
+    vertical-align: middle;
 }
 
 .sh-col-level {
-    width: 116px;
-    flex: 0 0 116px;
+    width: 150px;
 }
 
 .sh-col-actions {
-    width: 96px;
-    flex: 0 0 96px;
-    text-align: right;
+    width: 112px;
 }
 
-.sh-rule-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 4px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
-}
-
-.sh-rule-row:hover {
-    background: rgba(50, 110, 220, 0.04);
+.sh-col-level .guide-help-link {
+    margin-left: 4px;
 }
 
 .sh-subject-cell {
-    flex: 1;
     min-width: 0;
+    cursor: pointer;
+}
+
+.sh-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
     align-items: center;
-    cursor: pointer;
-    min-height: 24px;
+    gap: 4px;
+    min-width: 0;
 }
 
 .sh-chip {
-    font-size: 11px;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: rgba(50, 110, 220, 0.12);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.sh-chip.all {
-    background: rgba(40, 150, 90, 0.14);
-}
-
-.sh-chip.inherited {
-    background: rgba(0, 0, 0, 0.07);
-}
-
-.sh-level {
-    width: 116px;
-    flex: 0 0 116px;
+.sh-cell-actions {
+    text-align: right;
 }
 
 .sh-actions {
-    width: 96px;
-    flex: 0 0 96px;
     display: flex;
-    gap: 2px;
+    align-items: center;
     justify-content: flex-end;
+    gap: 4px;
 }
 
 .sh-mini-btn {
-    width: 24px;
-    height: 24px;
-    border: 1px solid rgba(0, 0, 0, 0.14);
-    border-radius: 5px;
-    background: #fff;
-    cursor: pointer;
-    font-size: 12px;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    font-size: 14px;
     line-height: 1;
 }
 
-.sh-mini-btn:hover {
-    background: rgba(0, 0, 0, 0.05);
+.sh-actions .sh-mini-btn {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    font-size: 14px;
+    line-height: 1;
 }
 
-.sh-inherited-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px;
-    font-size: 11px;
-    opacity: 0.72;
+.sh-cell-level .sh-level {
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 8px;
+    font-size: var(--font-sm);
 }
 
-.sh-inherited-title {
-    font-size: 11px;
-    font-weight: 650;
-    opacity: 0.6;
-    margin: 14px 0 2px;
+.sh-right-body .sh-add {
+    align-self: flex-start;
+    margin: 0 0 12px;
 }
 
-.sh-add {
-    margin-top: 10px;
-}
+/* ---------- 访问预览 ---------- */
 
 .sh-preview {
-    margin-top: 14px;
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    border-radius: 8px;
-    padding: 9px 10px;
-    background: #fbfcfd;
+    margin-top: 12px;
 }
 
-.sh-preview-head {
+.sh-preview .card-header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    font-size: 11px;
-    font-weight: 650;
-    margin-bottom: 6px;
 }
 
-.sh-preview-result {
-    font-size: 12px;
+.sh-preview .card-body {
+    padding: 12px 16px;
 }
 
-.sh-empty {
-    padding: 30px 18px;
-    text-align: center;
-    font-size: 12px;
-    opacity: 0.58;
-    line-height: 1.6;
+.sh-preview-viewer {
+    margin-bottom: 10px;
 }
 
-.sh-footer {
-    flex: 0 0 44px;
-    display: flex;
+.sh-preview .kv-row {
     align-items: center;
-    gap: 6px;
-    padding: 0 10px;
-    border-top: 1px solid rgba(0, 0, 0, 0.1);
-    background: #f2f4f7;
 }
 
-.sh-footer-spacer {
-    flex: 1;
+/* ---------- 底部工具条 ---------- */
+
+.sh-window .sh-footer {
+    flex: 0 0 auto;
+    gap: 8px;
+    padding: 4px 8px;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
 }
 
 .sh-status {
-    font-size: 11px;
-    opacity: 0.7;
-    white-space: nowrap;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 46%;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 50%;
+    white-space: nowrap;
+    font-size: var(--font-sm);
+    color: var(--ink-muted);
 }
 
 .sh-status.is-error {
-    color: #b3261e;
-    opacity: 1;
+    color: var(--danger);
 }
 
 .sh-status.is-ok {
-    color: #1a6b3c;
-    opacity: 1;
+    color: var(--success);
 }
 
-.sh-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.36);
+/* ---------- 模态：主语选择 / 确认 ---------- */
+
+.sh-modal-backdrop {
     pointer-events: auto;
 }
 
-.sh-dialog {
-    position: fixed;
-    left: 50%;
-    top: 50%;
-    width: 460px;
-    max-height: 70vh;
-    transform: translate(-50%, -50%);
-    background: #fff;
-    border-radius: 9px;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+.sh-subject-modal,
+.sh-confirm-modal {
     display: flex;
     flex-direction: column;
-    pointer-events: auto;
+    min-height: 0;
+}
+
+/* 主题的 .modal 没有高度约束；AUI 下百分比 max-height 与 calc(100vh ...) 都不会
+ * 把 flex 子项压进视口。直接用 vh 限高，主体才能滚动、底部按钮始终可见。 */
+.sh-modal-backdrop .sh-subject-modal,
+.sh-modal-backdrop .sh-confirm-modal {
+    max-height: 88vh;
+}
+
+.sh-modal-backdrop .sh-subject-modal {
+    width: min(620px, 100%);
+}
+
+.sh-modal-backdrop .sh-confirm-modal {
+    width: min(440px, 100%);
+}
+
+.sh-modal-backdrop .modal-header,
+.sh-modal-backdrop .modal-footer {
+    flex: 0 0 auto;
+}
+
+.sh-modal-backdrop .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+.sh-modal-title {
+    min-width: 0;
     overflow: hidden;
-}
-
-.sh-dialog-title {
-    padding: 10px 12px;
-    font-size: 13px;
-    font-weight: 650;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-}
-
-.sh-subject-search {
-    padding: 8px 10px 0;
-}
-
-.sh-subject-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 4px 10px 10px;
-}
-
-.sh-subject-group {
-    margin-top: 8px;
-}
-
-.sh-subject-head {
-    font-size: 11px;
-    font-weight: 650;
-    opacity: 0.6;
-    margin-bottom: 4px;
-}
-
-.sh-subject-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-}
-
-.sh-option {
-    font-size: 11px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    border: 1px solid rgba(0, 0, 0, 0.14);
-    background: #fff;
-    cursor: pointer;
-}
-
-.sh-option.selected {
-    background: rgba(50, 110, 220, 0.16);
-    border-color: rgba(50, 110, 220, 0.4);
-}
-
-.sh-option small {
-    opacity: 0.55;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .sh-dialog-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
-    border-top: 1px solid rgba(0, 0, 0, 0.08);
-    background: #f7f8fa;
+    gap: 8px;
+}
+
+.sh-subject-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sh-subject-search {
+    margin: 0 0 4px;
+}
+
+.sh-subject-search .form-input-2 {
+    min-width: 0;
+}
+
+.sh-subject-body .divider-label {
+    margin: 8px 0 4px;
+}
+
+.sh-subject-list {
+    gap: 6px 10px;
+}
+
+.sh-option {
+    min-height: 32px;
+    max-width: 100%;
+    padding: 4px 8px;
+    border: 2px solid transparent;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+.sh-option:hover {
+    background: var(--surface);
+}
+
+.sh-option[aria-pressed="true"] {
+    border-color: var(--edge-light);
+    background: var(--surface-deep);
+}
+
+.sh-option:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
+
+.sh-option .checkbox {
+    flex: 0 0 20px;
+}
+
+.sh-option-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sh-option .tag {
+    flex: 0 0 auto;
 }
 
 .sh-confirm-message {
-    padding: 14px 14px 6px;
-    font-size: 12px;
-    line-height: 1.5;
+    margin: 0;
+    color: var(--ink);
     white-space: pre-wrap;
-}
-
-.sh-col-level {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-}
-
-.sh-level-help {
-    padding: 0 2px;
-    font-size: 10px;
-    line-height: 1.2;
 }

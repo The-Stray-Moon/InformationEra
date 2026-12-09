@@ -49,10 +49,10 @@
 
     <div class="sh-content" id="sh-content"></div>
 
-    <div class="sh-footer" id="sh-footer">
+    <div class="toolbar sh-footer" id="sh-footer">
         <span class="sh-status" id="sh-status" role="status" aria-live="polite"></span>
-        <span class="sh-footer-spacer"></span>
-        <button class="button button-normal button-small" id="sh-stop" type="button"></button>
+        <span class="toolbar-spacer"></span>
+        <button class="button button-danger button-small" id="sh-stop" type="button"></button>
         <button class="button button-normal button-small" id="sh-apply" type="button"></button>
         <button class="button button-normal button-small" id="sh-cancel" type="button"></button>
         <button class="button button-primary button-small" id="sh-ok" type="button"></button>
@@ -68,39 +68,47 @@
     <div class="fe-resize fe-resize-sw" data-resize="sw"></div>
 </div>
 
-<div class="sh-overlay" id="sh-subject-overlay" style="display:none;"></div>
-<div class="sh-dialog" id="sh-subject-dialog" style="display:none;">
-    <div class="sh-dialog-title" id="sh-subject-title"></div>
-    <div class="sh-subject-search">
-        <input class="form-input-2" id="sh-subject-search" type="text" placeholder="">
-    </div>
-    <div class="sh-subject-body">
-        <div class="sh-subject-group">
-            <div class="sh-subject-head" id="sh-subject-players-label"></div>
-            <div class="sh-subject-list" id="sh-subject-players"></div>
+<div class="modal-backdrop sh-modal-backdrop" id="sh-subject-overlay">
+    <label class="modal-dismiss" id="sh-subject-dismiss"></label>
+    <section class="modal sh-subject-modal" id="sh-subject-dialog" role="dialog" aria-modal="true"
+             aria-labelledby="sh-subject-title">
+        <header class="modal-header">
+            <span class="sh-modal-title" id="sh-subject-title"></span>
+        </header>
+        <div class="modal-body sh-subject-body">
+            <div class="form-group sh-subject-search">
+                <input class="form-input-2" id="sh-subject-search" type="text" placeholder="">
+            </div>
+            <div class="divider-label" id="sh-subject-players-label"></div>
+            <div class="choice-list sh-subject-list" id="sh-subject-players"></div>
+            <div class="divider-label" id="sh-subject-teams-label"></div>
+            <div class="choice-list sh-subject-list" id="sh-subject-teams"></div>
         </div>
-        <div class="sh-subject-group">
-            <div class="sh-subject-head" id="sh-subject-teams-label"></div>
-            <div class="sh-subject-list" id="sh-subject-teams"></div>
-        </div>
-    </div>
-    <div class="sh-dialog-actions">
-        <button class="button button-normal button-small" id="sh-subject-all" type="button"></button>
-        <span class="sh-footer-spacer"></span>
-        <button class="button button-normal button-small" id="sh-subject-cancel" type="button"></button>
-        <button class="button button-primary button-small" id="sh-subject-ok" type="button"></button>
-    </div>
+        <footer class="modal-footer sh-dialog-actions">
+            <button class="button button-tertiary button-small" id="sh-subject-all" type="button"></button>
+            <span class="toolbar-spacer"></span>
+            <button class="button button-normal button-small" id="sh-subject-cancel" type="button"></button>
+            <button class="button button-primary button-small" id="sh-subject-ok" type="button"></button>
+        </footer>
+    </section>
 </div>
 
-<div class="sh-overlay" id="sh-confirm-overlay" style="display:none;"></div>
-<div class="sh-dialog sh-confirm" id="sh-confirm-dialog" style="display:none;">
-    <div class="sh-dialog-title" id="sh-confirm-title"></div>
-    <div class="sh-confirm-message" id="sh-confirm-message"></div>
-    <div class="sh-dialog-actions">
-        <span class="sh-footer-spacer"></span>
-        <button class="button button-normal button-small" id="sh-confirm-cancel" type="button"></button>
-        <button class="button button-primary button-small" id="sh-confirm-ok" type="button"></button>
-    </div>
+<div class="modal-backdrop sh-modal-backdrop" id="sh-confirm-overlay">
+    <label class="modal-dismiss" id="sh-confirm-dismiss"></label>
+    <section class="modal sh-confirm-modal" id="sh-confirm-dialog" role="dialog" aria-modal="true"
+             aria-labelledby="sh-confirm-title">
+        <header class="modal-header">
+            <span class="sh-modal-title" id="sh-confirm-title"></span>
+        </header>
+        <div class="modal-body">
+            <p class="sh-confirm-message" id="sh-confirm-message"></p>
+        </div>
+        <footer class="modal-footer sh-dialog-actions">
+            <span class="toolbar-spacer"></span>
+            <button class="button button-normal button-small" id="sh-confirm-cancel" type="button"></button>
+            <button class="button button-primary button-small" id="sh-confirm-ok" type="button"></button>
+        </footer>
+    </section>
 </div>
 
 </body>

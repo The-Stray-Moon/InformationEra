@@ -156,7 +156,29 @@ public final class ExplorerItemTooltip {
         if (mouse == null) {
             return;
         }
-        drawStackTooltip(graphics, mc, stack, location, mouse);
+        drawStackTooltip(graphics, mc, stack, location, mouse, true);
+    }
+
+    /**
+     * 构造资源管理器物品提示的完整行：原版物品行、取出操作行、位置行。
+     *
+     * <p>绘制与运行时检查共用这一份结果，避免提示文案和实际绘制路径各写一套。
+     */
+    public static List<Component> tooltipLines(Minecraft mc, ItemStack itemStack,
+                                               String tooltipLocation, boolean withdrawHint) {
+        List<Component> lines = new ArrayList<>(Screen.getTooltipFromItem(mc, itemStack));
+        if (lines.isEmpty()) {
+            return lines;
+        }
+        if (withdrawHint) {
+            // 操作说明放在最前面，位置行保持在最后。
+            lines.add(0, Component.translatable("informationera.tooltip.alt_withdraw")
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        if (tooltipLocation != null) {
+            lines.add(Component.literal(tooltipLocation).withStyle(ChatFormatting.GRAY));
+        }
+        return lines;
     }
 
     /**
@@ -168,6 +190,15 @@ public final class ExplorerItemTooltip {
      */
     static void drawStackTooltip(GuiGraphics graphics, Minecraft mc, ItemStack itemStack,
                                  String tooltipLocation, Position mouse) {
+        drawStackTooltip(graphics, mc, itemStack, tooltipLocation, mouse, false);
+    }
+
+    /**
+     * @param withdrawHint 是否追加资源管理器物品文件的取出操作行。开始菜单等其它界面复用
+     *                     同一个绘制入口，但那里没有可取出到物品栏的磁盘文件，不能显示。
+     */
+    static void drawStackTooltip(GuiGraphics graphics, Minecraft mc, ItemStack itemStack,
+                                 String tooltipLocation, Position mouse, boolean withdrawHint) {
         if (graphics == null || mc == null || itemStack == null || itemStack.isEmpty() || mouse == null) {
             return;
         }
@@ -179,12 +210,9 @@ public final class ExplorerItemTooltip {
         // +400 更深。把整块提示再抬到一个足够高的 Z，保证它画在窗口和物品图标之上。
         graphics.pose().translate(0.0F, 0.0F, TOOLTIP_Z);
         try {
-            List<Component> lines = new ArrayList<>(Screen.getTooltipFromItem(mc, itemStack));
+            List<Component> lines = tooltipLines(mc, itemStack, tooltipLocation, withdrawHint);
             if (lines.isEmpty()) {
                 return;
-            }
-            if (tooltipLocation != null) {
-                lines.add(Component.literal(tooltipLocation).withStyle(ChatFormatting.GRAY));
             }
             graphics.renderTooltip(mc.font, lines, itemStack.getTooltipImage(), itemStack,
                     (int) mouse.x, (int) mouse.y);

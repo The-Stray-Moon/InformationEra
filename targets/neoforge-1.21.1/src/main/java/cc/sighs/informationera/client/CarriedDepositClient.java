@@ -8,12 +8,12 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * 原版 pickup 到 carried 后，单击资源管理器文件夹直接入库。
+ * 原版 pickup 到 carried 后，单击或拖到资源管理器文件夹直接入库。
  *
- * <p>只在真正的容器界面（桌面可见）里生效。点击目标必须是资源管理器里真实的文件夹行、
+ * <p>只在真正的容器界面（桌面可见）里生效。落点必须是资源管理器里真实的文件夹行、
  * 面包屑文件夹或内容区空白；工具栏、标签页、文件行、弹窗和任务栏保持原行为。客户端
- * 只发送点击时看到的 item/组件/数量与菜单 id，服务端会重新读取权威 carried；短时间内的
- * 重复点击在客户端先吞掉，服务端仍会以空 carried 拒绝重放。
+ * 只发送落点处看到的 item/组件/数量与菜单 id，服务端会重新读取权威 carried；短时间内的
+ * 重复操作在客户端先吞掉，服务端仍会以空 carried 拒绝重放。
  */
 final class CarriedDepositClient {
 

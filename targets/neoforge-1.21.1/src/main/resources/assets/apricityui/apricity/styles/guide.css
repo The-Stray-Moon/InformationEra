@@ -1,5 +1,6 @@
 /* 使用手册窗口：左侧目录、右侧静态文档、顶部搜索与历史导航。
- * AUI 没有浏览器默认排版，标题、段落、列表、代码块都在这里显式给出尺寸与颜色。 */
+ * AUI 没有浏览器默认排版，标题、段落、列表、代码块都在这里显式给出尺寸与颜色。
+ * 目录、正文与搜索结果保留文本选择；标题栏、工具栏、页脚等窗口操作区禁用选择。 */
 
 .gd-body {
     margin: 0;
@@ -166,6 +167,8 @@
     box-sizing: border-box;
     background: var(--surface-deep);
     border-right: 2px solid var(--edge);
+    /* 目录与搜索结果需要可选中复制；窗口其余操作区仍由 .gd-body/.gd-window 禁用选择。 */
+    user-select: text !important;
 }
 
 .gd-sidebar-heading {

@@ -16,6 +16,7 @@ import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.layout.Size;
+import com.sighs.apricityui.ui.Tooltip;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -233,6 +234,9 @@ final class PathRulesWindowController {
     }
 
     void closeWindow() {
+        if (document != null) {
+            Tooltip.hide(document);
+        }
         if (windowSession != null) {
             filterPanel.closeDialogs();
             folderPicker.close();
@@ -561,6 +565,8 @@ final class PathRulesWindowController {
         bindClick("pr-open", this::openContainerDialog);
         bindClick("pr-save-as", this::openSaveToDialog);
         bindClick("pr-cancel", this::requestDiscard);
+        bindRuleHint("pr-save-as", this::saveAsHint);
+        bindRuleHint("pr-automatic", this::automaticHint);
         bindContainerDialog();
         bindConfirmDialog();
 
@@ -595,6 +601,37 @@ final class PathRulesWindowController {
                 action.run();
             });
         }
+    }
+
+    /** 可见的悬停说明；文案在悬停时按当前草稿状态求值，不额外维护阶段状态。 */
+    private void bindRuleHint(String id, java.util.function.Supplier<String> text) {
+        Element element = document.getElementById(id);
+        if (element != null) {
+            Tooltip.bind(element, text);
+        }
+    }
+
+    private String saveAsHint() {
+        if (!model.hasDocument()) {
+            return t("informationera.rules.hint_need_document");
+        }
+        if (containers.isEmpty()) {
+            return t("informationera.rules.hint_need_disk");
+        }
+        if (currentSourceChip && !chipInitialized) {
+            return t("informationera.rules.hint_need_init");
+        }
+        return t("informationera.rules.save_as_hint");
+    }
+
+    private String automaticHint() {
+        if (!model.hasDocument()) {
+            return t("informationera.rules.hint_need_document");
+        }
+        if (currentSourceChip && !chipInitialized) {
+            return t("informationera.rules.hint_need_init");
+        }
+        return t("informationera.rules.automatic_hint");
     }
 
     /**

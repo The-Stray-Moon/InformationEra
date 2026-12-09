@@ -13,6 +13,7 @@ import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.render.Base;
 import com.sighs.apricityui.render.Mask;
 import com.sighs.apricityui.render.PoseMatrices;
+import com.sighs.apricityui.ui.Tooltip;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ImageButton;
@@ -243,6 +244,7 @@ final class WorkbenchScreen extends CraftingScreen {
         hideCraftTip();
         WorkbenchClient.onScreenClosed(this);
         if (document != null) {
+            Tooltip.hide(document);
             document.remove();
             document = null;
         }
@@ -427,6 +429,7 @@ final class WorkbenchScreen extends CraftingScreen {
 
     private void bindEvents() {
         if (diskSelect != null) {
+            Tooltip.bindTranslation(diskSelect, "informationera.workbench.disk_tooltip");
             diskSelect.addEventListener("click", event -> {
                 event.stopPropagation();
                 if (event instanceof MouseEvent mouse) {

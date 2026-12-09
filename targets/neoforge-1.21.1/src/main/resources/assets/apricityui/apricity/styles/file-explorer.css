@@ -17,6 +17,11 @@
     transform: translateZ(500px);
 }
 
+/* 任务栏 Overlay：按钮、预览、Jump List 与开始面板都不应选中文字。 */
+.fe-trigger-body {
+    user-select: none;
+}
+
 .fe-trigger-body .aui-theme-switcher-panel {
     pointer-events: auto;
 }
@@ -50,13 +55,12 @@
     user-select: none;
 }
 
-* {
-    user-select: none !important;
-}
-
-.fe input,
-.fe textarea,
-.fe-rename-input {
+/* AUI 的 user-select 沿父链取最近的非 auto 值（不是浏览器式继承）：
+ * 页面容器设为 none 后，文本编辑控件必须显式声明 text 才能恢复选择。
+ * 规则只作用于 fe-ui 页面内的编辑控件，避免使用无作用域的全局选择器。 */
+.fe-ui input,
+.fe-ui textarea,
+.fe-ui [contenteditable] {
     user-select: text !important;
 }
 

@@ -19,5 +19,7 @@ public class LocatorAnchorItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("item.informationera.locator_anchor.tooltip")
                 .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("item.informationera.locator_anchor.hint")
+                .withStyle(ChatFormatting.DARK_GRAY));
     }
 }

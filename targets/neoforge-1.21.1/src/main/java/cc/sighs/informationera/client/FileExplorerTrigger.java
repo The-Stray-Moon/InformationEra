@@ -16,8 +16,10 @@ import java.util.Map;
 /**
  * 任务栏：按应用分组的 Windows 式入口。
  *
- * <p>每个 {@link DesktopWindowKind} 在任务栏上只有一个按钮和一个预览列表。按钮和预览的
- * 状态完全来自 {@link DesktopWindowManager#taskbarGroups()}；预览只接收当前应用的分组，
+ * <p>任务栏按 {@link DesktopWindowKind#taskbarApp()} 的规范分组渲染：每个分组在任务栏上
+ * 只有一个按钮和一个预览列表。共享窗口并入资源管理器分组（从资源管理器的“共享…”入口
+ * 打开），因此不会出现独立的共享按钮，也不会在只有共享时丢掉入口。按钮和预览的状态
+ * 完全来自 {@link DesktopWindowManager#taskbarGroups()}；预览只接收当前应用的分组，
  * 不会把一个资源管理器预览渲染成“所有窗口”。点击行为固定为：
  * <ul>
  *   <li>没有窗口：打开该应用的默认实例；</li>
@@ -319,7 +321,7 @@ public final class FileExplorerTrigger {
      * <p>组尺寸只在按钮显隐、组内子元素/视口变化时重新量；位置没变就不写样式。这样每 tick
      * 调用不会额外触发 {@code getBoundingClientRect} 的同步布局提交。
      *
-     * @return 显示位置或视口是否发生了变化（预览面板需要据此重新贴边）
+     * @return 显示位置、视口或会影响按钮中心的布局是否发生了变化（预览面板据此重新贴边）
      */
     private static boolean applyTaskbarPosition() {
         if (taskbarGroup == null || document == null) {
@@ -328,6 +330,7 @@ public final class FileExplorerTrigger {
         var viewport = document.getViewportSize();
         boolean viewportChanged = viewport.width() != measuredViewportWidth
                 || viewport.height() != measuredViewportHeight;
+        boolean layoutChanged = viewportChanged;
         if (viewportChanged) {
             measuredViewportWidth = viewport.width();
             measuredViewportHeight = viewport.height();
@@ -340,6 +343,8 @@ public final class FileExplorerTrigger {
             if (viewportChanged || taskbarWidth <= 0 || taskbarHeight <= 0
                     || measuredTaskbarChildren != taskbarGroup.getChildElementCount()) {
                 measureTaskbarSize();
+                // 按钮显隐或子元素变化会移动按钮中心，预览要重新贴一次。
+                layoutChanged = true;
             }
             double width = taskbarWidth > 0 ? taskbarWidth : 44;
             double height = taskbarHeight > 0 ? taskbarHeight : 44;
@@ -353,7 +358,10 @@ public final class FileExplorerTrigger {
             taskbarGroup.setInlineStyleProperty("left", FileExplorerController.px(displayTaskbarLeft));
             taskbarGroup.setInlineStyleProperty("bottom", FileExplorerController.px(displayTaskbarBottom));
         }
-        return changed || viewportChanged;
+        if (changed || layoutChanged) {
+            previewPositionDirty = true;
+        }
+        return changed || layoutChanged;
     }
 
     /** 只在按钮显隐/子元素数量/视口变化后量一次整组尺寸。 */
@@ -370,18 +378,29 @@ public final class FileExplorerTrigger {
         measuredTaskbarChildren = taskbarGroup.getChildElementCount();
     }
 
-    /** 菜单/预览贴着按钮组上沿显示，并保证整块仍在视口内。 */
-    private static void positionAboveTaskbar(Element panel, double gap, double fallbackWidth,
-                                             double fallbackHeight) {
+    /**
+     * 菜单/预览贴着按钮组上沿显示，水平中心对齐触发它的按钮，并保证整块仍在视口内。
+     *
+     * <p>按钮中心取自实际布局矩形，而不是任务栏左边缘：任务栏按钮会随显隐和拖动改变
+     * 顺序，只有量按钮本身才能让任意应用的预览停在各自图标正上方。
+     */
+    private static void positionAboveTaskbar(DesktopWindowKind app, Element panel, double gap,
+                                             double fallbackWidth, double fallbackHeight) {
         if (panel == null || document == null) {
             return;
         }
         var viewport = document.getViewportSize();
         double groupHeight = taskbarHeight > 0 ? taskbarHeight : 44;
+        Element button = app == null ? null : appButtons.get(app);
+        Element.DOMRect buttonRect = button == null ? null : button.getBoundingClientRect();
         Element.DOMRect panelRect = panel.getBoundingClientRect();
         double width = panelRect.width > 0 ? panelRect.width : fallbackWidth;
         double height = panelRect.height > 0 ? panelRect.height : fallbackHeight;
-        double left = clamp(displayTaskbarLeft, 4, Math.max(4, viewport.width() - width - 4));
+        double anchorCenter = buttonRect != null && buttonRect.width > 0
+                ? buttonRect.left + buttonRect.width / 2.0
+                : displayTaskbarLeft;
+        double left = anchorCenter - width / 2.0;
+        left = clamp(left, 4, Math.max(4, viewport.width() - width - 4));
         double bottom = displayTaskbarBottom + groupHeight + gap;
         bottom = Math.min(bottom, Math.max(4, viewport.height() - height - 4));
         panel.setInlineStyleProperty("left", FileExplorerController.px(left));
@@ -498,7 +517,7 @@ public final class FileExplorerTrigger {
               .append("\" data-instance=\"").append(FileExplorerController.escape(window.instanceId()))
               .append("\">");
             sb.append("<div class=\"fe-taskbar-preview-kind\">")
-              .append(FileExplorerController.escape(app.title())).append("</div>");
+              .append(FileExplorerController.escape(window.kind().title())).append("</div>");
             sb.append("<div class=\"fe-taskbar-preview-title\">")
               .append(FileExplorerController.escape(window.taskbarTitle())).append("</div>");
             String subtitle = window.taskbarSubtitle();
@@ -566,7 +585,7 @@ public final class FileExplorerTrigger {
         previewApp = app;
         renderPreview(app);
         setHitDisplay(preview, "block");
-        positionAboveTaskbar(preview, 4, 200, 80);
+        positionAboveTaskbar(app, preview, 4, 200, 80);
         previewPositionDirty = false;
         setHitDisplay(capture, "block");
     }
@@ -685,25 +704,28 @@ public final class FileExplorerTrigger {
         for (Map.Entry<DesktopWindowKind, Element> entry : appButtons.entrySet()) {
             DesktopWindowKind app = entry.getKey();
             Element button = entry.getValue();
+            DesktopTaskbarModel.Group group = DesktopWindowManager.taskbarGroup(app);
             boolean visible = switch (app) {
                 case START_MENU -> hasReactor;
-                case EXPLORER -> hasDrive;
+                // 共享窗口并入资源管理器分组：没有磁盘但共享还开着时入口也不能消失。
+                case EXPLORER -> hasDrive || !group.isEmpty();
                 case WORKBENCH -> hasDrive;
                 case PATH_RULES -> hasRulesEntry;
                 case SETTINGS, GUIDE -> inWorld;
-                // 共享/磁盘设置没有固定入口，只在已经打开过窗口时出现按钮。
-                case SHARE, DISK_SETTINGS -> !DesktopWindowManager.windows(app).isEmpty();
+                // 共享没有独立按钮，磁盘设置仍保持自己的分组。
+                case SHARE -> false;
+                case DISK_SETTINGS -> !group.isEmpty();
             };
-            DesktopTaskbarModel.Group group = DesktopWindowManager.taskbarGroup(app);
             boolean focused = group.focused() != null;
             boolean minimized = !group.isEmpty() && group.allMinimized();
             TaskbarVisualState.Button state = new TaskbarVisualState.Button(
                     visible, focused, minimized, group.count());
             if (visualState.updateButton(app, state)) {
                 applyWindowButtonState(button, app, state);
-                // 显隐可能改变整组宽高；下一 tick 量一次再夹取位置。
+                // 显隐可能改变整组宽高和后续按钮的位置；下一 tick 量一次再贴边。
                 taskbarWidth = -1;
                 taskbarHeight = -1;
+                previewPositionDirty = true;
             }
         }
         localizeButtons();
@@ -712,12 +734,12 @@ public final class FileExplorerTrigger {
         boolean geometryChanged = applyTaskbarPosition();
         if (preview != null && "block".equals(preview.getInlineStylePropertyValue("display"))
                 && (previewPositionDirty || geometryChanged)) {
-            positionAboveTaskbar(preview, 4, 200, 80);
+            positionAboveTaskbar(previewApp, preview, 4, 200, 80);
             previewPositionDirty = false;
         }
 
         if (badge != null) {
-            int count = DesktopWindowManager.count(DesktopWindowKind.EXPLORER);
+            int count = DesktopWindowManager.taskbarGroup(DesktopWindowKind.EXPLORER).count();
             boolean badgeShown = count > 1;
             if (visualState.updateBadge(count, badgeShown)) {
                 if (badgeShown) {
@@ -790,7 +812,6 @@ public final class FileExplorerTrigger {
         setButtonLabel(DesktopWindowKind.PATH_RULES, "informationera.rules.window_title");
         setButtonLabel(DesktopWindowKind.SETTINGS, "informationera.settings.title");
         setButtonLabel(DesktopWindowKind.GUIDE, "informationera.guide.title");
-        setButtonLabel(DesktopWindowKind.SHARE, "informationera.share.title");
         setButtonLabel(DesktopWindowKind.DISK_SETTINGS, "informationera.disk_settings.title");
     }
 

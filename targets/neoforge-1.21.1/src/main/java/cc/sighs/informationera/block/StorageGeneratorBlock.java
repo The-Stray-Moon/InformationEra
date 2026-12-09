@@ -62,7 +62,10 @@ public class StorageGeneratorBlock extends BaseEntityBlock {
                                 java.util.List<net.minecraft.network.chat.Component> lines,
                                 net.minecraft.world.item.TooltipFlag flag) {
         super.appendHoverText(stack, context, lines, flag);
-        lines.add(net.minecraft.network.chat.Component.translatable("block.informationera.storage_generator.hint"));
+        lines.add(net.minecraft.network.chat.Component.translatable("block.informationera.storage_generator.hint")
+                .withStyle(net.minecraft.ChatFormatting.GRAY));
+        lines.add(net.minecraft.network.chat.Component.translatable("block.informationera.storage_generator.prereq")
+                .withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
     }
 
     @Override

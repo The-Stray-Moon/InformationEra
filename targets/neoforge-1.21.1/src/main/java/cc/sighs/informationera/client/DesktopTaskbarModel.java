@@ -6,11 +6,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 任务栏的应用分组模型：任务栏按钮与预览都只按应用种类（{@link DesktopWindowKind}）取实例。
+ * 任务栏的应用分组模型：任务栏按钮与预览都只按应用的规范分组键
+ * （{@link DesktopWindowKind#taskbarApp()}）取实例。
  *
  * <p>这里不读取 DOM，也不接受“全局窗口列表”让渲染层自己猜类型。入参按前到后排列，
  * {@link #groups(List)} 按应用枚举顺序输出每个非空分组；分组内部的窗口保持前到后顺序，
- * 因此第一个就是该应用最近的实例。
+ * 因此第一个就是该应用最近的实例。共享窗口并入资源管理器分组，不再单独成组。
  */
 final class DesktopTaskbarModel {
 
@@ -88,10 +89,14 @@ final class DesktopTaskbarModel {
             if (window == null || window.isClosed()) {
                 continue;
             }
-            byApp.computeIfAbsent(window.kind(), key -> new ArrayList<>()).add(window);
+            byApp.computeIfAbsent(window.kind().taskbarApp(), key -> new ArrayList<>()).add(window);
         }
         List<Group> groups = new ArrayList<>(byApp.size());
         for (DesktopWindowKind app : DesktopWindowKind.values()) {
+            // 每个应用只有一个规范分组；SHARE 等并入其它应用的种类不再单独出按钮。
+            if (app.taskbarApp() != app) {
+                continue;
+            }
             List<DesktopWindow> windows = byApp.get(app);
             if (windows != null && !windows.isEmpty()) {
                 groups.add(new Group(app, windows));
@@ -100,20 +105,21 @@ final class DesktopTaskbarModel {
         return List.copyOf(groups);
     }
 
-    /** 只取一个应用的分组；预览渲染走这里，绝不做跨应用过滤后再猜类型。 */
+    /** 只取一个应用的规范分组；预览渲染走这里，绝不做跨应用过滤后再猜类型。 */
     static Group group(DesktopWindowKind app, List<DesktopWindow> frontToBack) {
         if (app == null) {
             return new Group(null, List.of());
         }
+        DesktopWindowKind bucket = app.taskbarApp();
         List<DesktopWindow> windows = new ArrayList<>();
         if (frontToBack != null) {
             for (DesktopWindow window : frontToBack) {
-                if (window != null && !window.isClosed() && window.kind() == app) {
+                if (window != null && !window.isClosed() && window.kind().taskbarApp() == bucket) {
                     windows.add(window);
                 }
             }
         }
-        return new Group(app, windows);
+        return new Group(bucket, windows);
     }
 
     static Activation activation(Group group) {

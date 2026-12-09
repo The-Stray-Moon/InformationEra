@@ -1045,18 +1045,40 @@ public final class FileExplorerController {
     }
 
     /**
-     * carried 状态下的单击入库。
+     * carried 状态下的入库：单击文件夹，或从真实槽位按住拖到窗口后松开。
      *
-     * <p>用捕获阶段先于文件夹导航/选择的 click 监听：命中的是真实文件夹行、面包屑或
-     * 内容区空白时才吞掉这次点击并发送入库请求；文件行、按钮、输入框、弹窗和任务栏
-     * 保持原行为。事件坐标来自 AUI 的真实点击位置，不做屏幕/文档二次换算，避免缩放时
-     * 把点击落到别的元素上。
+     * <p>用捕获阶段先于文件夹导航/选择的 click/mouseup 监听：命中的是真实文件夹行、
+     * 面包屑或内容区空白时才吞掉这次操作并发送入库请求；文件行、按钮、输入框、弹窗和
+     * 任务栏保持原行为。事件坐标来自 AUI 的真实点击位置，不做屏幕/文档二次换算，
+     * 避免缩放时把落点算到别的元素上。
+     *
+     * <p>AUI 只在按下和松开都发生在文档内时才合成 click；从容器槽位起拖时按下落在
+     * 原版界面，因此这里直接按 mouseup 的落点收尾，让拖拽存入与单击存入共用同一套
+     * 文件夹判定。较短时间内的重复请求由 {@link CarriedDepositClient} 去重。
      */
     private void bindCarriedDeposit() {
         if (document == null) {
             return;
         }
         document.addEventListener("click", e -> {
+            if (!(e instanceof MouseEvent me) || me.button != 0
+                    || me.controlKey || me.shiftKey) {
+                return;
+            }
+            if (!CarriedDepositClient.hasCarried()) {
+                return;
+            }
+            Element hit = document.hitTest(new Position(me.clientX, me.clientY));
+            String folder = CarriedDepositClient.folderAt(this, hit);
+            if (folder == null) {
+                return;
+            }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            me.consumeNative();
+            CarriedDepositClient.deposit(this, folder);
+        }, true);
+        document.addEventListener("mouseup", e -> {
             if (!(e instanceof MouseEvent me) || me.button != 0
                     || me.controlKey || me.shiftKey) {
                 return;

@@ -110,5 +110,7 @@ public class StorageCardItem extends Item {
             tooltip.add(Component.translatable("item.informationera.storage_card.bound",
                     name.isEmpty() ? defaultDiskName(id) : name).withStyle(ChatFormatting.AQUA));
         }
+        tooltip.add(Component.translatable("item.informationera.storage_card.insert_hint")
+                .withStyle(ChatFormatting.GRAY));
     }
 }

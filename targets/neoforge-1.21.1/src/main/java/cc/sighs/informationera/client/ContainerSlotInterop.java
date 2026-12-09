@@ -35,10 +35,10 @@ import java.util.List;
  * 模态遮罩覆盖时返回 null，窗口内的原生事件也由资源管理器消费，不会穿透到槽位；
  * 真正的槽位规则、同源储存、容量与 ACL 仍由服务端重新校验。
  *
- * <h2>carried 单击资源管理器：存入文件夹</h2>
- * 原版 pickup 到 carried 后，{@link FileExplorerController} 的捕获阶段 click 监听按
- * {@link CarriedDepositClient} 解析目标文件夹并发送 {@code DEPOSIT_CARRIED}；不经过
- * 物品栏中转。
+ * <h2>carried 单击或拖到资源管理器：存入文件夹</h2>
+ * 原版 pickup 到 carried 后，{@link FileExplorerController} 的捕获阶段 click/mouseup 监听
+ * 按 {@link CarriedDepositClient} 解析目标文件夹并发送 {@code DEPOSIT_CARRIED}；不经过
+ * 物品栏中转。mouseup 分支让「从真实槽位按住拖到文件夹再松开」与单击存入走同一套判定。
  */
 @EventBusSubscriber(modid = InformationEraNeoForge121.MOD_ID, value = Dist.CLIENT)
 public final class ContainerSlotInterop {

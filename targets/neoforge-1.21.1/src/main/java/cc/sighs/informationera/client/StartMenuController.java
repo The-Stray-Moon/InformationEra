@@ -11,6 +11,7 @@ import com.sighs.apricityui.element.Item;
 import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
+import com.sighs.apricityui.ui.Tooltip;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -112,6 +113,7 @@ public final class StartMenuController {
             public void onVisibilityChanged(boolean visible) {
                 if (!visible) {
                     StartMenuItemTooltip.hide(null);
+                    Tooltip.hide(document);
                 }
             }
 
@@ -146,6 +148,7 @@ public final class StartMenuController {
     }
 
     private static void resetFields() {
+        Tooltip.hide(document);
         document = null;
         contentHost = null;
         windowTitle = null;
@@ -184,6 +187,7 @@ public final class StartMenuController {
         if (host == null) {
             return;
         }
+        Tooltip.hide(document);
         DeviceSlots device = DiskStateHandler.device();
         boolean compact = inventoryMode && !selectedSlot.isEmpty();
         StringBuilder sb = new StringBuilder();
@@ -411,7 +415,29 @@ public final class StartMenuController {
                     onDeviceSlotClick(slotId);
                 }
             });
+            // 空设备槽没有物品可以走原版提示，用窗口内的可见悬停说明安装动作与前置。
+            // 已安装的槽继续使用物品自身的原版 tooltip，避免两套提示叠在一起。
+            if (inventoryIndex == null && slotId != null && stackFor(slot).isEmpty()) {
+                String hint = slotHintKey(slotId);
+                if (hint != null) {
+                    Tooltip.bindTranslation(slot, hint);
+                }
+            }
         }
+    }
+
+    private static String slotHintKey(String slotId) {
+        String kind = slotKind(slotId);
+        if (KIND_CARD.equals(kind)) {
+            return "informationera.start.empty_card_hint";
+        }
+        if (KIND_CHIP.equals(kind)) {
+            return "informationera.start.empty_chip_hint";
+        }
+        if (KIND_ANCHOR.equals(kind)) {
+            return "informationera.start.empty_anchor_hint";
+        }
+        return null;
     }
 
     /** 点设备槽：切到物品栏视图，等玩家挑一个格子来互换。 */

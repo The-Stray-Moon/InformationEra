@@ -96,7 +96,7 @@ final class DesktopWindow {
 
     DesktopWindow(DesktopWindowKind kind, Delegate delegate) {
         this.kind = kind;
-        this.instanceId = kind.appId() + "#" + INSTANCE_SEQUENCE.incrementAndGet();
+        this.instanceId = kind.id() + "#" + INSTANCE_SEQUENCE.incrementAndGet();
         this.delegate = delegate;
         this.mode = new ExplorerWindowMode(kind.minWidth(), kind.minHeight());
     }

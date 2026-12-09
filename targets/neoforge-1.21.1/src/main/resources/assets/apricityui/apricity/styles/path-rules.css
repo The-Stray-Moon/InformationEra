@@ -311,7 +311,7 @@
     user-select: text !important;
 }
 
-/* 页面全局的 * { user-select: none !important } 会挡住说明文字的选择；
+/* 路径规则窗口整体禁用选择；初始化/确认弹窗的说明是只读阅读内容，保留选择以便复制，
    初始化弹窗的标题、说明和选项文字需要可读且可选中。 */
 .pr-init-dialog .modal-title,
 .pr-init-desc,
