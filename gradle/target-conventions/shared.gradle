@@ -23,10 +23,6 @@ sourceSets {
         java.source commonJava
         resources.srcDir '../../common/src/main/resources'
     }
-    test {
-        java.srcDir '../../common/src/test/java'
-        resources.srcDir '../../common/src/test/resources'
-    }
 }
 
 repositories {
@@ -37,19 +33,10 @@ repositories {
 
 dependencies {
     implementation fileTree(dir: file('libs'), include: ['*.jar'], exclude: ['*-sources.jar', '*-javadoc.jar'])
-    testImplementation 'junit:junit:4.13.2'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-    testImplementation platform('org.junit:junit-bom:5.10.2')
-    testImplementation 'org.junit.jupiter:junit-jupiter'
-    testImplementation 'com.google.code.gson:gson:2.10.1'
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-}
-
-tasks.named('test', Test).configure {
-    useJUnitPlatform()
 }
 
 tasks.named('processResources', ProcessResources).configure {

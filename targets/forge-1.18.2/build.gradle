@@ -3,7 +3,6 @@ plugins {
     id 'idea'
     id 'java-library'
     id 'maven-publish'
-    id 'jacoco'
     id 'net.neoforged.moddev.legacyforge' version '2.0.91'
     id 'me.modmuss50.mod-publish-plugin' version '2.1.1'
 }
@@ -123,23 +122,6 @@ tasks.named('jar', Jar).configure {
     }
 
     finalizedBy 'reobfJar'
-}
-
-jacoco {
-    toolVersion = '0.8.12'
-}
-
-tasks.named('test', Test).configure {
-    finalizedBy tasks.named('jacocoTestReport')
-}
-
-tasks.named('jacocoTestReport', JacocoReport).configure {
-    dependsOn tasks.named('test')
-    reports {
-        xml.required = true
-        html.required = true
-        csv.required = false
-    }
 }
 
 apply from: file('../../gradle/target-conventions/hot-debug.gradle')

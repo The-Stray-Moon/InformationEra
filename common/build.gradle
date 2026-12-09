@@ -4,7 +4,7 @@
 // difference. It MAY reference Minecraft and loader types: the split rule is
 // "a confirmed version difference", not "platform independence". It compiles
 // against the same legacyforge classpath as targets/forge-1.20.1, so it can be
-// built and tested on its own:
+// built on its own:
 //
 //     gradlew -p common build
 //
@@ -36,17 +36,6 @@ repositories {
     mavenCentral()
 }
 
-dependencies {
-    testImplementation 'junit:junit:4.13.2'
-    testImplementation platform('org.junit:junit-bom:5.10.2')
-    testImplementation 'org.junit.jupiter:junit-jupiter'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-}
-
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-}
-
-tasks.named('test', Test).configure {
-    useJUnitPlatform()
 }

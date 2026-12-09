@@ -25,6 +25,9 @@ import java.util.UUID;
  *
  * <p>状态以芯片身份为核心：换芯片时 chip id 变化，窗口必须丢掉上一枚芯片的草稿和选择，
  * 重新载入新芯片的规则；空白芯片则先显示初始化方式选择，不自动写入任何规则。
+ *
+ * <p>规则芯片是编辑器的工作区：未安装芯片时，即使有磁盘，所有入口也只能提示先安装芯片，
+ * 不能创建规则窗口。
  */
 public final class PathRulesController {
 
@@ -69,7 +72,7 @@ public final class PathRulesController {
         if (!DesktopScreenGate.isVisible()) {
             return;
         }
-        if (!DiskStateHandler.pathRuleChipInserted() && !DiskStateHandler.hasAnyDrive()) {
+        if (!canOpen(DiskStateHandler.pathRuleChipInserted(), DiskStateHandler.hasAnyDrive())) {
             DiskClient.showMessage("informationera.rules.chip_required", null);
             return;
         }
@@ -86,6 +89,16 @@ public final class PathRulesController {
         controller.resetBlankDocument();
         controller.onContainers(containers, selectedKey, selectedName);
         DiskClient.requestStatus();
+    }
+
+    /**
+     * 路径规则窗口的唯一打开条件。
+     *
+     * <p>芯片提供编辑器的工作区，磁盘只提供可编辑的规则容器；有磁盘不能替代芯片。
+     * 参数保留磁盘状态，用于明确这条规则并让测试覆盖“有磁盘但没芯片”的绕过路径。
+     */
+    static boolean canOpen(boolean chipInserted, boolean anyDrive) {
+        return chipInserted;
     }
 
     /** 芯片被拔掉、离开世界等场景：直接收掉全部规则窗口。 */

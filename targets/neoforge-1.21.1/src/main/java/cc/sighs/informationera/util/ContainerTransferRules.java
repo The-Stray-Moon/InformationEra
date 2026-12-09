@@ -6,8 +6,8 @@ import cc.sighs.informationera.disk.ItemKey;
  * 容器槽位与 carried 物品之间转移的纯规则。
  *
  * <p>服务端在执行任何真实库存改动前按这些规则重新校验；客户端只负责表达意图，不能用
- * 客户端看到的数量/槽位状态代替这里的判断。规则保持纯数据，便于在 JUnit 里覆盖
- * 菜单身份、槽位有效性、组件/数量一致性和容量边界。
+ * 客户端看到的数量/槽位状态代替这里的判断。规则保持纯数据，覆盖菜单身份、槽位有效性、
+ * 组件/数量一致性和容量边界。
  */
 public final class ContainerTransferRules {
 

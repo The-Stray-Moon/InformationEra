@@ -1,6 +1,6 @@
-<article class="gd-doc" data-guide-page="05" data-guide-title="05 Disks, Capacity, and the File Model">
-<h1 class="gd-doc-title">05 Disks, Capacity, and the File Model</h1>
-<p class="gd-p">Each player has a base allowance of 4,096 items. Each available memory card provides an additional 16,384-item allowance. This limits the number of items, not the number of distinct item types.</p>
+<article class="gd-doc" data-guide-page="05" data-guide-title="05 Disks and the File Model">
+<h1 class="gd-doc-title">05 Disks and the File Model</h1>
+<p class="gd-p">An Information Disk has no total item-quantity limit. Inventory and UI totals are counted with 64-bit integers (long), so they can go far beyond 2.1 billion items; when a total would pass the long maximum it stays at the maximum instead of wrapping negative. Slots, real containers, and storage providers still follow their own stacking, filtering, and capacity rules.</p>
 <p class="gd-p">Multiple memory cards correspond to separate, independent disks. They are not merged into one disk, and their files are not synchronized automatically. Disk data follows the identity assigned when a card is first inserted into the device. Removing a card makes its disk temporarily unavailable; reinstalling the same card restores access.</p>
 <p class="gd-p">A new disk contains a root directory, the four preset folders “Blocks,” “Food,” “Tools,” and “Weapons,” and a Recycle Bin. Disk names can contain up to 64 characters and cannot contain <code class="gd-inline-code">/ \ : * ? " &lt; &gt; |</code>. Folders can be nested up to 64 levels deep.</p>
 <p class="gd-p">Important concept: a “file” on a disk is an alias for item inventory, not an independent copy of that item stack.</p>

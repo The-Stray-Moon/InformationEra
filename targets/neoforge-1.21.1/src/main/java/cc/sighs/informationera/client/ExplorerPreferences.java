@@ -210,9 +210,9 @@ public final class ExplorerPreferences {
                     .defineEnum("crossDriveQuantity", PromptPolicy.QuantityDecision.ASK,
                             com.electronwill.nightconfig.core.EnumGetMethod.NAME_IGNORECASE);
 
-    private static final ModConfigSpec.IntValue PROMPT_CROSS_DRIVE_QUANTITY_EXACT =
+    private static final ModConfigSpec.LongValue PROMPT_CROSS_DRIVE_QUANTITY_EXACT =
             BUILDER.comment("Exact quantity used only when crossDriveQuantity = EXACT. 0 or negative falls back to ASK.")
-                    .defineInRange("crossDriveQuantityExact", 0, 0, Integer.MAX_VALUE);
+                    .defineInRange("crossDriveQuantityExact", 0L, 0L, Long.MAX_VALUE);
 
     private static final ModConfigSpec.EnumValue<PromptPolicy.AliasDecision> PROMPT_CROSS_DRIVE_ALIAS =
             BUILDER.comment("Cross-drive single-file alias/partial step: ASK, KEEP, REMOVE, CANCEL. "
@@ -884,7 +884,7 @@ public final class ExplorerPreferences {
                 enumValue(PROMPT_WITHDRAW_ALIAS, PromptPolicy.AliasDecision.ASK),
                 enumValue(PROMPT_TEMPLATE_OVERWRITE, PromptPolicy.Decision.ASK),
                 enumValue(PROMPT_CROSS_DRIVE_QUANTITY, PromptPolicy.QuantityDecision.ASK),
-                intValue(PROMPT_CROSS_DRIVE_QUANTITY_EXACT, 0),
+                longValue(PROMPT_CROSS_DRIVE_QUANTITY_EXACT, 0L),
                 enumValue(PROMPT_CROSS_DRIVE_ALIAS, PromptPolicy.AliasDecision.ASK),
                 enumValue(PROMPT_CROSS_DRIVE_BATCH_COPY, PromptPolicy.Decision.ASK),
                 enumValue(PROMPT_CROSS_DRIVE_BATCH_TRANSFER, PromptPolicy.Decision.ASK),
@@ -933,7 +933,7 @@ public final class ExplorerPreferences {
             PROMPT_WITHDRAW_ALIAS.set(prompts.withdrawAlias());
             PROMPT_TEMPLATE_OVERWRITE.set(prompts.templateOverwrite());
             PROMPT_CROSS_DRIVE_QUANTITY.set(prompts.crossDriveQuantity());
-            PROMPT_CROSS_DRIVE_QUANTITY_EXACT.set(Math.max(0, prompts.crossDriveQuantityExact()));
+            PROMPT_CROSS_DRIVE_QUANTITY_EXACT.set(Math.max(0L, prompts.crossDriveQuantityExact()));
             PROMPT_CROSS_DRIVE_ALIAS.set(prompts.crossDriveAlias());
             PROMPT_CROSS_DRIVE_BATCH_COPY.set(prompts.crossDriveBatchCopy());
             PROMPT_CROSS_DRIVE_BATCH_TRANSFER.set(prompts.crossDriveBatchTransfer());
@@ -979,6 +979,14 @@ public final class ExplorerPreferences {
     }
 
     private static int intValue(ModConfigSpec.IntValue value, int fallback) {
+        try {
+            return value.get();
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            return fallback;
+        }
+    }
+
+    private static long longValue(ModConfigSpec.LongValue value, long fallback) {
         try {
             return value.get();
         } catch (IllegalStateException | NullPointerException notLoaded) {

@@ -42,7 +42,7 @@ Taskbar apps:
 - Start menu: visible while you carry or equip a Quantum Collapse Reactor. Use it to install memory cards, path-rule chips, and the Quantum Entanglement Locator Anchor.
 - File Explorer: visible when at least one disk is available. This is the main window for browsing and organizing items, with support for multiple windows and tabs.
 - Built-in Workbench: visible when at least one disk is available. Use it to craft in batches with items from disks.
-- Path Rules: visible when a rule chip or disk is available. Use it to edit automatic-sorting rules; multiple windows are supported.
+- Path Rules: opens only after a rule chip is installed. The taskbar entry is visible when a rule chip or disk is available; use it to edit automatic-sorting rules. Multiple windows are supported. Clicking it without a chip asks you to install one first.
 - User Guide: visible while you are in a world; this is the guide app.
 - Settings: visible while you are in a world. Use it to adjust client preferences and the desktop appearance.
 - Disk Settings and Sharing: normally opened from a disk or folder context menu in File Explorer. After a window has been opened, the taskbar displays its corresponding group.
@@ -59,7 +59,7 @@ All of the following are shaped crafting-table recipes. Each line represents one
 
 ### Quantum Self-Trapping Memory Card
 
-Purpose: provides a personal disk with capacity for 16,384 items. A card has a maximum stack size of 1. Right-click while holding it to cycle through its appearance colors; this does not change its disk identity or contents.
+Purpose: provides a personal disk and binds it to the disk identity stored on the card. The memory card no longer limits the disk's item quantity; it only determines which disk you access. A card has a maximum stack size of 1. Right-click while holding it to cycle through its appearance colors; this does not change its disk identity or contents.
 
 ```text
 I I
@@ -130,9 +130,9 @@ OIO
 - `L`: Eye of Ender
 - `I`: Block of Iron
 
-## 05 Disks, Capacity, and the File Model
+## 05 Disks and the File Model
 
-Each player has a base allowance of 4,096 items. Each available memory card provides an additional 16,384-item allowance. This limits the number of items, not the number of distinct item types.
+An Information Disk has no total item-quantity limit. Inventory and UI totals are counted with 64-bit integers (long), so they can go far beyond 2.1 billion items; when a total would pass the long maximum it stays at the maximum instead of wrapping negative. Slots, real containers, and storage providers still follow their own stacking, filtering, and capacity rules.
 
 Multiple memory cards correspond to separate, independent disks. They are not merged into one disk, and their files are not synchronized automatically. Disk data follows the identity assigned when a card is first inserted into the device. Removing a card makes its disk temporarily unavailable; reinstalling the same card restores access.
 

@@ -19,12 +19,9 @@ import java.util.UUID;
  * <p>卡上只绑一个 uuid，**内容跟 uuid 走而不是跟这张卡这件物品走**：同一个 uuid 的卡在谁手里
  * 看到的都是同一块盘，卡被复制、被交易都不影响盘里的东西。uuid 在第一次插卡时才分配。
  *
- * <p>磁盘容量也由卡提供（见 {@code DiskAccess}）：卡不在身上，容量立刻掉回去。
+ * <p>卡只负责磁盘身份，不限定磁盘能存多少物品。
  */
 public class StorageCardItem extends Item {
-
-    /** 一张卡提供的储存空间，单位是「物品个数」。 */
-    public static final long CAPACITY_PER_CARD = 16384L;
 
     public StorageCardItem(Properties properties) {
         super(properties);
@@ -113,7 +110,5 @@ public class StorageCardItem extends Item {
             tooltip.add(Component.translatable("item.informationera.storage_card.bound",
                     name.isEmpty() ? defaultDiskName(id) : name).withStyle(ChatFormatting.AQUA));
         }
-        tooltip.add(Component.translatable("item.informationera.storage_card.tooltip",
-                CAPACITY_PER_CARD * stack.getCount()).withStyle(ChatFormatting.GRAY));
     }
 }

@@ -40,7 +40,7 @@ public final class DiskService {
             if (!result.isOk()) {
                 return result;
             }
-            total += entry.amount();
+            total = PlayerDisk.saturatingAdd(total, entry.amount());
             kinds++;
         }
         if (total <= 0L) {

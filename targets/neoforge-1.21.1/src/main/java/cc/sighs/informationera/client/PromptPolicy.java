@@ -51,7 +51,7 @@ final class PromptPolicy {
                     AliasDecision withdrawAlias,
                     Decision templateOverwrite,
                     QuantityDecision crossDriveQuantity,
-                    int crossDriveQuantityExact,
+                    long crossDriveQuantityExact,
                     AliasDecision crossDriveAlias,
                     Decision crossDriveBatchCopy,
                     Decision crossDriveBatchTransfer,
@@ -61,7 +61,7 @@ final class PromptPolicy {
 
         static Policies defaults() {
             return new Policies(ConflictDecision.ASK, AliasDecision.ASK, Decision.ASK,
-                    QuantityDecision.ASK, 0, AliasDecision.ASK, Decision.ASK, Decision.ASK,
+                    QuantityDecision.ASK, 0L, AliasDecision.ASK, Decision.ASK, Decision.ASK,
                     Decision.ASK, ChipModeDecision.ASK, ToggleDecision.ASK);
         }
     }
@@ -112,7 +112,7 @@ final class PromptPolicy {
      * without writing; VALUE is clamped to [1, maxQuantity].
      */
     static QuantityResolution resolveQuantity(QuantityDecision decision, long available,
-                                              long maxQuantity, int exact) {
+                                              long maxQuantity, long exact) {
         if (decision == null) {
             return QuantityResolution.ask();
         }

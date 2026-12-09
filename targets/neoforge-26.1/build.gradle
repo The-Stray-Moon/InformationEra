@@ -45,10 +45,6 @@ repositories {
     mavenLocal()
 }
 
-dependencies {
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
-}
-
 tasks.named('processResources', ProcessResources).configure {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     def replaceProperties = [

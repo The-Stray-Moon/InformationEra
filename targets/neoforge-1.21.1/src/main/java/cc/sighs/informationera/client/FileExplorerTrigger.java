@@ -662,12 +662,13 @@ public final class FileExplorerTrigger {
         boolean hasReactor = inWorld && DiskAccess.canConvert(mc.player);
         boolean hasDrive = inWorld && DiskStateHandler.hasAnyDrive();
         boolean hasChip = inWorld && DiskStateHandler.pathRuleChipInserted();
-        boolean hasRuleContainer = hasChip || hasDrive;
+        boolean hasRulesEntry = hasChip || hasDrive;
 
-        if (!hasRuleContainer) {
+        // 芯片是规则编辑器的工作区：没有芯片（包括刚被拔掉）时窗口必须收起，磁盘仍在也不例外。
+        // 入口按钮仍按“芯片或磁盘”显示，这样有磁盘但没有芯片时点击会得到既有的安装提示，
+        // 而不是把入口藏起来、让玩家不知道缺什么。
+        if (!hasChip) {
             PathRulesController.close();
-        }
-        if (!hasChip || !inWorld) {
             PathRuleChipInitPrompt.reset();
         }
         // 反应炉没了这台设备就不存在了，面板要收起来；卡在不在不影响面板本身——
@@ -688,7 +689,7 @@ public final class FileExplorerTrigger {
                 case START_MENU -> hasReactor;
                 case EXPLORER -> hasDrive;
                 case WORKBENCH -> hasDrive;
-                case PATH_RULES -> hasRuleContainer;
+                case PATH_RULES -> hasRulesEntry;
                 case SETTINGS, GUIDE -> inWorld;
                 // 共享/磁盘设置没有固定入口，只在已经打开过窗口时出现按钮。
                 case SHARE, DISK_SETTINGS -> !DesktopWindowManager.windows(app).isEmpty();

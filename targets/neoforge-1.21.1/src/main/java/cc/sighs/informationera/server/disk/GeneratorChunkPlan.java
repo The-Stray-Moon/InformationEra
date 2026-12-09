@@ -13,7 +13,7 @@ import java.util.Set;
  * <p>地图以发生器所在区块为中心，最多 {@link #MAP_RADIUS_CHUNKS} 个区块半径。
  * 附加区块必须与发生器区块按 4 邻接面连通：对角线、隔空区块和远方孤岛都不允许。
  * 强加载总数（含发生器区块）最多 {@link #MAX_FORCED_CHUNKS} 个。这里不访问 Minecraft
- * 类型，便于在单元测试中穷举连通性、半径、数量与请求决策。
+ * 类型，便于穷举连通性、半径、数量与请求决策。
  */
 public final class GeneratorChunkPlan {
 

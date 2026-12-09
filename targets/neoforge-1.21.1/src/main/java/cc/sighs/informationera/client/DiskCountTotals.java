@@ -68,15 +68,8 @@ final class DiskCountTotals {
             if (quantity <= 0L) {
                 continue;
             }
-            total = saturatingAdd(total, quantity);
+            total = PlayerDisk.saturatingAdd(total, quantity);
         }
         return total;
-    }
-
-    static long saturatingAdd(long left, long right) {
-        if (right <= 0L) {
-            return left;
-        }
-        return left > Long.MAX_VALUE - right ? Long.MAX_VALUE : left + right;
     }
 }

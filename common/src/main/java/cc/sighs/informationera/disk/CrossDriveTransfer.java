@@ -160,7 +160,7 @@ public final class CrossDriveTransfer {
             return transferAll;
         }
 
-        /** 预检时目标还能接收的最大数量（卡的容量上限；槽位型盘为 available）。 */
+        /** 预检时目标还能接收的最大数量：数量型盘为来源可用量，槽位型盘同样以 available 为上限。 */
         public long maxQuantity() {
             return maxQuantity;
         }

@@ -61,7 +61,7 @@ public final class PathRuleRouter {
     private static final Set<String> LOGGED_UNTABBED_ITEMS = ConcurrentHashMap.newKeySet();
     private static volatile long lastTabMissingLogAt;
 
-    /** 从物品提取的稳定事实；纯函数分类只依赖这些值，便于单元测试。 */
+    /** 从物品提取的稳定事实；纯函数分类只依赖这些值，便于独立验证。 */
     public record ItemFacts(String itemId, Set<String> tags, String namespace,
                             Map<String, String> creativeTabs, Set<String> creativeCategoryTabs,
                             Map<String, Integer> creativeTabSizes, boolean creativeTabIndexReady,

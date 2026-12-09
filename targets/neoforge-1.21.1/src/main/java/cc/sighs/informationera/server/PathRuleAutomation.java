@@ -115,15 +115,6 @@ public final class PathRuleAutomation {
                 DiskBackend target = match.backend();
                 PlayerDisk disk = target.disk();
                 long amount = want;
-                if (target.id().isCard() || target.id().isCardDisk()) {
-                    long capacity = DiskAccess.capacity(player, context.device().cardCount());
-                    long room = capacity - disk.totalQuantity();
-                    amount = Math.min(want, room);
-                    if (amount <= 0L) {
-                        disk.restore(match.before());
-                        continue;
-                    }
-                }
                 String displayName = sample.getHoverName().getString();
                 long[] removed = new long[]{0L};
                 long accepted = 0L;

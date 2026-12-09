@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * 一个玩家的「信息磁盘」：无限容量的物品库存 + 用来整理它的文件/文件夹树。
+ * 一个玩家的「信息磁盘」：不设总数量上限的物品库存 + 用来整理它的文件/文件夹树。
  *
  * <h2>核心模型：文件是物品的别名，不是物品的容器</h2>
  *
@@ -264,19 +264,33 @@ public final class PlayerDisk {
     }
 
     /**
-     * 库存里所有物品的总数量，用来和储存空间（储存卡提供的额度）做对比。
+     * 库存里所有物品的总数量，用于总量统计。
      *
      * <p>统计的是库存本身而不是文件：文件只是库存的别名，同一份库存可能被多个文件引用，
-     * 按文件累加会把数量重复算很多遍。
+     * 按文件累加会把数量重复算很多遍。累计使用 {@link #saturatingAdd(long, long)}，
+     * 数量达到 {@link Long#MAX_VALUE} 后保持为上限，不会回绕成负数。
      */
     public long totalQuantity() {
         long total = 0L;
         for (Long value : inventory.values()) {
             if (value != null && value > 0L) {
-                total += value;
+                total = saturatingAdd(total, value);
             }
         }
         return total;
+    }
+
+    /**
+     * 虚拟数量的饱和加法：正数相加最多停在 {@link Long#MAX_VALUE}，绝不下溢成负数。
+     *
+     * <p>磁盘库存、跨盘计划、合计与界面总量都是 long，多次累加有可能越过上限；
+     * 统一走这里，避免各处各写一份加法并在溢出后显示出负数。
+     */
+    public static long saturatingAdd(long current, long amount) {
+        if (amount <= 0L) {
+            return current;
+        }
+        return current > Long.MAX_VALUE - amount ? Long.MAX_VALUE : current + amount;
     }
 
     // ---------------------------------------------------------------- 文件夹操作
@@ -592,7 +606,7 @@ public final class PlayerDisk {
             return OpResult.fail("informationera.msg.invalid_amount");
         }
         String existing = firstFileIdOf(key);
-        inventory.merge(key, amount, Long::sum);
+        inventory.merge(key, amount, PlayerDisk::saturatingAdd);
         String target = folderId != null && folders.containsKey(folderId) ? folderId
                 : (existing != null ? parentOf(existing) : DiskFolder.ROOT_ID);
         if (target == null || !folders.containsKey(target)) {

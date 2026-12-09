@@ -6028,7 +6028,7 @@ public final class FileExplorerController {
                 if (aliasPolicy == PromptPolicy.AliasDecision.KEEP && !keepAvailable) {
                     // 当前按钮组合没有“保留点选文件”，不能凭空决定；回退正常弹窗。
                     showCrossDriveAliasStep(request, ticket, available, aliasCount, maxQuantity,
-                            sourceName, targetName, 0L, maxQuantity < available);
+                            sourceName, targetName, 0L);
                     return;
                 }
                 submitCrossDriveDecision(0L, switch (aliasPolicy) {
@@ -6039,7 +6039,7 @@ public final class FileExplorerController {
                 return;
             }
             showCrossDriveAliasStep(request, ticket, available, aliasCount, maxQuantity,
-                    sourceName, targetName, 0L, maxQuantity < available);
+                    sourceName, targetName, 0L);
             return;
         }
         PromptPolicy.QuantityResolution quantity = PromptPolicy.resolveQuantity(
@@ -6074,7 +6074,7 @@ public final class FileExplorerController {
         PromptPolicy.AliasDecision aliasPolicy = ExplorerPreferences.prompts().crossDriveAlias();
         if (aliasPolicy == PromptPolicy.AliasDecision.ASK) {
             showCrossDriveAliasStep(request, ticket, available, aliasCount, maxQuantity,
-                    sourceName, targetName, quantity, false);
+                    sourceName, targetName, quantity);
             return;
         }
         submitCrossDriveDecision(quantity, switch (aliasPolicy) {
@@ -6222,7 +6222,7 @@ public final class FileExplorerController {
     private void showCrossDriveAliasStep(CrossDrivePrompt.Request request, String ticket,
                                          long available, int aliasCount, long maxQuantity,
                                          String sourceName, String targetName,
-                                         long pendingQuantity, boolean partial) {
+                                         long pendingQuantity) {
         FileExplorerWindow.discardCrossDrivePrompts();
         Element dialog = document.getElementById("fe-cross-alias-dialog");
         Element overlay = document.getElementById("fe-cross-alias-overlay");
@@ -6247,22 +6247,15 @@ public final class FileExplorerController {
             title.setTextContent(t("informationera.fe.cross_drive_title", sourceName, targetName));
         }
         if (body != null) {
-            body.setTextContent(partial
-                    ? t("informationera.fe.cross_drive_capacity_hint",
-                    String.valueOf(maxQuantity), String.valueOf(available))
-                    : (aliasCount > 1
+            body.setTextContent(aliasCount > 1
                     ? t("informationera.fe.cross_drive_alias_hint",
                     request.name(), String.valueOf(aliasCount))
-                    : request.name()));
+                    : request.name());
         }
         actions.setInnerHTML("");
         appendCrossDriveButton(actions, t("informationera.fe.withdraw_alias_cancel"),
                 this::cancelCrossDrivePrompt);
-        if (partial) {
-            appendCrossDriveButton(actions,
-                    t("informationera.fe.cross_drive_transfer_partial", String.valueOf(maxQuantity)),
-                    () -> confirmCrossDrivePrompt(0L, "remove"));
-        } else if (aliasCount > 1) {
+        if (aliasCount > 1) {
             appendCrossDriveButton(actions,
                     t("informationera.fe.withdraw_alias_keep", request.name()),
                     () -> confirmCrossDrivePrompt(pendingQuantity, "keep"));
@@ -7203,7 +7196,7 @@ public final class FileExplorerController {
         boolean hasFiles = false;
         for (VirtualFileSystem.Entry entry : selected) {
             if (!entry.folder) {
-                total += entry.size;
+                total = PlayerDisk.saturatingAdd(total, entry.size);
                 hasFiles = true;
             }
         }

@@ -1,6 +1,7 @@
 package cc.sighs.informationera.server.workbench;
 
 import cc.sighs.informationera.disk.ItemKey;
+import cc.sighs.informationera.disk.PlayerDisk;
 import cc.sighs.informationera.net.DiskRequestDispatcher;
 import cc.sighs.informationera.net.WorkbenchStatePacket;
 import cc.sighs.informationera.server.PathRuleAutomation;
@@ -509,7 +510,7 @@ public final class WorkbenchService {
             for (DiskBackend disk : disks) {
                 long count = disk.count(entry.getKey());
                 if (count > 0L) {
-                    total = total > Long.MAX_VALUE - count ? Long.MAX_VALUE : total + count;
+                    total = PlayerDisk.saturatingAdd(total, count);
                 }
             }
             available[index] = total;

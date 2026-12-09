@@ -434,7 +434,7 @@ public final class DiskRequestDispatcher {
                 if (!ref.isRestricted() && !DiskAccess.canConvert(player)) {
                     return OpResult.fail("informationera.msg.no_reactor");
                 }
-                return deposit(player, ref, device, args);
+                return deposit(player, ref, args);
             }
             case RequestType.DEPOSIT_CARRIED: {
                 String target = arg(args, 0, DriveKey.rootKey(DriveKey.CARD));
@@ -449,7 +449,7 @@ public final class DiskRequestDispatcher {
                 if (!ref.hasRealStorage() && !ref.isRestricted() && !DiskAccess.canConvert(player)) {
                     return OpResult.fail("informationera.msg.no_reactor");
                 }
-                return depositCarried(player, ref, device, args);
+                return depositCarried(player, ref, args);
             }
             case RequestType.WITHDRAW: {
                 String drive = arg(args, 6, DriveKey.CARD);
@@ -875,7 +875,7 @@ public final class DiskRequestDispatcher {
      * <p>客户端只报「哪些槽位」，数量与物品内容一律由服务端从玩家背包重新读取，
      * 因此伪造数量没有意义。
      */
-    private static OpResult deposit(ServerPlayer player, DiskBackend ref, DeviceSlots device, List<String> args) {
+    private static OpResult deposit(ServerPlayer player, DiskBackend ref, List<String> args) {
         PlayerDisk disk = ref.disk();
         String folderId = inner(arg(args, 0, disk.defaultDropFolderId()));
         if (folderId == null || !disk.exists(folderId)) {
@@ -912,21 +912,6 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.nothing_to_deposit");
         }
 
-        // 容量校验：储存空间由储存卡提供。整批超出就整批拒绝，不做部分入库——否则客户端
-        // 会以为「都存进去了」，而服务端只收了一部分，两边对不上。
-        // 设备里插着的那张卡也算额度：卡插进去就不在物品栏里了。
-        long incoming = 0L;
-        for (DiskService.Deposit entry : deposits) {
-            incoming += entry.amount();
-        }
-        long used = disk.totalQuantity();
-        if (!ref.isRestricted()) {
-            long capacity = DiskAccess.capacity(player, device.cardCount());
-            if (used + incoming > capacity) {
-                return OpResult.fail("informationera.msg.disk_full", used + " / " + capacity);
-            }
-        }
-
         // 第二步：先全部入账。只有这一步完全成功，才去扣槽位——
         // 反过来做的话，中途失败就需要「还回物品」，稍有不慎就会复制。
         OpResult result = DiskService.depositAll(disk, folderId, deposits);
@@ -949,9 +934,9 @@ public final class DiskRequestDispatcher {
      *
      * <p>客户端只带点击时看到的 item/组件/数量/菜单 id，服务端重新读取真实 carried；
      * 数量或组件一变就拒绝，避免把另一堆物品存进去。槽位型磁盘按真实 handler 实际接收量
-     * 扣 carried；数量型磁盘整批入账，容量不足整批拒绝。
+     * 扣 carried；数量型磁盘整批入账。
      */
-    private static OpResult depositCarried(ServerPlayer player, DiskBackend ref, DeviceSlots device,
+    private static OpResult depositCarried(ServerPlayer player, DiskBackend ref,
                                            List<String> args) {
         String folderKey = inner(arg(args, 0, DriveKey.rootKey(ref.driveId())));
         if (folderKey.isEmpty() || !ref.disk().exists(folderKey)) {
@@ -991,14 +976,6 @@ public final class DiskRequestDispatcher {
         if (ref.hasRealStorage()) {
             accepted = ref.insert(key, requested, displayName, folderKey);
         } else {
-            if (!ref.isRestricted()) {
-                long capacity = DiskAccess.capacity(player, device.cardCount());
-                if (ref.disk().totalQuantity() + requested > capacity) {
-                    ref.restore(snapshot);
-                    return OpResult.fail("informationera.msg.disk_full",
-                            ref.disk().totalQuantity() + " / " + capacity);
-                }
-            }
             OpResult deposited = ref.disk().deposit(folderKey, key, requested, displayName);
             if (!deposited.isOk()) {
                 ref.restore(snapshot);
@@ -1741,14 +1718,6 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.cross_drive_target_invalid");
         }
         long maxQuantity = available;
-        if (!target.hasRealStorage()) {
-            long capacity = cardCapacity(player);
-            long used = target.disk().totalQuantity();
-            maxQuantity = Math.min(maxQuantity, Math.max(0L, capacity - used));
-            if (maxQuantity <= 0L) {
-                return OpResult.fail("informationera.msg.disk_full", used + " / " + capacity);
-            }
-        }
         ItemStack probe = ItemStacks.stackOf(key, 1L, player.registryAccess());
         if (probe.isEmpty()) {
             return OpResult.fail("informationera.msg.unknown_item", key.itemId());
@@ -1906,8 +1875,8 @@ public final class DiskRequestDispatcher {
             lines.put(key, new CrossDriveTransfer.BatchLine(sourceFile.fileId(), key,
                     sourceFile.name(), available, planned, source.visibleAliases(key).size(),
                     visibleAliasFingerprint(source, key), sourceFile.targetPath()));
-            plannedTotal = saturatingAdd(plannedTotal, planned);
-            availableTotal = saturatingAdd(availableTotal, available);
+            plannedTotal = PlayerDisk.saturatingAdd(plannedTotal, planned);
+            availableTotal = PlayerDisk.saturatingAdd(availableTotal, available);
         }
 
         if (lines.isEmpty()) {
@@ -1994,14 +1963,10 @@ public final class DiskRequestDispatcher {
             }
         }
 
-        long remainingCapacity = target.hasRealStorage()
-                ? Long.MAX_VALUE
-                : Math.max(0L, cardCapacity(player) - target.disk().totalQuantity());
         long totalAccepted = 0L;
         long totalPlanned = 0L;
         int acceptedKinds = 0;
         int skippedExisting = 0;
-        boolean capacityBlocked = false;
         for (CrossDriveTransfer.BatchLine line : ticket.lines()) {
             if (ticket.copy()) {
                 long targetHas = realQuantity(target, line.key());
@@ -2014,16 +1979,10 @@ public final class DiskRequestDispatcher {
                 }
             }
             long desired = source.transferableAmount(line.key(), line.planned());
-            if (remainingCapacity != Long.MAX_VALUE) {
-                desired = Math.min(desired, remainingCapacity);
-            }
             if (desired <= 0L) {
-                if (remainingCapacity != Long.MAX_VALUE && remainingCapacity <= 0L) {
-                    capacityBlocked = true;
-                }
                 continue;
             }
-            totalPlanned = saturatingAdd(totalPlanned, desired);
+            totalPlanned = PlayerDisk.saturatingAdd(totalPlanned, desired);
             PlayerDisk.Snapshot targetSnapshot = target.snapshot();
             String folderId = ensureBatchTargetPath(target.disk(), ticket.targetFolderId(),
                     line.targetPath());
@@ -2082,17 +2041,11 @@ public final class DiskRequestDispatcher {
             }
             source.save();
             target.save();
-            totalAccepted = saturatingAdd(totalAccepted, actual);
+            totalAccepted = PlayerDisk.saturatingAdd(totalAccepted, actual);
             acceptedKinds++;
-            if (remainingCapacity != Long.MAX_VALUE) {
-                remainingCapacity = Math.max(0L, remainingCapacity - actual);
-            }
         }
         if (totalAccepted <= 0L) {
             info.noMutation = true;
-            if (capacityBlocked) {
-                return OpResult.fail("informationera.msg.disk_target_full");
-            }
             return OpResult.ok("informationera.msg.cross_drive_batch_none");
         }
         if (totalAccepted < totalPlanned) {
@@ -2195,13 +2148,6 @@ public final class DiskRequestDispatcher {
         } catch (RuntimeException | LinkageError failure) {
             return -1L;
         }
-    }
-
-    private static long saturatingAdd(long current, long amount) {
-        if (amount <= 0L) {
-            return current;
-        }
-        return current > Long.MAX_VALUE - amount ? Long.MAX_VALUE : current + amount;
     }
 
     private static String ensureBatchTargetPath(PlayerDisk disk, String base, List<String> path) {
@@ -2313,20 +2259,11 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.cross_drive_target_invalid");
         }
 
-        long maxQuantity = ticket.available();
-        if (!target.hasRealStorage()) {
-            long capacity = cardCapacity(player);
-            long used = target.disk().totalQuantity();
-            maxQuantity = Math.min(maxQuantity, Math.max(0L, capacity - used));
-            if (maxQuantity <= 0L) {
-                return OpResult.fail("informationera.msg.disk_full", used + " / " + capacity);
-            }
-        }
         long chosen = ticket.transferAll() ? ticket.available() : requested;
         if (chosen <= 0L || chosen > ticket.available()) {
             return OpResult.fail("informationera.msg.cross_drive_invalid_amount");
         }
-        long quantity = source.transferableAmount(ticket.key(), Math.min(chosen, maxQuantity));
+        long quantity = source.transferableAmount(ticket.key(), chosen);
         if (quantity <= 0L) return OpResult.fail("informationera.msg.not_enough", ticket.key().itemId());
         boolean fullDrain = quantity == ticket.available();
         ItemStack probe = ItemStacks.stackOf(ticket.key(), 1L, player.registryAccess());
@@ -2443,15 +2380,6 @@ public final class DiskRequestDispatcher {
             target.discard(key, inserted);
         }
         target.save();
-    }
-
-    private static long cardCapacity(ServerPlayer player) {
-        PlayerDiskStore store = PlayerDiskStore.get(player.getServer());
-        if (store == null) {
-            return 0L;
-        }
-        DeviceSlots device = store.deviceOf(player.getUUID());
-        return DiskAccess.capacity(player, device.cardCount());
     }
 
     private static boolean intersects(java.util.Set<String> first, java.util.Set<String> second) {

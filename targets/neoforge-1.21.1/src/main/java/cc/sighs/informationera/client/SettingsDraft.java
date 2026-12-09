@@ -17,7 +17,7 @@ final class SettingsDraft {
     private PromptPolicy.AliasDecision withdrawAlias;
     private PromptPolicy.Decision templateOverwrite;
     private PromptPolicy.QuantityDecision crossDriveQuantity;
-    private int crossDriveQuantityExact;
+    private long crossDriveQuantityExact;
     private PromptPolicy.AliasDecision crossDriveAlias;
     private PromptPolicy.Decision crossDriveBatchCopy;
     private PromptPolicy.Decision crossDriveBatchTransfer;
@@ -45,7 +45,7 @@ final class SettingsDraft {
         draft.withdrawAlias = prompts.withdrawAlias();
         draft.templateOverwrite = prompts.templateOverwrite();
         draft.crossDriveQuantity = prompts.crossDriveQuantity();
-        draft.crossDriveQuantityExact = Math.max(0, prompts.crossDriveQuantityExact());
+        draft.crossDriveQuantityExact = Math.max(0L, prompts.crossDriveQuantityExact());
         draft.crossDriveAlias = prompts.crossDriveAlias();
         draft.crossDriveBatchCopy = prompts.crossDriveBatchCopy();
         draft.crossDriveBatchTransfer = prompts.crossDriveBatchTransfer();
@@ -71,7 +71,7 @@ final class SettingsDraft {
         this.withdrawAlias = prompts.withdrawAlias();
         this.templateOverwrite = prompts.templateOverwrite();
         this.crossDriveQuantity = prompts.crossDriveQuantity();
-        this.crossDriveQuantityExact = 0;
+        this.crossDriveQuantityExact = 0L;
         this.crossDriveAlias = prompts.crossDriveAlias();
         this.crossDriveBatchCopy = prompts.crossDriveBatchCopy();
         this.crossDriveBatchTransfer = prompts.crossDriveBatchTransfer();
@@ -92,7 +92,7 @@ final class SettingsDraft {
         if (chipInit == null) chipInit = PromptPolicy.Decision.ASK;
         if (chipInitMode == null) chipInitMode = PromptPolicy.ChipModeDecision.ASK;
         if (chipInitAutoCategorization == null) chipInitAutoCategorization = PromptPolicy.ToggleDecision.ASK;
-        this.crossDriveQuantityExact = Math.max(0, crossDriveQuantityExact);
+        this.crossDriveQuantityExact = Math.max(0L, crossDriveQuantityExact);
     }
 
     /** 返回阻止保存的文案 key；null 表示可以保存。 */
@@ -128,17 +128,17 @@ final class SettingsDraft {
     boolean setExactText(String text) {
         String raw = text == null ? "" : text.trim();
         if (raw.isEmpty()) {
-            crossDriveQuantityExact = 0;
+            crossDriveQuantityExact = 0L;
             exactInvalid = false;
             return true;
         }
         try {
             long parsed = Long.parseLong(raw);
-            if (parsed < 0L || parsed > Integer.MAX_VALUE) {
+            if (parsed < 0L) {
                 exactInvalid = true;
                 return false;
             }
-            crossDriveQuantityExact = (int) parsed;
+            crossDriveQuantityExact = parsed;
             exactInvalid = false;
             return true;
         } catch (NumberFormatException malformed) {
@@ -148,7 +148,7 @@ final class SettingsDraft {
     }
 
     ExplorerPreferences.ClientSettings toSettings() {
-        int exact = exactInvalid ? 0 : Math.max(0, crossDriveQuantityExact);
+        long exact = exactInvalid ? 0L : Math.max(0L, crossDriveQuantityExact);
         return new ExplorerPreferences.ClientSettings(doubleClickViewsRecipe, hideExplorerOnRecipeViewer,
                 showDiskCountInTooltips,
                 new PromptPolicy.Policies(fileConflict, withdrawAlias, templateOverwrite,

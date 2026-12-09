@@ -7,7 +7,7 @@ package cc.sighs.informationera.client;
  * 打开其它窗口都只更新状态，不会自行置位。一次置位最多消费一个空白芯片状态；取消后同一
  * 枚芯片的迟到状态包不会再次触发，只有下一次显式打开资源管理器才会重新评估。
  *
- * <p>纯逻辑，不依赖 DOM，可直接单元测试。
+ * <p>纯逻辑，不依赖 DOM，可直接独立验证。
  */
 final class ChipInitPromptTrigger {
 

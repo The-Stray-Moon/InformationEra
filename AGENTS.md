@@ -20,13 +20,13 @@
 
 ## 构建与验证
 
+- 禁止使用 JUnit：不得新增、恢复或保留 JUnit 测试及其专属依赖、源码目录或 Gradle 配置。
 - 单版本开发使用目标目录的 wrapper 和指定 JDK；标准验证为：
   ```bash
-  ./gradlew.bat test
   ./gradlew.bat clean build
   ```
 - 共享层可在根目录执行 `./gradlew.bat -p common build`，但 common 构建成功不能代替目标构建。
-- 为行为修改补充或更新现有测试；检查最终 JAR 的类、元数据和资源。目标由构建自动发现，不维护固定版本名单。
+- 行为修改用 AutoJS 验证，并检查最终 JAR 的类、元数据和资源；目标由构建自动发现，不维护固定版本名单。
 - 游戏行为必须用 AutoJS 验证：client side 验证 UI/输入，server side 验证权威状态；检查真实返回值和错误信息。构建成功、无异常或静态推测不能替代运行验证。
 - AutoJS 验证必须使用 `AutoJS.background(true)` 后台模式，通过脚本操作 UI/输入，不控制真实鼠标，并将游戏音频静音；结束后恢复后台设置及临时修改的状态。
 - Java/Mixin/注册内容改动需重新构建并重启后验证；脚本重载不是 Java 热替换。AutoJS、Rhino、KubeJS 仅用于开发运行配置，不打入发布依赖。

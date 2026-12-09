@@ -8,7 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 使用手册的纯 Java 搜索与 HTML 文本工具，不依赖 AUI 或 Minecraft，可直接单元测试。
+ * 使用手册的纯 Java 搜索与 HTML 文本工具，不依赖 AUI 或 Minecraft，可直接独立验证。
  *
  * <p>匹配规则：
  * <ul>

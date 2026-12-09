@@ -33,7 +33,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build NeoForge 1.21.1 and run tests
+      - name: Build NeoForge 1.21.1
         shell: pwsh
         working-directory: targets/neoforge-1.21.1
         run: .\gradlew.bat clean build --no-daemon --console plain

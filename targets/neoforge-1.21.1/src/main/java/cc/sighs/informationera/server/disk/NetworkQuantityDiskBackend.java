@@ -88,7 +88,7 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
             if (key == null) {
                 continue;
             }
-            counts.merge(key, entry.amount(), NetworkQuantityDiskBackend::saturatingAdd);
+            counts.merge(key, entry.amount(), PlayerDisk::saturatingAdd);
             names.putIfAbsent(key, entry.stack().getHoverName().getString());
         }
         try {
@@ -405,13 +405,6 @@ final class NetworkQuantityDiskBackend implements DiskBackend {
 
     private ItemStack probe(ItemKey key) {
         return ItemStacks.stackOf(key, 1L, player.registryAccess());
-    }
-
-    private static long saturatingAdd(long first, long second) {
-        if (second <= 0L) {
-            return first;
-        }
-        return first > Long.MAX_VALUE - second ? Long.MAX_VALUE : first + second;
     }
 
     @Override

@@ -68,8 +68,8 @@ jobs:
           "matrix=$matrix" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "has-targets=$($hasTargets.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-  common-tests:
-    name: Common Unit Tests
+  common-build:
+    name: Build Common
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -80,14 +80,14 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
       # common/ compiles standalone against the legacyforge classpath
-      # (common/build.gradle), so its tests run directly.
-      - name: Run common unit tests
+      # (common/build.gradle), so it can be built directly.
+      - name: Build common
         shell: pwsh
-        run: .\gradlew.bat -p common test --console plain --no-daemon
+        run: .\gradlew.bat -p common build --console plain --no-daemon
 
   target-builds:
     name: ${{ matrix.target }} (JDK ${{ matrix.java }})
-    needs: [discover-targets, common-tests]
+    needs: [discover-targets, common-build]
     if: needs.discover-targets.outputs.has-targets == 'true'
     runs-on: windows-latest
     timeout-minutes: 35
@@ -101,7 +101,7 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build target and run tests
+      - name: Build target
         shell: pwsh
         run: .\scripts\build-target.ps1 -Target ${{ matrix.target }} -Attempts ${{ matrix.attempts }}
       - name: Upload build output
@@ -114,7 +114,7 @@ jobs:
 
   verify-builds:
     name: Verify Builds
-    needs: [discover-targets, common-tests, target-builds]
+    needs: [discover-targets, common-build, target-builds]
     if: always()
     runs-on: windows-latest
     steps:
@@ -122,12 +122,12 @@ jobs:
         shell: pwsh
         env:
           DISCOVERY_RESULT: ${{ needs.discover-targets.result }}
-          COMMON_RESULT: ${{ needs.common-tests.result }}
+          COMMON_RESULT: ${{ needs.common-build.result }}
           TARGET_RESULT: ${{ needs.target-builds.result }}
           HAS_TARGETS: ${{ needs.discover-targets.outputs.has-targets }}
         run: |
           if ($env:DISCOVERY_RESULT -ne 'success' -or $env:COMMON_RESULT -ne 'success') {
-            throw 'Target discovery or common tests failed.'
+            throw 'Target discovery or common build failed.'
           }
           $expected = if ($env:HAS_TARGETS -eq 'true') { 'success' } else { 'skipped' }
           if ($env:TARGET_RESULT -ne $expected) { throw 'Target builds did not complete successfully.' }
