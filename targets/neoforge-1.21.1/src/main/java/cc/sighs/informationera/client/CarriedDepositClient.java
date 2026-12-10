@@ -72,7 +72,7 @@ final class CarriedDepositClient {
     }
 
     /** 发送一次入库；返回是否真的发出了请求。 */
-    static boolean deposit(FileExplorerController controller, String folderId) {
+    static boolean deposit(String folderId) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
             return false;
@@ -101,10 +101,6 @@ final class CarriedDepositClient {
         lastSentAt = now;
         String displayName = carried.getHoverName().getString();
         DiskClient.depositCarried(folderId, key, count, displayName, menu.containerId);
-        if (controller != null) {
-            controller.showTransientStatus(FileExplorerText.t(
-                    "informationera.msg.depositing", displayName));
-        }
         return true;
     }
 }

@@ -622,7 +622,7 @@ public final class PlayerDisk {
             fileMap.put(file.id(), file);
             children.get(target).add(file.id());
         }
-        return OpResult.ok("informationera.msg.deposited", String.valueOf(amount));
+        return OpResult.ok("");
     }
 
     /** 入库（不指定显示名，用 id 派生的名字）。 */

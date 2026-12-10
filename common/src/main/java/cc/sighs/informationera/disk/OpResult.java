@@ -3,7 +3,7 @@ package cc.sighs.informationera.disk;
 /**
  * 磁盘操作结果。
  *
- * <p>{@code messageKey} 是语言文件键（例如 {@code informationera.msg.deposited}），
+ * <p>{@code messageKey} 是语言文件键（例如 {@code informationera.msg.withdrawn}），
  * 因此 common 层不需要依赖任何本地化实现，由 target 侧负责翻译成玩家看到的文字。
  * {@code arg} 是可选的格式化参数（数量、名称等）。
  */

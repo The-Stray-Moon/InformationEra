@@ -349,10 +349,6 @@ public final class FileExplorerController {
         return fs.folder(key) == null ? null : key;
     }
 
-    void showTransientStatus(String message) {
-        setStatus(message);
-    }
-
     String currentFolderName() {
         VirtualFileSystem.Folder folder = fs.folder(currentKey);
         return folder != null ? folder.name : t("informationera.fe.title");
@@ -1076,7 +1072,7 @@ public final class FileExplorerController {
             e.preventDefault();
             e.stopImmediatePropagation();
             me.consumeNative();
-            CarriedDepositClient.deposit(this, folder);
+            CarriedDepositClient.deposit(folder);
         }, true);
         document.addEventListener("mouseup", e -> {
             if (!(e instanceof MouseEvent me) || me.button != 0
@@ -1094,7 +1090,7 @@ public final class FileExplorerController {
             e.preventDefault();
             e.stopImmediatePropagation();
             me.consumeNative();
-            CarriedDepositClient.deposit(this, folder);
+            CarriedDepositClient.deposit(folder);
         }, true);
     }
 

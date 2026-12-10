@@ -1008,7 +1008,7 @@ public final class DiskRequestDispatcher {
         if (accepted < requested) {
             return OpResult.ok("informationera.msg.carried_partial", accepted + "|" + requested);
         }
-        return OpResult.ok("informationera.msg.deposited", String.valueOf(accepted));
+        return OpResult.ok("");
     }
 
     /**
@@ -1190,7 +1190,6 @@ public final class DiskRequestDispatcher {
             return OpResult.fail("informationera.msg.nothing_to_deposit");
         }
 
-        int kinds = 0;
         long total = 0L;
         long acceptedTotal = 0L;
         for (DepositSource source : sources) {
@@ -1211,7 +1210,6 @@ public final class DiskRequestDispatcher {
             source.slot().setChanged();
             acceptedTotal += accepted;
             total += source.count();
-            kinds++;
         }
         if (acceptedTotal <= 0L) {
             return OpResult.fail("informationera.msg.disk_target_full");
@@ -1222,7 +1220,7 @@ public final class DiskRequestDispatcher {
             return OpResult.ok("informationera.msg.disk_partial",
                     acceptedTotal + "|" + total);
         }
-        return OpResult.ok("informationera.msg.deposited_kinds", acceptedTotal + "|" + kinds);
+        return OpResult.ok("");
     }
 
     /** 取到容器槽位：只有真实取出并成功放入槽位后，才按实际数量扣布局。 */

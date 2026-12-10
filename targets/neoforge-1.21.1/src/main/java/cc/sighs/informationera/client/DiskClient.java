@@ -507,12 +507,6 @@ public final class DiskClient {
         ToastManager.show(text);
     }
 
-    public static void showStatus(String text) {
-        if (text != null && !text.isEmpty()) {
-            ToastManager.show(text);
-        }
-    }
-
     public static HolderLookup.Provider registryProvider() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != null) {

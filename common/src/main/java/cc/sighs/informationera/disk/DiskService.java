@@ -31,7 +31,6 @@ public final class DiskService {
             return OpResult.fail("informationera.msg.nothing_to_deposit");
         }
         long total = 0L;
-        int kinds = 0;
         for (Deposit entry : entries) {
             if (entry == null || entry.key() == null || entry.amount() <= 0L) {
                 continue;
@@ -41,13 +40,11 @@ public final class DiskService {
                 return result;
             }
             total = PlayerDisk.saturatingAdd(total, entry.amount());
-            kinds++;
         }
         if (total <= 0L) {
             return OpResult.fail("informationera.msg.nothing_to_deposit");
         }
-        return OpResult.ok("informationera.msg.deposited_kinds",
-                total + "|" + kinds);
+        return OpResult.ok("");
     }
 
     /**

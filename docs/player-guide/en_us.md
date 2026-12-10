@@ -154,6 +154,8 @@ The “Allow items with 0 stock” option in Disk Settings controls whether zero
 
 On a vanilla container screen such as your inventory or a chest, press `Alt + left-click` on a real item slot. The items go directly into a disk without passing through the mouse cursor.
 
+Hold `Alt + left-click` and sweep the mouse across other real item slots in the same container screen to deposit every item along the way. Each slot is handled at most once per gesture; empty slots and slots that cannot be deposited are skipped. Releasing the left button or `Alt` ends the gesture, and the next sweep must start with a new press.
+
 You can also hold the left button on a real slot and drag onto a folder row, an address breadcrumb, or empty space in the File Explorer content area, then release to deposit into that folder. Releasing on a file row does not deposit.
 
 The destination is determined in this order:
@@ -404,7 +406,7 @@ The world save stores disk layouts and device slots, path rules, disk settings, 
 ### Global and item actions
 
 - `K`: open File Explorer while the desktop is visible.
-- `Alt + left-click`: deposit from a real slot; withdraw from a File Explorer item file into your inventory.
+- `Alt + left-click`: deposit from a real slot; hold and sweep across multiple real slots to deposit continuously; withdraw from a File Explorer item file into your inventory.
 - `Alt + R`: view recipes for the single selected item; requires JEI or EMI.
 - `Alt + U`: view uses for the single selected item; requires JEI or EMI.
 - `Alt + F`: search the entire disk for the current item identity.
