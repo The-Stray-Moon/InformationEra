@@ -27,20 +27,20 @@
 
 .pr-badge-special {
     background: rgba(138, 107, 214, .18);
-    color: #c9b5ff;
+    color: var(--ink);
 }
 
 .pr-special-mode {
     padding: 8px 10px;
     border-radius: 6px;
     background: rgba(138, 107, 214, .14);
-    color: #e4dbff;
+    color: var(--ink);
     font-weight: 600;
 }
 
 .pr-special-default {
     padding: 6px 0;
-    color: #d8d9dc;
+    color: var(--ink-muted);
     font-size: 13px;
 }
 
@@ -298,7 +298,7 @@
 .pr-container-row .pr-container-name {
     flex: 1 1 auto;
     min-width: 0;
-    color: #ffffff;
+    color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

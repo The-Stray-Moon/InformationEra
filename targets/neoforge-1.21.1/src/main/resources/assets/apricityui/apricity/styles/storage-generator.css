@@ -77,35 +77,57 @@
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
 }
 
+/* 状态行采用 label 在上、value 在下的两行布局：值拿到整行宽度，
+ * 中英文上限/状态文本都能完整显示；AUI 对 flex/grid 窄列内换行的高度计算不可靠，
+ * 因此不再用并排窄列，行高由 label + value 的自然高度决定。 */
 .sg-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    min-height: 20px;
+    display: block;
+    min-height: 0;
 }
 
 .sg-label {
-    flex: 0 0 92px;
+    display: block;
+    width: auto;
     font-size: 12px;
     color: var(--ink-muted);
-    line-height: 1.35;
+    line-height: 1.2;
 }
 
 .sg-value {
-    flex: 1 1 auto;
-    min-width: 0;
+    display: block;
+    width: auto;
     font-size: 13px;
     color: var(--ink);
-    line-height: 1.35;
-    word-break: break-all;
+    line-height: 1.25;
+    word-break: normal;
+}
+
+.sg-row .badge {
+    margin-top: 1px;
+    white-space: nowrap;
+}
+
+#sg-window .sg-rows {
+    padding: 8px 10px;
+}
+
+#sg-window .sg-row .badge {
+    min-height: 20px;
+    padding: 1px 8px;
+}
+
+#sg-window .sg-legend {
+    gap: 5px;
+    padding: 8px 10px;
 }
 
 .sg-mono {
     font-family: monospace;
     font-size: 12px;
+    word-break: break-all;
 }
 
 .sg-legend {

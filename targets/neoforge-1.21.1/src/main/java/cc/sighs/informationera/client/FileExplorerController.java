@@ -3589,9 +3589,22 @@ public final class FileExplorerController {
         double top = Math.max(8, (viewport.height() - 360) / 2);
         dialog.setInlineStyleProperty("left", px(left));
         dialog.setInlineStyleProperty("top", px(top));
+        // 主题的 .modal 自带 z-index:1，而属性遮罩是 200；仅改 display 会落在遮罩下面。
+        // 其他应用弹窗由主题/项目 CSS 或 setTopLayer 处理，这里使用 AUI 的 top layer，
+        // 遮罩在下、弹窗在上，且不改主题自己的尺寸/位置/视觉层级。
+        if (overlay != null) {
+            overlay.setTopLayer(true);
+        }
+        dialog.setTopLayer(true);
         dialog.setInlineStyleProperty("display", "flex");
         if (overlay != null) {
             overlay.setInlineStyleProperty("display", "block");
+        }
+        // AUI 的 top layer 绘制列表不会因为 display:none -> flex 自动收集在隐藏期间
+        // 重建的子树；首次打开时 setTopLayer(true) 会把文档根标脏正是它看起来正常的原因。
+        // 关闭后重开 topLayer 值不变，必须显式重建 top layer paint list，否则只有标题重绘。
+        if (document.documentElement != null) {
+            document.markDirty(document.documentElement, 11);
         }
     }
 

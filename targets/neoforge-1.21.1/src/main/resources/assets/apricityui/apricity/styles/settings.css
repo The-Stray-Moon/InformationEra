@@ -29,7 +29,7 @@
     display: flex;
     align-items: center;
     padding: 0 12px;
-    color: #ffffff;
+    color: var(--ink);
     font-family: OreDisplay, "Microsoft YaHei";
     font-size: 18px;
     line-height: 1;
@@ -70,7 +70,7 @@
 .st-section-title {
     flex: 1 1 auto;
     min-width: 0;
-    color: #ffffff;
+    color: var(--ink);
     font-family: OreDisplay, "Microsoft YaHei";
     font-size: 16px;
     line-height: 1.2;
@@ -106,9 +106,13 @@
     padding-right: 188px;
 }
 
+#st-window .st-row .st-row-text {
+    padding-right: 164px;
+}
+
 .st-label {
     display: block;
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-sm);
     line-height: 1.35;
 }
@@ -119,6 +123,10 @@
     color: var(--ink-muted);
     font-size: var(--font-sm);
     line-height: 1.4;
+}
+
+#st-window .st-help {
+    font-size: 12px;
 }
 
 .st-control {
@@ -133,10 +141,19 @@
     gap: 8px;
 }
 
+#st-window .st-control {
+    width: 168px;
+    min-width: 168px;
+}
+
 .st-select {
     width: 176px;
     min-height: 34px;
     padding: 5px 8px;
+}
+
+#st-window .st-select {
+    width: 168px;
 }
 
 .st-number {
@@ -167,7 +184,7 @@
 }
 
 .st-info-value {
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-sm);
     line-height: 1.4;
     text-align: right;

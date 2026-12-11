@@ -6,7 +6,8 @@
   "mixins": [
   ],
   "client": [
-    "AbstractContainerScreenFloatingItemMixin"
+    "AbstractContainerScreenFloatingItemMixin",
+    "ThemeSwitcherMixin"
   ],
   "injectors": {
     "defaultRequire": 1

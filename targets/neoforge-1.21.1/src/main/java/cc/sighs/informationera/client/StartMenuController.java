@@ -71,6 +71,12 @@ public final class StartMenuController {
         return windowSession != null;
     }
 
+    static void applyTheme() {
+        if (document != null) {
+            ExplorerTheme.apply(document);
+        }
+    }
+
     /** 打开单实例开始菜单窗口；已存在时恢复并聚焦。 */
     static void open() {
         if (!DesktopScreenGate.isVisible()) {
@@ -228,7 +234,7 @@ public final class StartMenuController {
     private static void appendDeviceView(StringBuilder sb, DeviceSlots device) {
         sb.append("<div class=\"fe-start-cover\">")
           .append("<texture class=\"fe-start-cover-img\" src=\"informationera:textures/gui/cover.png\"")
-          .append(" style=\"width:320px;height:200px;\"></texture>")
+          .append(" style=\"width:256px;height:160px;\"></texture>")
           .append("</div>");
 
         sb.append("<div class=\"fe-start-table\" role=\"table\">")

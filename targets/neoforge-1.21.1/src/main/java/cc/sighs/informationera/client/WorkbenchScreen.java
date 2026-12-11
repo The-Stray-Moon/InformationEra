@@ -10,10 +10,11 @@ import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
+import com.sighs.apricityui.layout.Position;
+import com.sighs.apricityui.parser.Color;
 import com.sighs.apricityui.render.Base;
 import com.sighs.apricityui.render.Mask;
 import com.sighs.apricityui.render.PoseMatrices;
-import com.sighs.apricityui.ui.Tooltip;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ImageButton;
@@ -21,6 +22,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.CraftingMenu;
@@ -54,6 +56,9 @@ final class WorkbenchScreen extends CraftingScreen {
     private static final int GUI_WIDTH = 176;
     private static final int GUI_HEIGHT = 205;
     private static final float OVERLAY_Z = 5000.0F;
+    private static final int TOOLTIP_MAX_TEXT_WIDTH = 170;
+    private static final int TOOLTIP_PADDING = 5;
+    private static final int TOOLTIP_GAP = 4;
 
     private final Screen previousScreen;
 
@@ -69,9 +74,9 @@ final class WorkbenchScreen extends CraftingScreen {
     private Element sliderThumb;
     private Element sliderHit;
     private Element craftButton;
-    private Element craftTip;
     private Element readAllCheckbox;
     private Element readAllLabel;
+    private Element readAllRow;
     private Element outInventoryButton;
     private Element outDiskButton;
     private Element statusLine;
@@ -87,6 +92,9 @@ final class WorkbenchScreen extends CraftingScreen {
     private int lastHeight = -1;
     private int lastReservedWidth = -1;
     private int lastHoveredSlot = -2;
+    /** 最近一次工作台鼠标事件的 GUI 坐标；自定义提示只由这里驱动，不读真实屏外鼠标。 */
+    private double tooltipMouseX = -1.0d;
+    private double tooltipMouseY = -1.0d;
 
     private long maxBatches;
     private long selectedBatches;
@@ -101,6 +109,8 @@ final class WorkbenchScreen extends CraftingScreen {
     /** 合成回包里的结果至少保留这么久，避免紧接着的周期状态包把提示清掉。 */
     private long statusHoldUntil;
     private boolean draggingSlider;
+    /** 本次左/右键按下已被 AUI 消费，释放时不能再交给原版槽位处理。 */
+    private boolean auiMouseCaptured;
     private long lastStatusAt;
     private boolean statusDirty;
     private List<ItemStack> lastSlots = List.of();
@@ -182,19 +192,152 @@ final class WorkbenchScreen extends CraftingScreen {
         updateSlotHover();
         drawDocument(graphics);
         renderHoverTooltip(graphics, mouseX, mouseY);
+        renderCustomTooltip(graphics);
         graphics.flush();
+    }
+
+    // ------------------------------------------------------------ 鼠标输入
+    //
+    // 工作台文档是 manuallyRendered：AUI 的全局 MouseEvent 分发会跳过它，所以这里
+    // 必须按文档定向转发。先让 AUI 命中控件；只有它通过 consumeNative 明确接管时
+    // 才跳过原版，否则继续交给 super 处理原生槽位。mouseReleased 无条件先转发，
+    // 保证滑条在槽位区域松开也能收到 mouseup。
+
+    @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        super.mouseMoved(mouseX, mouseY);
+        tooltipMouseX = mouseX;
+        tooltipMouseY = mouseY;
+        if (hasLiveDocument()) {
+            MouseEvent.tiggerEvent(newMouseEvent("mousemove", mouseX, mouseY, -1), document);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (!hasLiveDocument()) {
+            auiMouseCaptured = false;
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+        MouseEvent event = newMouseEvent("mousedown", mouseX, mouseY, button);
+        MouseEvent.tiggerEvent(event, document);
+        // 有些控件只在 click 里 consumeNative；按下时也要把它们视为 AUI 控件，
+        // 否则原版会先吃掉这次点击。body/面板不在列表里，槽位点击仍走 super。
+        if (event.isNativeConsumed() || isAuiControl(event.target)) {
+            auiMouseCaptured = true;
+            return true;
+        }
+        // body/面板上的 mousedown 不算消费；原版槽位仍要收到这次点击。
+        auiMouseCaptured = false;
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        boolean captured = auiMouseCaptured;
+        auiMouseCaptured = false;
+        if (!hasLiveDocument()) {
+            return super.mouseReleased(mouseX, mouseY, button);
+        }
+        MouseEvent event = newMouseEvent("mouseup", mouseX, mouseY, button);
+        MouseEvent.tiggerEvent(event, document);
+        // 按下已被 AUI 接管（滑条/按钮）时不能把释放交给槽位，否则拖出滑条后
+        // 在槽位上松手会把 carried 物品放进槽位。
+        if (captured || event.isNativeConsumed()) {
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button,
+                                double dragX, double dragY) {
+        if (!hasLiveDocument()) {
+            return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        }
+        tooltipMouseX = mouseX;
+        tooltipMouseY = mouseY;
+        MouseEvent event = newMouseEvent("mousemove", mouseX, mouseY, -1);
+        event.movementX = dragX;
+        event.movementY = dragY;
+        MouseEvent.tiggerEvent(event, document);
+        if (auiMouseCaptured) {
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY,
+                                 double scrollX, double scrollY) {
+        if (!hasLiveDocument()) {
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        }
+        MouseEvent event = newMouseEvent("wheel", mouseX, mouseY, -1);
+        event.deltaX = -scrollX * 50.0d;
+        event.deltaY = -scrollY * 50.0d;
+        event.scrollDelta = event.deltaY;
+        event.cancelable = true;
+        MouseEvent.tiggerEvent(event, document);
+        if (event.isNativeConsumed()) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    private boolean hasLiveDocument() {
+        return document != null && document.isActive();
+    }
+
+    private MouseEvent newMouseEvent(String type, double mouseX, double mouseY, int button) {
+        MouseEvent event = new MouseEvent(type, new Position(mouseX, mouseY), button);
+        event.altKey = hasAltDown();
+        event.shiftKey = hasShiftDown();
+        event.controlKey = hasControlDown();
+        return event;
+    }
+
+    private boolean isAuiControl(Object target) {
+        return isInside(target, diskSelect)
+                || isInside(target, diskPopup)
+                || isInside(target, sliderHit)
+                || isInside(target, craftButton)
+                || isInside(target, readAllCheckbox)
+                || isInside(target, outInventoryButton)
+                || isInside(target, outDiskButton);
     }
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        // AUI 文档在物品之后绘制，窗口底图不能放进 CSS（不透明背景会盖住原生槽位物品），
+        // 因此仍由这里铺底；颜色取固定 Ore 皮肤的 canvas/surface token。
+        int edge = themeColor("--edge", 0xFF1E1E1F);
+        int surface = themeColor("--surface", 0xFF313233);
+        int deep = themeColor("--surface-deep", 0xFF242425);
         int x = winX;
         int y = winY;
-        graphics.fill(x, y, x + GUI_WIDTH, y + GUI_HEIGHT, 0xFF1E1E1F);
-        graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + GUI_HEIGHT - 2, 0xFF313233);
-        graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + 20, 0xFF242425);
-        graphics.fill(x + 4, y + 22, x + GUI_WIDTH - 4, y + 40, 0xFF2A2B2C);
-        graphics.fill(x + 4, y + 42, x + GUI_WIDTH - 4, y + 111, 0xFF242425);
-        graphics.fill(x + 4, y + 115, x + GUI_WIDTH - 4, y + 199, 0xFF242425);
+        graphics.fill(x, y, x + GUI_WIDTH, y + GUI_HEIGHT, edge);
+        graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + GUI_HEIGHT - 2, surface);
+        graphics.fill(x + 2, y + 2, x + GUI_WIDTH - 2, y + 20, deep);
+        graphics.fill(x + 4, y + 22, x + GUI_WIDTH - 4, y + 40, deep);
+        graphics.fill(x + 4, y + 42, x + GUI_WIDTH - 4, y + 111, deep);
+        graphics.fill(x + 4, y + 115, x + GUI_WIDTH - 4, y + 199, deep);
+    }
+
+    /** 读固定 Ore 皮肤作用域上的自定义属性；样式表尚未加载时退回 Ore 的暗色值。 */
+    private int themeColor(String token, int fallback) {
+        // 自定义属性不是通过 getCustomProperty 沿父链继承的；主题 token 定义在 body 上，
+        // 因此从 body 读取，窗口元素上读只会得到 null。
+        Element source = document != null && document.body != null ? document.body : window;
+        if (source == null) {
+            return fallback;
+        }
+        String value = source.getCustomProperty(token);
+        if (value == null || value.isBlank() || value.contains("var(")) {
+            return fallback;
+        }
+        int parsed = Color.parse(value);
+        return parsed == 0 && !"transparent".equalsIgnoreCase(value.trim()) ? fallback : parsed;
     }
 
     @Override
@@ -241,10 +384,11 @@ final class WorkbenchScreen extends CraftingScreen {
 
     @Override
     public void removed() {
-        hideCraftTip();
+        auiMouseCaptured = false;
+        tooltipMouseX = -1.0d;
+        tooltipMouseY = -1.0d;
         WorkbenchClient.onScreenClosed(this);
         if (document != null) {
-            Tooltip.hide(document);
             document.remove();
             document = null;
         }
@@ -365,11 +509,16 @@ final class WorkbenchScreen extends CraftingScreen {
                 stale.remove();
             }
         }
-        hideCraftTip();
+        auiMouseCaptured = false;
+        tooltipMouseX = -1.0d;
+        tooltipMouseY = -1.0d;
         document = Document.create(TEMPLATE);
         if (document == null) {
             return false;
         }
+        // 工作台固定使用 Ore 皮肤，不随任务栏全局主题切换；这里只在文档创建时写入一次，
+        // 全局换肤流程不会重新应用工作台，避免每 tick / 每次换肤重写 DOM。
+        ExplorerTheme.applyDefault(document);
         // 由 render() 在 super.render 之后手动绘制，禁止 AUI 自动先画一遍，
         // 否则下拉列表会落在原版槽位物品下面。
         document.setManuallyRendered(true);
@@ -394,9 +543,9 @@ final class WorkbenchScreen extends CraftingScreen {
         sliderHit = document.getElementById("wb-slider-hit");
         craftButton = document.getElementById("wb-craft");
         statusLine = document.getElementById("wb-status");
-        craftTip = document.getElementById("wb-craft-tip");
         readAllCheckbox = document.getElementById("wb-read-all");
         readAllLabel = document.getElementById("wb-read-all-label");
+        readAllRow = document.getElementById("wb-read-all-row");
         outInventoryButton = document.getElementById("wb-out-inv");
         outDiskButton = document.getElementById("wb-out-disk");
         arrow = document.getElementById("wb-arrow");
@@ -429,7 +578,6 @@ final class WorkbenchScreen extends CraftingScreen {
 
     private void bindEvents() {
         if (diskSelect != null) {
-            Tooltip.bindTranslation(diskSelect, "informationera.workbench.disk_tooltip");
             diskSelect.addEventListener("click", event -> {
                 event.stopPropagation();
                 if (event instanceof MouseEvent mouse) {
@@ -472,8 +620,14 @@ final class WorkbenchScreen extends CraftingScreen {
             });
         }
         document.addEventListener("mousemove", event -> {
-            if (draggingSlider && event instanceof MouseEvent mouse) {
-                updateSelectionFromPointer(mouse.clientX);
+            if (event instanceof MouseEvent mouse) {
+                Position gui = document.documentToGuiPosition(
+                        new Position(mouse.clientX, mouse.clientY));
+                tooltipMouseX = gui.x;
+                tooltipMouseY = gui.y;
+                if (draggingSlider) {
+                    updateSelectionFromPointer(mouse.clientX);
+                }
             }
         });
         document.addEventListener("mouseup", event -> draggingSlider = false);
@@ -490,12 +644,6 @@ final class WorkbenchScreen extends CraftingScreen {
                     mouse.consumeNative();
                 }
             });
-            craftButton.addEventListener("mouseenter", event -> {
-                if (craftButton.getClassList().contains("disabled")) {
-                    showCraftTip();
-                }
-            });
-            craftButton.addEventListener("mouseleave", event -> hideCraftTip());
         }
         if (readAllCheckbox != null) {
             readAllCheckbox.addEventListener("click", event -> {
@@ -530,10 +678,6 @@ final class WorkbenchScreen extends CraftingScreen {
     }
 
     private void localize() {
-        if (craftTip != null) {
-            craftTip.setTextContent(
-                    FileExplorerText.t("informationera.workbench.craft_disabled_tooltip"));
-        }
         if (readAllLabel != null) {
             readAllLabel.setTextContent(
                     FileExplorerText.t("informationera.workbench.read_all_disks"));
@@ -720,6 +864,144 @@ final class WorkbenchScreen extends CraftingScreen {
         }
     }
 
+    private record HoverTip(String text, Element anchor) {
+    }
+
+    /**
+     * 工作台自己的悬浮提示：不经过 AUI Tooltip，直接在 Screen 最后绘制。
+     * 命中由 AUI 的 hitTest 提供（只用于确定鼠标下是哪个控件），提示内容和样式全部在这里管理。
+     */
+    private HoverTip customTooltipAt() {
+        if (!hasLiveDocument() || tooltipMouseX < 0.0d || tooltipMouseY < 0.0d) {
+            return null;
+        }
+        Element hit = document.hitTest(document.screenToDocumentPosition(
+                new Position(tooltipMouseX, tooltipMouseY)));
+        if (hit == null) {
+            return null;
+        }
+        if (isInside(hit, diskSelect)) {
+            String name = diskText == null ? "" : diskText.getTextContent();
+            name = name == null ? "" : name.trim();
+            String hint = FileExplorerText.t("informationera.workbench.disk_tooltip");
+            return new HoverTip(name.isEmpty() ? hint : name + "\n" + hint, diskSelect);
+        }
+        if (isInside(hit, sliderHit) || isInside(hit, sliderValue)) {
+            String text = FileExplorerText.t("informationera.workbench.batch_tooltip",
+                    Long.toString(selectedBatches), Long.toString(maxBatches));
+            return new HoverTip(text, isInside(hit, sliderValue) ? sliderValue : sliderHit);
+        }
+        if (isInside(hit, readAllRow) || isInside(hit, readAllCheckbox) || isInside(hit, readAllLabel)) {
+            Element anchor = readAllRow != null ? readAllRow : readAllCheckbox;
+            return new HoverTip(FileExplorerText.t("informationera.workbench.read_all_tooltip"), anchor);
+        }
+        if (isInside(hit, craftButton)) {
+            String key;
+            if (busy) {
+                key = "informationera.workbench.craft_busy_tooltip";
+            } else if (maxBatches <= 0L || selectedBatches <= 0L) {
+                key = "informationera.workbench.craft_disabled_tooltip";
+            } else {
+                key = "informationera.workbench.craft_tooltip";
+            }
+            return new HoverTip(FileExplorerText.t(key), craftButton);
+        }
+        if (isInside(hit, outInventoryButton)) {
+            return new HoverTip(FileExplorerText.t("informationera.workbench.output_inventory_tooltip"),
+                    outInventoryButton);
+        }
+        if (isInside(hit, outDiskButton)) {
+            return new HoverTip(FileExplorerText.t("informationera.workbench.output_disk_tooltip"),
+                    outDiskButton);
+        }
+        Element help = findDiskHelp();
+        if (help != null && isInside(hit, help)) {
+            String text = help.getTextContent();
+            text = text == null ? "" : text.trim();
+            return new HoverTip(text.isEmpty()
+                    ? FileExplorerText.t(GuideTopic.WORKBENCH.labelKey()) : text, help);
+        }
+        return null;
+    }
+
+    private Element findDiskHelp() {
+        if (diskPopup == null) {
+            return null;
+        }
+        for (Element child : diskPopup.getChildren()) {
+            if (child.getClassList().contains("wb-disk-help")) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private void renderCustomTooltip(GuiGraphics graphics) {
+        HoverTip tip = customTooltipAt();
+        if (tip == null || tip.anchor() == null) {
+            return;
+        }
+        int wrapWidth = Math.max(40, Math.min(TOOLTIP_MAX_TEXT_WIDTH, this.width - 32));
+        List<FormattedCharSequence> lines = wrapTooltip(tip.text(), wrapWidth);
+        if (lines.isEmpty()) {
+            return;
+        }
+        int textWidth = 0;
+        for (FormattedCharSequence line : lines) {
+            textWidth = Math.max(textWidth, font.width(line));
+        }
+        int maxWidth = Math.max(40, this.width - TOOLTIP_GAP * 2);
+        int boxWidth = Math.min(maxWidth, textWidth + TOOLTIP_PADDING * 2);
+        int boxHeight = lines.size() * font.lineHeight + TOOLTIP_PADDING * 2;
+
+        Element.DOMRect rect = tip.anchor().getBoundingClientRect();
+        Position topLeft = document.documentToGuiPosition(new Position(rect.left, rect.top));
+        Position bottomRight = document.documentToGuiPosition(new Position(rect.right, rect.bottom));
+        int anchorX = (int) Math.round((topLeft.x + bottomRight.x) / 2.0d);
+        int x = anchorX - boxWidth / 2;
+        int y = (int) Math.round(topLeft.y) - boxHeight - TOOLTIP_GAP;
+        if (y < TOOLTIP_GAP) {
+            y = (int) Math.round(bottomRight.y) + TOOLTIP_GAP;
+        }
+        x = Math.max(TOOLTIP_GAP, Math.min(x, this.width - boxWidth - TOOLTIP_GAP));
+        y = Math.max(TOOLTIP_GAP, Math.min(y, this.height - boxHeight - TOOLTIP_GAP));
+
+        int edge = themeColor("--edge-light", 0xFF55575A);
+        int surface = themeColor("--surface-deep", 0xFF313233);
+        int ink = themeColor("--ink", 0xFFF4F5F7);
+        graphics.pose().pushPose();
+        try {
+            graphics.pose().translate(0.0F, 0.0F, OVERLAY_Z + 10.0F);
+            graphics.fill(x - 1, y - 1, x + boxWidth + 1, y + boxHeight + 1, edge);
+            graphics.fill(x, y, x + boxWidth, y + boxHeight, surface);
+            int lineY = y + TOOLTIP_PADDING;
+            for (FormattedCharSequence line : lines) {
+                graphics.drawString(font, line, x + TOOLTIP_PADDING, lineY, ink, false);
+                lineY += font.lineHeight;
+            }
+        } finally {
+            graphics.pose().popPose();
+        }
+    }
+
+    private List<FormattedCharSequence> wrapTooltip(String text, int wrapWidth) {
+        List<FormattedCharSequence> lines = new ArrayList<>();
+        for (String paragraph : text.split("\\R", -1)) {
+            if (paragraph.isEmpty()) {
+                lines.add(FormattedCharSequence.EMPTY);
+            } else {
+                List<FormattedCharSequence> wrapped =
+                        font.split(Component.literal(paragraph), wrapWidth);
+                if (wrapped.isEmpty()) {
+                    lines.add(FormattedCharSequence.EMPTY);
+                } else {
+                    lines.addAll(wrapped);
+                }
+            }
+        }
+        return lines;
+    }
+
     private void updateSliderVisual(int percent) {
         if (sliderFill != null) {
             sliderFill.setInlineStyleProperty("width", percent + "%");
@@ -759,22 +1041,9 @@ final class WorkbenchScreen extends CraftingScreen {
                     hasBatches && !busy ? "false" : "true");
             if (hasBatches && !busy) {
                 craftButton.getClassList().remove("disabled");
-                hideCraftTip();
             } else {
                 craftButton.getClassList().add("disabled");
             }
-        }
-    }
-
-    private void showCraftTip() {
-        if (craftTip != null) {
-            craftTip.getClassList().add("open");
-        }
-    }
-
-    private void hideCraftTip() {
-        if (craftTip != null) {
-            craftTip.getClassList().remove("open");
         }
     }
 
@@ -993,7 +1262,6 @@ final class WorkbenchScreen extends CraftingScreen {
         help.getClassList().add("wb-disk-option");
         help.getClassList().add("wb-disk-help");
         help.setTextContent(FileExplorerText.t(GuideTopic.WORKBENCH.labelKey()));
-        help.setAttribute("title", FileExplorerText.t(GuideTopic.WORKBENCH.labelKey()));
         help.setAttribute("aria-label", FileExplorerText.t(GuideTopic.WORKBENCH.labelKey()));
         help.setAttribute("data-guide-topic", GuideTopic.WORKBENCH.token());
         help.addEventListener("mousedown", event -> {
@@ -1050,7 +1318,6 @@ final class WorkbenchScreen extends CraftingScreen {
             if (child.getClassList().contains("wb-disk-help")) {
                 String label = FileExplorerText.t(GuideTopic.WORKBENCH.labelKey());
                 child.setTextContent(label);
-                child.setAttribute("title", label);
                 child.setAttribute("aria-label", label);
             }
         }

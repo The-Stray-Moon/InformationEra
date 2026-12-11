@@ -2,6 +2,13 @@
  * 结构：标题栏(标签页+窗口控制) -> 导航栏(后退/前进/上级 + 面包屑 + 搜索) -> 命令栏(操作 + 排序/视图 + 预览) -> 导航窗格/内容区/预览窗格 -> 状态栏。
  * 视觉复用 AUI t01-ore 主题 token 与核心组件。 */
 
+/* 主题没有声明字体族时（t02-create 刻意留空以使用原版位图字体），AUI 对中日韩
+ * 字形量出的宽度小于实际光栅宽度，长句会出现叠字。这里只给文档根一个可用的
+ * CJK 回退；主题作用域类上的 font-family 优先级更高，仍按主题字体渲染。 */
+body {
+    font-family: "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", sans-serif;
+}
+
 /* 页面根：点击穿透，只有窗口本体接收指针事件。 */
 .fe-body {
     margin: 0;
@@ -265,7 +272,7 @@
 }
 
 .fe-crumb:hover {
-    color: #ffffff;
+    color: var(--ink);
     background: var(--surface);
 }
 
@@ -422,7 +429,7 @@
 }
 
 .fe-preview-zoom:hover {
-    color: #ffffff;
+    color: var(--ink);
     background: var(--surface);
 }
 
@@ -444,7 +451,7 @@
 }
 
 .fe-preview-name {
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-md);
     margin-bottom: 12px;
     overflow: hidden;
@@ -494,7 +501,7 @@
 }
 
 .fe-nbt-head:hover {
-    color: #ffffff;
+    color: var(--ink);
 }
 
 .fe-nbt-chevron {
@@ -532,7 +539,7 @@
 }
 
 .fe-details-name {
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-md);
     margin-bottom: 8px;
     overflow: hidden;
@@ -690,7 +697,7 @@
     display: table-cell;
     vertical-align: middle;
     padding: 6px 12px;
-    color: #ffffff;
+    color: var(--ink);
     background: var(--surface-deep);
     border-right: 0;
     border-bottom: 2px solid var(--edge);
@@ -739,7 +746,7 @@
     gap: 6px;
     width: 100%;
     padding: 6px 12px;
-    color: #ffffff;
+    color: var(--ink);
     background: var(--surface-deep);
     border-bottom: 2px solid var(--edge);
     font-size: var(--font-sm);
@@ -790,7 +797,7 @@
 .fe-vthead .sortable {
     position: relative;
     padding: 6px 12px;
-    color: #ffffff;
+    color: var(--ink);
     background: var(--surface-deep);
     border-right: 2px solid var(--edge);
     font-size: var(--font-sm);
@@ -1222,12 +1229,12 @@
 }
 
 .fe-status-view:hover {
-    color: #ffffff;
+    color: var(--ink);
     background: var(--surface-deep);
 }
 
 .fe-status-view.active {
-    color: #ffffff;
+    color: var(--ink);
     background: var(--surface-deep);
 }
 
@@ -1624,6 +1631,55 @@
     box-sizing: border-box;
 }
 
+/* AUI 主题面板的宽度/min-width 写在行内样式里；用 !important 才能让 16px 字体的
+ * 主题不把名称/ID 截断。名称与 ID 分成两行：长名称在 360px 面板里仍有整行宽度，
+ * ID 用更小字号跟在下一行；面板自带 max-height/滚动，不增加总高度上限。 */
+.fe-trigger-body .aui-theme-switcher-panel {
+    width: 360px !important;
+}
+
+.fe-trigger-body .aui-theme-switcher-panel .aui-theme-switcher-row {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 3px 10px !important;
+    line-height: 1.2 !important;
+    gap: 0 !important;
+}
+
+.fe-trigger-body .aui-theme-switcher-panel .aui-theme-switcher-row > span {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+.fe-trigger-body .aui-theme-switcher-panel .aui-theme-switcher-row > span:first-child {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+}
+
+.fe-trigger-body .aui-theme-switcher-panel .aui-theme-switcher-row .menu-shortcut {
+    margin-left: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
+    letter-spacing: 0 !important;
+    text-align: left;
+    opacity: .9;
+}
+
+/* 窄窗口：引擎按 240px 面板计算 left，360px 面板可能越出右边界；
+ * 这里改为贴左并占满可用宽度。 */
+@media (max-width: 760px) {
+    .fe-trigger-body .aui-theme-switcher-panel {
+        left: 8px !important;
+        right: auto !important;
+        width: calc(100vw - 16px) !important;
+    }
+}
+
 .fe-taskbar-btn svg {
     width: 22px;
     height: 22px;
@@ -1726,7 +1782,7 @@
     display: flex;
     align-items: center;
     padding: 0 12px;
-    color: #ffffff;
+    color: var(--ink);
     font-family: OreDisplay, "Microsoft YaHei";
     font-size: 18px;
     line-height: 1;
@@ -1766,8 +1822,8 @@
 
 .fe-start-cover-img {
     display: block;
-    width: 320px;
-    height: 200px;
+    width: 256px;
+    height: 160px;
     border: 2px solid var(--edge);
     box-sizing: border-box;
     image-rendering: pixelated;
@@ -1808,7 +1864,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-sm);
     line-height: 1.3;
 }
@@ -2049,7 +2105,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #ffffff;
+    color: var(--ink);
 }
 
 .fe-taskbar-preview-path {
@@ -2264,7 +2320,7 @@
 
 .fe-filter-title {
     flex: 1 1 auto;
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-md);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2449,7 +2505,7 @@
 
 .fe-group-title {
     flex: 1 1 auto;
-    color: #ffffff;
+    color: inherit;
     font-size: var(--font-md);
     white-space: nowrap;
     overflow: hidden;
@@ -3233,7 +3289,7 @@
 }
 
 .pr-title {
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-md);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3369,7 +3425,7 @@
 
 .pr-list-title {
     flex: 1 1 auto;
-    color: #ffffff;
+    color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3504,7 +3560,7 @@
 .pr-rule-name {
     flex: 1 1 auto;
     min-width: 0;
-    color: #ffffff;
+    color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3628,7 +3684,7 @@
 
 .pr-rule-btn:hover {
     background: var(--surface-deep);
-    color: #ffffff;
+    color: var(--ink);
 }
 
 .pr-detail-pane {
@@ -3663,7 +3719,7 @@
 
 .pr-editor-title {
     flex: 0 0 auto;
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-md);
 }
 
@@ -3869,7 +3925,7 @@
 }
 
 .pr-preview-count {
-    color: #ffffff;
+    color: var(--ink);
     font-size: var(--font-sm);
 }
 
@@ -4061,7 +4117,7 @@
 
 .pr-folder-title {
     flex: 1 1 auto;
-    color: #ffffff;
+    color: inherit;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -4308,7 +4364,7 @@
 .guide-help-link:hover {
     border-color: var(--edge);
     background: var(--surface);
-    color: #ffffff;
+    color: var(--ink);
 }
 
 .fe-titlebar .guide-help-btn,

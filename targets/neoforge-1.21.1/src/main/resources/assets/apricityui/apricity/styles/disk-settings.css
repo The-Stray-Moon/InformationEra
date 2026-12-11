@@ -12,6 +12,18 @@
     box-sizing: border-box;
 }
 
+/* 与 Explorer 正常工作的搜索/过滤输入保持一致：13px 字号、32px 边框盒、5px 10px 内边距。
+ * 16px 字号在这套 AUI 单行输入的字形基线/内容盒组合下会把字形上部裁掉，单纯加高无效。
+ * 不写宽度，窄布局的宽度规则继续生效。 */
+#ds-window .ds-name-input {
+    height: 32px;
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: var(--font-sm);
+    line-height: 1.5;
+    box-sizing: border-box;
+}
+
 /* 来源/标识可能包含维度 id 与坐标，允许在窄控件里换行，不撑破行布局。 */
 #ds-source,
 #ds-source-detail {
@@ -34,4 +46,132 @@
 
 .ds-confirm-message {
     white-space: pre-wrap;
+}
+
+/* 设置骨架是全局窗口共用的，标题/分区标题/行标签在 settings.css 里写死 #fff；
+ * 浅色主题（t03 等）下白字落在浅底上不可读。这里只约束磁盘设置窗口，改用主题前景色。 */
+#ds-window .st-title,
+#ds-window .st-section-title,
+#ds-window .st-label,
+#ds-window .st-info-value {
+    color: var(--ink);
+}
+
+/* 收紧磁盘设置的分区/行间距，让「允许 0 库存物品」及其说明在默认窗口首屏完整可见；
+ * 内容区仍是滚动容器，窗口变矮或窄布局时保留正常滚动。 */
+#ds-window .st-content {
+    padding: 8px 12px 8px;
+}
+
+#ds-window .st-section {
+    margin-bottom: 4px;
+    padding: 7px 10px 3px;
+}
+
+#ds-window .st-section:last-child {
+    margin-bottom: 0;
+}
+
+#ds-window .st-section-head {
+    min-height: 20px;
+    margin-bottom: 0;
+}
+
+#ds-window .st-section-desc {
+    margin: 0 0 2px;
+    line-height: 1.25;
+}
+
+#ds-window .st-row {
+    min-height: 0;
+    padding: 3.5px 0;
+}
+
+#ds-window .st-row .st-control {
+    top: 4px;
+}
+
+/* 名称行保持「标签 + 右侧输入框」；其余信息行的值在英文下可能很长，
+ * 右侧绝对定位会让换行值压到下一行。改为标签在上、值占整行。 */
+#ds-window .st-row:not(:first-child) .st-row-text {
+    padding-right: 0;
+}
+
+#ds-window .st-row:not(:first-child) .st-control {
+    position: static;
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding-top: 2px;
+}
+
+#ds-window .st-row:not(:first-child) .st-info-value {
+    display: block;
+    text-align: left;
+}
+
+#ds-window #ds-color-row .st-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#ds-window #ds-color-row .st-info-value {
+    display: inline;
+}
+
+#ds-window .st-help {
+    display: inline;
+    margin-top: 0;
+    line-height: 1.15;
+}
+
+/* 次级说明必须跟随主题的次级前景，而不是主题的金色装饰色；
+ * t14 的 --gold 是浅黄，压在米色表面上不可读。 */
+#ds-window .st-help,
+#ds-window .ds-zero-warning {
+    color: var(--ink-muted);
+}
+
+/* Zero-stock notes 链接放在标签行右端，不进入帮助文本的换行行盒；
+ * 帮助文本和次级计数说明按正常块流排列，不会互相覆盖。 */
+#ds-window .st-row-text {
+    position: relative;
+}
+
+#ds-window .st-row-text .guide-help-link {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+    padding: 0 2px;
+    line-height: 1.15;
+}
+
+/* 零库存主开关保持在行右端；帮助链接放在开关左侧，说明/计数按块流排。 */
+#ds-window .ds-zero-row .st-row-text {
+    padding-right: 48px;
+}
+
+#ds-window .ds-zero-row .st-control {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    display: flex;
+    width: 36px;
+    min-width: 36px;
+    justify-content: flex-end;
+}
+
+#ds-window .ds-zero-row .guide-help-link {
+    right: 44px;
+    color: var(--ink);
+}
+
+#ds-window .st-info-value {
+    line-height: 1.25;
+}
+
+#ds-window .ds-zero-warning {
+    margin-top: 0;
 }

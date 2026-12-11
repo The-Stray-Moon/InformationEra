@@ -523,6 +523,7 @@ public final class ShareWindowController {
         }
         sb.append("</div><div class=\"panel-body sh-right-body\">");
         if (state == null || state.entryId.isEmpty()) {
+            // 无目标时没有规则可滚，空状态直接铺满面板即可。
             sb.append("<div class=\"empty-state\"><div class=\"empty-state-icon\">◇</div>")
               .append("<div class=\"empty-state-title\">")
               .append(escape(t("informationera.share.no_target"))).append("</div>")
@@ -531,6 +532,8 @@ public final class ShareWindowController {
               .append("</div></section>");
             return sb.toString();
         }
+        // 规则区独立滚动，预览卡固定在面板底部，首次打开不需要滚动才能发现。
+        sb.append("<div class=\"sh-rule-scroll\">");
         sb.append("<div class=\"breadcrumb sh-path\" title=\"").append(escape(pathText()))
           .append("\"><span>").append(escape(state.diskName)).append("</span>");
         for (String folder : state.folderPath) {
@@ -559,13 +562,14 @@ public final class ShareWindowController {
         sb.append("<div class=\"table-wrap sh-rule-table\"><table class=\"table\"><thead><tr>")
           .append("<th class=\"sh-col-subject\">")
           .append(escape(t("informationera.share.subjects"))).append("</th>")
-          .append("<th class=\"sh-col-level\">")
-          .append(escape(t("informationera.share.level")))
+          .append("<th class=\"sh-col-level\"><span class=\"sh-level-head\">")
+          .append("<span class=\"sh-level-label\">")
+          .append(escape(t("informationera.share.level"))).append("</span>")
           .append("<button class=\"guide-help-link sh-level-help\" type=\"button\" data-guide-topic=\"")
           .append(GuideTopic.PERMISSIONS.token()).append("\" data-guide-label-key=\"")
           .append(GuideTopic.PERMISSIONS.labelKey()).append("\" data-guide-text=\"1\">")
           .append(escape(t(GuideTopic.PERMISSIONS.labelKey()))).append("</button>")
-          .append("</th><th class=\"sh-col-actions\"></th></tr></thead><tbody>");
+          .append("</span></th><th class=\"sh-col-actions\"></th></tr></thead><tbody>");
         if (draft.isEmpty()) {
             sb.append("<tr><td colspan=\"3\"><div class=\"empty-state sh-empty\">")
               .append("<p class=\"empty-state-text sh-empty-text\">")
@@ -580,6 +584,7 @@ public final class ShareWindowController {
               .append(" data-add-rule=\"1\">+ ")
               .append(escape(t("informationera.share.add_rule"))).append("</button>");
         }
+        sb.append("</div>");
         appendPreview(sb);
         sb.append("</div></section>");
         return sb.toString();
@@ -629,13 +634,18 @@ public final class ShareWindowController {
 
     private static void appendPreview(StringBuilder sb) {
         ShareAccess access = previewAccess();
-        sb.append("<div class=\"card sh-preview\"><div class=\"card-header\">")
-          .append("<span>").append(escape(t("informationera.share.preview"))).append("</span>")
+        sb.append("<div class=\"card sh-preview\"><div class=\"card-header sh-preview-head\">")
+          .append("<span class=\"sh-preview-title\">")
+          .append(escape(t("informationera.share.preview"))).append("</span>")
+          .append("<span class=\"sh-preview-access-label\">")
+          .append(escape(t("informationera.share.effective_label"))).append("</span>")
+          .append("<span class=\"badge ").append(accessBadgeClass(access))
+          .append("\" title=\"").append(escape(t("informationera.share.effective_label")))
+          .append("\">").append(escape(accessLabel(access))).append("</span>")
           .append("</div><div class=\"card-body\">")
-          .append("<div class=\"form-group sh-preview-viewer\">")
           .append("<label class=\"form-label\" for=\"sh-preview-subject\">")
           .append(escape(t("informationera.share.preview_viewer"))).append("</label>")
-          .append("<select class=\"form-select-2\" id=\"sh-preview-subject\">")
+          .append("<select class=\"form-select-2 sh-preview-select\" id=\"sh-preview-subject\">")
           .append("<option value=\"*\"").append("*".equals(previewKey) ? " selected" : "")
           .append(">").append(escape(t("informationera.share.all_players"))).append("</option>");
         if (state != null) {
@@ -652,13 +662,7 @@ public final class ShareWindowController {
                   .append(escape(team.displayName())).append("</option>");
             }
         }
-        sb.append("</select></div><div class=\"kv\"><div class=\"kv-row\">")
-          .append("<span class=\"kv-key\">")
-          .append(escape(t("informationera.share.effective_label"))).append("</span>")
-          .append("<span class=\"kv-value\"><span class=\"badge ")
-          .append(accessBadgeClass(access)).append("\">")
-          .append(escape(accessLabel(access))).append("</span></span></div></div>")
-          .append("</div></div>");
+        sb.append("</select></div></div>");
     }
 
     /** 访问等级沿用 Ore 徽标语义：只读蓝、读写绿、管理紫、无访问红。 */
