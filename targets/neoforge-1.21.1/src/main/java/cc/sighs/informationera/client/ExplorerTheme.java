@@ -3,11 +3,20 @@ package cc.sighs.informationera.client;
 import com.sighs.apricityui.element.ThemeSwitcher;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
+import com.sighs.apricityui.init.Window;
+import com.sighs.apricityui.loader.ClientLoader;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
 final class ExplorerTheme {
     private static final String MARK = "data-theme-css";
+    /** AUI 主题示例使用的 localStorage 持久化位置；主题完整状态而不是只存一个 id。 */
+    private static final String THEME_STORE_KEY = "informationera-theme";
+    private static final String THEME_STORE_VERSION = "v1";
+    private static final String THEME_RESOURCE_ROOT = "apricityui/theme/";
+    private static final String THEME_HREF_ROOT = "/apricityui/theme/";
     /** 与另外四个任务栏按钮一致的组内尺寸；position:relative 让整组布局负责定位。 */
     private static final String GROUP_BUTTON_STYLE =
             "position:relative;width:44px;height:44px;min-width:44px;min-height:44px;"
@@ -28,12 +37,25 @@ final class ExplorerTheme {
             }
             return;
         }
+        // 世界重进/资源重载会换掉任务栏文档；旧按钮不能继续挂在旧文档上。
+        if (switcher != null && switcher.getOwnerDocument() != taskbar) {
+            switcher = null;
+            switcherLabelVersion = -1;
+        }
         boolean forcedDefault = normalizeDisabledTheme(taskbar);
-        if (forcedDefault || sheets.isEmpty() || scopes.isEmpty()) {
+        boolean restored = false;
+        if (!forcedDefault && sheets.isEmpty() && scopes.isEmpty()) {
+            restored = restoreSavedTheme(taskbar);
+        }
+        if (forcedDefault || (!restored && (sheets.isEmpty() || scopes.isEmpty()))) {
             captureTheme(taskbar);
             if (forcedDefault) {
                 reapplyAllWindows();
             }
+        }
+        // 新任务栏/新世界先套用当前全局主题；正常首帧已经是该主题时这是无操作。
+        if (switcher == null && !sheets.isEmpty() && !scopes.isEmpty()) {
+            applyTheme(taskbar, sheets, scopes);
         }
         if (switcher != null) {
             keepInTaskbarGroup();
@@ -54,10 +76,12 @@ final class ExplorerTheme {
             if (normalizeDisabledTheme(taskbar)) {
                 captureTheme(taskbar);
                 reapplyAllWindows();
+                persistTheme();
                 return;
             }
             captureTheme(taskbar);
             reapplyAllWindows();
+            persistTheme();
         });
         Element group = taskbar.getElementById("fe-taskbar-group");
         if (group != null) {
@@ -161,6 +185,106 @@ final class ExplorerTheme {
         sheets = taskbar.head.children.stream().filter(e -> e.hasAttribute(MARK))
                 .map(e -> e.getAttribute("href")).toList();
         scopes = taskbar.body.getClassNames().stream().filter(n -> n.endsWith("-theme")).toList();
+    }
+
+    /**
+     * 恢复 AUI localStorage 中保存的最近全局主题。只接受本项目主题目录中真实存在、
+     * 且未禁用的完整表/作用域组合；空白、损坏、禁用或不存在的值一律回退默认主题。
+     */
+    private static boolean restoreSavedTheme(Document taskbar) {
+        String raw;
+        try {
+            raw = Window.window.getLocalStorage().getItem(THEME_STORE_KEY);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        String[] parts = raw.split("\\|", -1);
+        if (parts.length != 4 || !THEME_STORE_VERSION.equals(parts[0])) {
+            return false;
+        }
+        List<String> savedScopes = splitThemeList(parts[2]);
+        List<String> savedSheets = splitThemeList(parts[3]);
+        if (!isValidThemeState(parts[1], savedScopes, savedSheets)) {
+            return false;
+        }
+        scopes = savedScopes;
+        sheets = savedSheets;
+        applyTheme(taskbar, sheets, scopes);
+        return true;
+    }
+
+    /** 仅在用户实际完成换肤时写入；初始化恢复和每 tick 都不写。 */
+    private static void persistTheme() {
+        String id = themeIdFromScopes(scopes);
+        if (!isValidThemeState(id, scopes, sheets)) {
+            return;
+        }
+        String encoded = THEME_STORE_VERSION + "|" + id + "|"
+                + String.join(",", scopes) + "|" + String.join(",", sheets);
+        try {
+            var storage = Window.window.getLocalStorage();
+            if (!encoded.equals(storage.getItem(THEME_STORE_KEY))) {
+                storage.setItem(THEME_STORE_KEY, encoded);
+            }
+        } catch (RuntimeException ignored) {
+            // 存储不可用时只保留本次会话的主题。
+        }
+    }
+
+    private static List<String> splitThemeList(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        return List.of(raw.split(",", -1));
+    }
+
+    private static String themeIdFromScopes(List<String> themeScopes) {
+        if (themeScopes == null || themeScopes.isEmpty()) {
+            return "";
+        }
+        String scope = themeScopes.get(themeScopes.size() - 1);
+        return scope.endsWith("-theme") ? scope.substring(0, scope.length() - "-theme".length()) : "";
+    }
+
+    private static boolean isValidThemeState(String id, List<String> themeScopes, List<String> themeSheets) {
+        if (id == null || id.isBlank() || ThemeDisabler.isDisabledId(id)) {
+            return false;
+        }
+        if (themeScopes == null || themeSheets == null
+                || themeScopes.isEmpty() || themeScopes.size() != themeSheets.size()) {
+            return false;
+        }
+        for (int i = 0; i < themeScopes.size(); i++) {
+            String scope = themeScopes.get(i);
+            String sheet = themeSheets.get(i);
+            if (scope == null || !scope.endsWith("-theme")) {
+                return false;
+            }
+            String scopeId = scope.substring(0, scope.length() - "-theme".length());
+            if (scopeId.isBlank() || ThemeDisabler.isDisabledId(scopeId)) {
+                return false;
+            }
+            String expectedHref = THEME_HREF_ROOT + scopeId + "/" + scopeId + ".css";
+            if (!expectedHref.equals(sheet) || !themeResourceExists(scopeId)) {
+                return false;
+            }
+        }
+        return themeIdFromScopes(themeScopes).equals(id) && themeResourceExists(id);
+    }
+
+    private static boolean themeResourceExists(String id) {
+        if (id == null || id.isBlank() || id.contains("/") || id.contains("\\")) {
+            return false;
+        }
+        try (InputStream stream = ClientLoader.getResourceStream(
+                THEME_RESOURCE_ROOT + id + "/" + id + ".css")) {
+            return stream != null;
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        }
     }
 
     /**

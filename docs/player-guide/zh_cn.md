@@ -90,6 +90,8 @@ RPR
 
 用途：提供物品与信息转换资格，是使用个人记忆卡磁盘、自动归类等功能的前置物品。
 
+默认合成只产出反应炉；若服务端在 `config/informationera-common.toml` 中开启 `reactor.comesWithMemoryCard`，合成时还会额外获得一张未绑定的记忆卡，该卡首次插入设备时才分配磁盘身份。
+
 ```text
 ODO
 DND
@@ -397,7 +399,7 @@ OIO
 
 磁盘设置可修改名称、颜色、是否允许零库存物品，并查看所有者和来源。只有本地磁盘所有者或共享磁盘根目录管理者可以修改。
 
-服务端公共配置位于 `config/informationera-common.toml`，当前主要控制精妙背包联动。
+服务端公共配置位于 `config/informationera-common.toml`，控制精妙背包联动（`backpackIntegration.enabled`）以及合成反应炉时是否附带记忆卡（`reactor.comesWithMemoryCard`）。
 
 世界存档分别保存磁盘布局与设备槽、路径规则、磁盘设置和共享访问控制。备份世界时应保留整个存档目录，不要只备份某一件记忆卡物品。
 

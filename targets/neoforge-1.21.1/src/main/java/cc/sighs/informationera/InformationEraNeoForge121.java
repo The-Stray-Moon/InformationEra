@@ -48,6 +48,7 @@ public final class InformationEraNeoForge121 {
         // 发现并冻结第三方磁盘 provider。第三方不需要监听启动事件。
         modEventBus.addListener(this::onCommonSetup);
         NeoForge.EVENT_BUS.addListener(this::onPlayerTick);
+        NeoForge.EVENT_BUS.addListener(this::onItemCrafted);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerClone);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
@@ -86,6 +87,15 @@ public final class InformationEraNeoForge121 {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player
                 && player.tickCount % cc.sighs.informationera.server.PathRuleAutomation.SWEEP_INTERVAL_TICKS == 0) {
             cc.sighs.informationera.server.PathRuleAutomation.sweep(player);
+        }
+    }
+
+    /** 反应炉合成交付后按公共配置附带记忆卡；原版与内建工作台都只在真实合成时触发一次。 */
+    private void onItemCrafted(net.neoforged.neoforge.event.entity.player.PlayerEvent.ItemCraftedEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player
+                && event.getCrafting().is(cc.sighs.informationera.item.ModItems.QUANTUM_COLLAPSE_REACTOR.get())) {
+            cc.sighs.informationera.item.QuantumCollapseReactorItem.grantCraftedMemoryCard(
+                    player, event.getCrafting().getCount());
         }
     }
 

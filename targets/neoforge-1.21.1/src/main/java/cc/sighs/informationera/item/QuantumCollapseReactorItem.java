@@ -1,7 +1,9 @@
 package cc.sighs.informationera.item;
 
+import cc.sighs.informationera.config.InformationEraCommonConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -24,6 +26,26 @@ public class QuantumCollapseReactorItem extends Item {
     @Override
     public boolean isFoil(ItemStack stack) {
         return true;
+    }
+
+    /**
+     * 合成交付时按公共配置附带记忆卡。
+     *
+     * <p>由服务端的 {@code PlayerEvent.ItemCraftedEvent} 调用一次；卡保持未绑定，首次插入
+     * 设备时才分配磁盘身份，因此不会改动玩家已有记忆卡、已有磁盘或其他设备。物品栏放不下
+     * 时掉在玩家脚边，与原版合成产物放不下时的处理一致。
+     */
+    public static void grantCraftedMemoryCard(ServerPlayer player, int reactorCount) {
+        if (player == null || !InformationEraCommonConfig.reactorComesWithMemoryCard()) {
+            return;
+        }
+        int cards = Math.max(1, reactorCount);
+        for (int i = 0; i < cards; i++) {
+            ItemStack card = new ItemStack(ModItems.STORAGE_CARD.get());
+            if (!player.getInventory().add(card)) {
+                player.drop(card, false);
+            }
+        }
     }
 
     @Override

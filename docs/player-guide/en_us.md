@@ -90,6 +90,8 @@ RPR
 
 Purpose: authorizes conversion between items and information. It is required for personal memory-card disks, automatic sorting, and related features.
 
+By default crafting produces only the reactor; if the server enables `reactor.comesWithMemoryCard` in `config/informationera-common.toml`, crafting also grants one unbound memory card, which receives its disk identity on first insertion.
+
 ```text
 ODO
 DND
@@ -397,7 +399,7 @@ Client preferences are stored in `config/informationera-client.toml`, and window
 
 Disk Settings can change the name and color, control whether zero-stock items are allowed, and show the owner and source. Only the owner of a local disk or the root manager of a shared disk can make these changes.
 
-The common server configuration is located at `config/informationera-common.toml` and currently controls Sophisticated Backpacks integration.
+The common server configuration is located at `config/informationera-common.toml` and controls Sophisticated Backpacks integration (`backpackIntegration.enabled`) and whether crafting a reactor also grants a memory card (`reactor.comesWithMemoryCard`).
 
 The world save stores disk layouts and device slots, path rules, disk settings, and shared access control separately. Back up the entire save directory rather than only a memory-card item.
 
